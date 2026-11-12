@@ -499,6 +499,25 @@ func TestCreateAlbumPersistsMetadata(t *testing.T) {
 	}
 }
 
+// TestAlbumCreationRejectsPickerStartingDirectory covers moments-backend/FR-003.
+func TestAlbumCreationRejectsPickerStartingDirectory(t *testing.T) {
+	router := mustGalleryRouter(t, "alice")
+	mustGalleryRequest(t, router, http.MethodPost, "/api/galleries",
+		`{"type":"ALBUM","name":"Home","uploadDirectory":"/home"}`, http.StatusUnprocessableEntity)
+}
+
+// TestAlbumSourceEditRejectsPickerStartingDirectory covers moments-backend/FR-003.
+func TestAlbumSourceEditRejectsPickerStartingDirectory(t *testing.T) {
+	router := mustGalleryRouter(t, "alice")
+	created := mustGalleryRequest(t, router, http.MethodPost, "/api/galleries",
+		`{"type":"ALBUM","name":"Photos","uploadDirectory":"/home/alice/photos"}`, http.StatusOK)
+	album := mustGalleryJSON[struct {
+		ID string `json:"id"`
+	}](t, created)
+	mustGalleryRequest(t, router, http.MethodPatch, "/api/galleries/"+album.ID,
+		`{"uploadDirectory":"/home"}`, http.StatusUnprocessableEntity)
+}
+
 // TestGalleryPatchUpdatesEditableMetadata covers a combined owner edit.
 func TestGalleryPatchUpdatesEditableMetadata(t *testing.T) {
 	router := mustGalleryRouter(t, "alice")

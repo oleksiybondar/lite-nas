@@ -241,11 +241,14 @@ is `/var/lib/lite-nas/moments/moments.db`, and uploaded covers are under
 for the nonroot `lite-nas-moments` account and updates the systemd and AppArmor
 write scope. The `[storage] working_dir` setting is a clean absolute host path; it defaults to
 `/home` and can be set to a media root such as `/NASPool/Photos`. It controls the
-picker's initial directory and does not change File Service authorization.
+picker's initial directory and does not change File Service authorization. An
+album source must differ from this starting directory.
 
 SQLite foreign keys, WAL, and a busy timeout are enabled. The
-schema is created idempotently on startup. Existing gallery-scoped media and
-tags are copied once into `media_files` and `media_file_tags`, keyed by canonical
+schema is created idempotently on startup. Deleting a gallery removes its
+database links and unshared path metadata while leaving source media on disk.
+Existing gallery-scoped media and tags are copied once into `media_files` and
+`media_file_tags`, keyed by canonical
 source path. `gallery_media` retains gallery membership and the gallery-specific
 Live Photo pairing; media dimensions and source tags are read from the shared
 file tables. The older gallery tag links remain in place for a reversible

@@ -18,6 +18,18 @@ import { renderWithLanguage as render } from "./test-utils/language";
 
 vi.mock("@lite-nas/file-browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lite-nas/file-browser")>()),
+  FolderSelectionDialog: ({
+    open,
+    onSelect,
+  }: {
+    open: boolean;
+    onSelect: (path: string) => void;
+  }) =>
+    open && (
+      <button type="button" onClick={() => onSelect("/home/alice/photos")}>
+        Choose folder
+      </button>
+    ),
   FileSelectionDialog: ({ open, onSelect }: { open: boolean; onSelect: (path: string) => void }) =>
     open && (
       <button type="button" onClick={() => onSelect("/home/photo.jpg")}>
@@ -129,6 +141,8 @@ test("creation sends description and visibility to the gallery API", async () =>
   renderEditor();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New album" } });
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Holiday" } });
+  fireEvent.click(screen.getByRole("button", { name: "Source folder: /home" }));
+  fireEvent.click(screen.getByText("Choose folder"));
   fireEvent.mouseDown(screen.getByLabelText("Gallery layout"));
   fireEvent.click(screen.getByRole("option", { name: "Even grid" }));
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -139,9 +153,22 @@ test("creation sends description and visibility to the gallery API", async () =>
       description: "Holiday",
       visibility: "PUBLIC",
       wallRenderStrategy: "grid",
-      uploadDirectory: "/home",
+      uploadDirectory: "/home/alice/photos",
     }),
   );
+});
+
+test("the picker starting folder cannot be used as an album", () => {
+  mockTags();
+  renderEditor();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New album" } });
+  expect(screen.getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
+});
+
+test("the album edit dialog shows its saved source directory", async () => {
+  mockTags();
+  renderEditor({ ...gallery, type: "ALBUM", uploadDirectory: "/home/alice/photos" });
+  expect(await screen.findByText("Source folder: /home/alice/photos")).toBeTruthy();
 });
 
 test("a new collection also defaults to public", async () => {

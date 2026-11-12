@@ -864,6 +864,7 @@
       "layout": "Gallery layout",
       "shareWith": "Share with username",
       "sourceFolder": "Source folder: {directory}",
+      "chooseAlbumFolder": "Choose an album folder other than the starting folder.",
       "generateCover": "Generate cover",
       "coverFile": "Cover file: {path}",
       "loadTagsFailed": "Could not load gallery tags.",

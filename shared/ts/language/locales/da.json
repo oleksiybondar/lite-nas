@@ -864,6 +864,7 @@
       "layout": "Gallerilayout",
       "shareWith": "Del med brugernavn",
       "sourceFolder": "Kildemappe: {directory}",
+      "chooseAlbumFolder": "Vælg en albummappe, der ikke er startmappen.",
       "generateCover": "Opret forside",
       "coverFile": "Forsidefil: {path}",
       "loadTagsFailed": "Galleriets tags kunne ikke indlæses.",

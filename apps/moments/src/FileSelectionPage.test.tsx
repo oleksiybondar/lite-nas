@@ -62,6 +62,48 @@ test("moments/FR-004 selects the starting folder", async () => {
   expect(onSelect).toHaveBeenCalledWith("/home/oleksiybondar");
 });
 
+test("moments album picker creates and selects a new folder", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_path: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ path: "/home/oleksiybondar/New album" }), { status: 201 })
+        : new Response(JSON.stringify([]), { status: 200 }),
+    ),
+  );
+  const onSelect = vi.fn();
+  render(
+    <FileSelectionPage
+      kind="directory"
+      initialDirectory="/home/oleksiybondar"
+      allowCreateDirectory
+      onSelect={onSelect}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+  fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "New album" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await screen.findAllByText("/home/oleksiybondar/New album");
+  fireEvent.click(screen.getByRole("button", { name: "Select folder" }));
+  expect(onSelect).toHaveBeenCalledWith("/home/oleksiybondar/New album");
+});
+
+test("moments album picker rejects a folder name containing a path separator", async () => {
+  stubListing();
+  render(
+    <FileSelectionPage
+      kind="directory"
+      initialDirectory="/home/oleksiybondar"
+      allowCreateDirectory
+      onSelect={vi.fn()}
+    />,
+  );
+  await screen.findByText("pictures");
+  fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+  fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "a/b" } });
+  expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 test("moments/FR-004 picker listings use the supplied renewing request", async () => {
   const request = vi.fn(
     async (_path: string, _init?: RequestInit) =>

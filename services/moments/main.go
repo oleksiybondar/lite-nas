@@ -313,7 +313,7 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 	huma.Get(authRoutes, "/api/auth/me", controller.me)
 	huma.Get(taggedAPI(api, "config"), "/api/config", controller.config(workingDir))
 	if store != nil {
-		mountGalleryRoutes(api, galleryController{auth: auth, store: store, files: files, scans: scans, thumbnailDir: thumbnailDir, users: users})
+		mountGalleryRoutes(api, galleryController{auth: auth, store: store, files: files, scans: scans, thumbnailDir: thumbnailDir, workingDir: workingDir, users: users})
 	}
 	return browserauth.SameOrigin(router)
 }

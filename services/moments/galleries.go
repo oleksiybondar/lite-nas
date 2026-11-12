@@ -28,6 +28,7 @@ type galleryController struct {
 	files        fileServiceClient
 	scans        *scanManager
 	thumbnailDir string
+	workingDir   string
 	users        subjectLookup
 }
 
@@ -323,9 +324,15 @@ func (c galleryController) create(ctx context.Context, input *createGalleryInput
 		if err := validateGalleryPath(input.Body.UploadDirectory); err != nil {
 			return nil, err
 		}
+		if *input.Body.UploadDirectory == c.workingDir {
+			return nil, huma.Error422UnprocessableEntity("album source must differ from the picker starting directory")
+		}
 		resolved, err := c.files.stat(ctx, accessToken(input.Authorization, input.AccessToken), *input.Body.UploadDirectory, "directory")
 		if err != nil {
 			return nil, err
+		}
+		if resolved == c.workingDir {
+			return nil, huma.Error422UnprocessableEntity("album source must differ from the picker starting directory")
 		}
 		input.Body.UploadDirectory = &resolved
 	} else if input.Body.UploadDirectory != nil {
@@ -573,9 +580,15 @@ func (c galleryController) patch(ctx context.Context, input *patchGalleryInput) 
 		if err := validateGalleryPath(input.Body.UploadDirectory); err != nil {
 			return nil, err
 		}
+		if *input.Body.UploadDirectory == c.workingDir {
+			return nil, huma.Error422UnprocessableEntity("album source must differ from the picker starting directory")
+		}
 		resolved, err := c.files.stat(ctx, accessToken(input.Authorization, input.AccessToken), *input.Body.UploadDirectory, "directory")
 		if err != nil {
 			return nil, err
+		}
+		if resolved == c.workingDir {
+			return nil, huma.Error422UnprocessableEntity("album source must differ from the picker starting directory")
 		}
 		g.UploadDirectory = sql.NullString{String: resolved, Valid: true}
 	}
@@ -631,7 +644,24 @@ func (c galleryController) delete(ctx context.Context, input *galleryIDInput) (*
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.store.db.ExecContext(ctx, `DELETE FROM galleries WHERE id=? AND owner_id=?`, input.ID, user); err != nil {
+	tx, err := c.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("gallery deletion failed")
+	}
+	defer tx.Rollback()
+	// Path metadata is shared across galleries. Remove it only when this gallery
+	// owns the last published link; cascading deletes clear its derived records.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM media_files WHERE path IN (
+		SELECT path FROM gallery_media WHERE gallery_id=?
+	) AND path NOT IN (
+		SELECT path FROM gallery_media WHERE gallery_id<>?
+	)`, input.ID, input.ID); err != nil {
+		return nil, huma.Error500InternalServerError("gallery deletion failed")
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM galleries WHERE id=? AND owner_id=?`, input.ID, user); err != nil {
+		return nil, huma.Error500InternalServerError("gallery deletion failed")
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("gallery deletion failed")
 	}
 	if c.thumbnailDir != "" && g.ThumbnailAsset.Valid && thumbnailName(g.ThumbnailAsset.String) {

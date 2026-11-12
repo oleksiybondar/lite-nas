@@ -1,7 +1,9 @@
 import { useLanguage } from "@lite-nas/language";
-import Button from "@mui/material/Button";
+import AutoModeIcon from "@mui/icons-material/AutoMode";
+import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
 import { useId, useState } from "react";
@@ -34,20 +36,21 @@ export const MomentsTaskStatus = (): ReactElement => {
   const menuId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const { jobs, failed } = useActiveGalleryScans();
+  const taskLabel = headerTaskLabel(jobs, getLabel);
   return (
     <>
-      <Button
-        data-testid="moments-task-status-button"
-        aria-controls={anchor ? menuId : undefined}
-        aria-haspopup="menu"
-        aria-expanded={anchor ? "true" : undefined}
-        onClick={(event) => setAnchor(event.currentTarget)}
-        sx={{ maxWidth: 260 }}
-      >
-        <Typography noWrap component="span" variant="button">
-          {headerTaskLabel(jobs, getLabel)}
-        </Typography>
-      </Button>
+      <Tooltip title={taskLabel}>
+        <IconButton
+          data-testid="moments-task-status-button"
+          aria-label={taskLabel}
+          aria-controls={anchor ? menuId : undefined}
+          aria-haspopup="menu"
+          aria-expanded={anchor ? "true" : undefined}
+          onClick={(event) => setAnchor(event.currentTarget)}
+        >
+          <AutoModeIcon />
+        </IconButton>
+      </Tooltip>
       <Menu id={menuId} anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         <Stack
           spacing={1.5}

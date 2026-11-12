@@ -7,7 +7,8 @@ existing browser-session requirements remain in
 - **moments-backend/FR-001:** Authenticated users can create, list, read, edit,
   and delete gallery metadata. Albums have one File Service-authorized source
   directory; collections have explicit file and directory references. Metadata
-  deletion never deletes an original file.
+  deletion removes the gallery's dependent records and path metadata no longer
+  used by another gallery, but never deletes an original file.
 - **moments-backend/FR-002:** The owner can change membership and metadata.
   Shared members have read-only metadata access. Public metadata is visible to
   authenticated LiteNAS users. Hidden galleries and their tags, references,
@@ -15,7 +16,10 @@ existing browser-session requirements remain in
 - **moments-backend/FR-003:** Source paths are resolved and authorized through
   File Service before album creation or collection reference addition. File
   Service provides per-file `stat` and source-backed media metadata routes with
-  its normal Auth/RBAC checks.
+  its normal Auth/RBAC checks. The configured picker starting directory itself
+  cannot be used as an album source; users must choose a different folder. The
+  album picker can create a child folder through File Service and select it as
+  the source.
 - **moments-backend/FR-004:** An owner can start a bounded full rescan, poll
   durable progress, renew its volatile user JWT by same-user polling, and cancel
   work. A successful scan atomically reconciles changed path metadata and

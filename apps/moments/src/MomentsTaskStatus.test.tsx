@@ -13,7 +13,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test("header shows an active album scan and its progress", async () => {
+/** Supplies one active scan for the task button and tooltip tests. */
+function mockActiveScan(): void {
   vi.mocked(listActiveGalleryScans).mockResolvedValue([
     {
       galleryName: "Photos",
@@ -33,7 +34,18 @@ test("header shows an active album scan and its progress", async () => {
       },
     },
   ]);
+}
+
+test("header icon opens active album scan progress", async () => {
+  mockActiveScan();
   render(<MomentsTaskStatus />);
   fireEvent.click(await screen.findByRole("button", { name: "Photos: Media scan 4/10" }));
   expect(await screen.findByText(/Running · 4 \/ 10 processed/)).toBeTruthy();
+});
+
+test("header icon tooltip shows active album scan progress", async () => {
+  mockActiveScan();
+  render(<MomentsTaskStatus />);
+  fireEvent.mouseOver(await screen.findByRole("button", { name: "Photos: Media scan 4/10" }));
+  expect(await screen.findByRole("tooltip", { name: "Photos: Media scan 4/10" })).toBeTruthy();
 });

@@ -58,6 +58,7 @@ export function GalleryEditorDialog({
   );
   const [layout, setLayout] = useState<GalleryLayoutMode>(gallery?.wallRenderStrategy ?? "mosaic");
   const [directory, setDirectory] = useState(gallery?.uploadDirectory ?? workingDir);
+  const sourceIsPickerRoot = kind === "ALBUM" && !gallery && directory === workingDir;
   const [tags, setTags] = useState("");
   const [username, setUsername] = useState("");
   const [sharing, setSharing] = useState<string[]>([]);
@@ -224,7 +225,10 @@ export function GalleryEditorDialog({
             <Button disabled={busy} onClick={onClose}>
               {getLabel("moments.editor.cancel")}
             </Button>
-            <Button disabled={busy || !tagsReady || !name.trim()} onClick={() => void submit()}>
+            <Button
+              disabled={busy || !tagsReady || !name.trim() || sourceIsPickerRoot}
+              onClick={() => void submit()}
+            >
               {gallery ? getLabel("moments.editor.save") : getLabel("moments.editor.create")}
             </Button>
           </>
@@ -327,9 +331,22 @@ export function GalleryEditorDialog({
             </>
           )}
           {kind === "ALBUM" && !gallery && (
-            <Button onClick={() => setPickerOpen(true)}>
-              {getLabel("moments.editor.sourceFolder").replace("{directory}", directory)}
-            </Button>
+            <>
+              <Button onClick={() => setPickerOpen(true)}>
+                {getLabel("moments.editor.sourceFolder").replace("{directory}", directory)}
+              </Button>
+              {sourceIsPickerRoot && (
+                <Alert severity="info">{getLabel("moments.editor.chooseAlbumFolder")}</Alert>
+              )}
+            </>
+          )}
+          {gallery?.type === "ALBUM" && gallery.uploadDirectory && (
+            <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+              {getLabel("moments.editor.sourceFolder").replace(
+                "{directory}",
+                gallery.uploadDirectory,
+              )}
+            </Typography>
           )}
           {gallery && (
             <Stack spacing={1}>
@@ -382,6 +399,7 @@ export function GalleryEditorDialog({
       <FolderSelectionDialog
         open={pickerOpen}
         initialDirectory={directory}
+        allowCreateDirectory
         onClose={() => setPickerOpen(false)}
         onSelect={setDirectory}
         request={request}

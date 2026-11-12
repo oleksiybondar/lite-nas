@@ -3,6 +3,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -11,6 +12,7 @@ import {
   IconButton,
   Paper,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -19,8 +21,8 @@ import { useState } from "react";
 import { ExplorerPanel } from "./ExplorerPanel";
 import { FileExplorerProvider, useFileExplorer } from "./FileExplorerContext";
 import type { FileExtensionFilter, FileServiceRequest } from "./file-service";
-import { filterFileEntries, visibleFileEntries } from "./file-service";
-import { hostPathSchema } from "./schemas";
+import { createDirectory, filterFileEntries, visibleFileEntries } from "./file-service";
+import { hostPathSchema, newFolderNameSchema } from "./schemas";
 
 /** Configuration for one reusable File Service folder or file picker. */
 export interface FileSelectionPageProps {
@@ -28,6 +30,7 @@ export interface FileSelectionPageProps {
   initialDirectory: string;
   extensionFilter?: FileExtensionFilter;
   showHeading?: boolean;
+  allowCreateDirectory?: boolean;
   onSelect: (path: string) => void;
   request?: FileServiceRequest;
 }
@@ -105,6 +108,87 @@ export function FileSelectionPage(props: FileSelectionPageProps): ReactElement {
   );
 }
 
+/** Validates one child folder name against both name and complete host-path limits. */
+function newDirectoryPath(directory: string, name: string): string | null {
+  const parsed = newFolderNameSchema.safeParse(name);
+  if (!parsed.success) return null;
+  const source = hostPathSchema.safeParse(`${directory === "/" ? "" : directory}/${parsed.data}`);
+  return source.success ? source.data : null;
+}
+
+/** Creates a validated child of the currently browsed directory and opens it for selection. */
+function FolderCreateControls({
+  directory,
+  onCreated,
+}: {
+  directory: string;
+  onCreated: (path: string) => void;
+}): ReactElement {
+  const { getLabel } = useLanguage();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const validName = newFolderNameSchema.safeParse(name).success;
+
+  /** Sends one validated path to File Service before opening the new directory. */
+  const submit = async (): Promise<void> => {
+    const path = newDirectoryPath(directory, name);
+    if (path === null) {
+      setError(getLabel("explorer.folderNameInvalid"));
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await createDirectory(path);
+      onCreated(path);
+      setName("");
+      setCreating(false);
+    } catch {
+      setError(getLabel("explorer.folderCreateFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return creating ? (
+    <Stack spacing={1} sx={{ flex: "0 0 auto" }}>
+      <Typography variant="body2">
+        {getLabel("explorer.createIn")} {directory}
+      </Typography>
+      <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
+        <TextField
+          autoFocus
+          size="small"
+          label={getLabel("explorer.folderName")}
+          sx={{ flex: "1 1 180px" }}
+          value={name}
+          disabled={busy}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") void submit();
+          }}
+        />
+        <Button disabled={busy || !validName} onClick={() => void submit()}>
+          {getLabel("explorer.create")}
+        </Button>
+        <Button disabled={busy} onClick={() => setCreating(false)}>
+          {getLabel("common.cancel")}
+        </Button>
+      </Stack>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Stack>
+  ) : (
+    <Button sx={{ alignSelf: "flex-start" }} onClick={() => setCreating(true)}>
+      {getLabel("common.newFolder")}
+    </Button>
+  );
+}
+
 /** Shows a single directory panel and confirms one matching path. */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the two picker modes share one small control flow.
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: picker layout stays together for this shared component.
@@ -112,6 +196,7 @@ function FileSelectionControls({
   kind,
   extensionFilter,
   showHeading = true,
+  allowCreateDirectory = false,
   onSelect,
   request,
 }: FileSelectionPageProps): ReactElement {
@@ -161,6 +246,12 @@ function FileSelectionControls({
           {...(request ? { request } : {})}
         />
       </Box>
+      {kind === "directory" && allowCreateDirectory && (
+        <FolderCreateControls
+          directory={panel.directory}
+          onCreated={(path) => explorer.navigate(0, path)}
+        />
+      )}
       <Paper variant="outlined" sx={{ flex: "0 0 auto", p: 1 }}>
         <Stack direction="row" alignItems="center" gap={1}>
           <Tooltip title={hiddenFilesLabel}>

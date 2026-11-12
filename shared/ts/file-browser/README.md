@@ -25,3 +25,7 @@ pickers hide dot-prefixed entries by default and provide a switch to show them.
 The selection callback receives a validated absolute host path. It does not
 perform a File Service mutation; the embedding application decides what to do
 with the chosen path.
+
+Set `allowCreateDirectory` on a folder picker to offer a New folder action in
+the currently browsed directory. It uses File Service's authorized `/f/mkdir`
+route and opens the new folder so the user can select it.
