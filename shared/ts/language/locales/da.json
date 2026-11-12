@@ -1213,6 +1213,7 @@
     "failed": "Upload mislykkedes.",
     "dragFiles": "Træk filer hertil, eller vælg dem fra din enhed.",
     "selectFiles": "Vælg filer",
+    "selectFolder": "Vælg mappe",
     "replaceHint": "Eksisterende filer med samme navn kan blive erstattet, hvis dine tilladelser tillader det.",
     "selectedOne": "{count} fil valgt: {names}",
     "selectedMany": "{count} filer valgt: {names}",

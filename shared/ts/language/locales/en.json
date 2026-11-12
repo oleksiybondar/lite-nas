@@ -1213,6 +1213,7 @@
     "failed": "Upload failed.",
     "dragFiles": "Drag files here or select them from your device.",
     "selectFiles": "Select files",
+    "selectFolder": "Select folder",
     "replaceHint": "Existing files with the same name may be replaced when your permissions allow it.",
     "selectedOne": "{count} file selected: {names}",
     "selectedMany": "{count} files selected: {names}",

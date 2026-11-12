@@ -72,6 +72,7 @@ interface UploadDialogViewProps {
   open: boolean;
   directory: string;
   inputRef: RefObject<HTMLInputElement>;
+  folderInputRef: RefObject<HTMLInputElement>;
   files: File[];
   busy: boolean;
   activeName: string;
@@ -198,10 +199,12 @@ function useUploadPrivacy(open: boolean): [boolean, Dispatch<SetStateAction<bool
 function UploadDropZone({
   busy,
   inputRef,
+  folderInputRef,
   onFilesSelected,
 }: {
   busy: boolean;
   inputRef: RefObject<HTMLInputElement>;
+  folderInputRef: RefObject<HTMLInputElement>;
   onFilesSelected: (files: FileList | null) => void;
 }): ReactElement {
   const { getLabel } = useLanguage();
@@ -232,7 +235,23 @@ function UploadDropZone({
         >
           {getLabel("fileUpload.selectFiles")}
         </Button>
+        <Button
+          onClick={() => folderInputRef.current?.click()}
+          disabled={busy}
+          variant="outlined"
+          data-testid="file-upload-select-folder-button"
+        >
+          {getLabel("fileUpload.selectFolder")}
+        </Button>
         <input ref={inputRef} type="file" multiple hidden onChange={handleSelection} />
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          hidden
+          {...{ webkitdirectory: "" }}
+          onChange={handleSelection}
+        />
       </Stack>
     </Box>
   );
@@ -381,6 +400,7 @@ export function UploadDialog({
 }: UploadDialogProps): ReactElement {
   const { getLabel } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [activeName, setActiveName] = useState("");
@@ -413,6 +433,7 @@ export function UploadDialog({
       open={open}
       directory={directory}
       inputRef={inputRef}
+      folderInputRef={folderInputRef}
       files={files}
       busy={busy}
       activeName={activeName}
@@ -432,6 +453,7 @@ export function UploadDialog({
 function UploadDialogContent({
   directory,
   inputRef,
+  folderInputRef,
   files,
   busy,
   activeName,
@@ -444,6 +466,7 @@ function UploadDialogContent({
 }: {
   directory: string;
   inputRef: RefObject<HTMLInputElement>;
+  folderInputRef: RefObject<HTMLInputElement>;
   files: File[];
   busy: boolean;
   activeName: string;
@@ -471,7 +494,12 @@ function UploadDialogContent({
           }
           label={getLabel("fileUpload.readableByOthers")}
         />
-        <UploadDropZone busy={busy} inputRef={inputRef} onFilesSelected={onFilesSelected} />
+        <UploadDropZone
+          busy={busy}
+          inputRef={inputRef}
+          folderInputRef={folderInputRef}
+          onFilesSelected={onFilesSelected}
+        />
         <UploadDetails
           files={files}
           busy={busy}
