@@ -348,6 +348,15 @@ export function GalleryFeed({
             gallery={gallery}
             userId={userId}
             onOpen={onOpen}
+            onDeleted={(id) => {
+              setItems((current) => current.filter((item) => item.id !== id));
+              setMediaMatches((current) =>
+                current.map((item) => ({
+                  ...item,
+                  linkedGalleries: item.linkedGalleries.filter((linked) => linked.id !== id),
+                })),
+              );
+            }}
             onEdit={(gallery) => {
               setEditing(gallery);
               setEditorOpen(true);

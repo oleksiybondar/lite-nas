@@ -5,9 +5,11 @@ import {
   changeCollectionFile,
   chooseGalleryThumbnailPath,
   createGallery,
+  deleteGallery,
   galleryFiles,
   getGalleryScan,
   latestGalleryScan,
+  listActiveGalleryScans,
   listFriends,
   listFriendsPage,
   listGalleries,
@@ -53,6 +55,25 @@ const scan = {
 };
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("active scan status uses the authenticated user-wide route", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await listActiveGalleryScans();
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/scans/active");
+});
+
+test("gallery delete uses the owner-only metadata route", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await deleteGallery(gallery.id);
+  expect({ path: fetchMock.mock.calls[0][0], method: fetchMock.mock.calls[0][1].method }).toEqual({
+    path: `/api/galleries/${gallery.id}`,
+    method: "DELETE",
+  });
+});
 
 test("media scan start uses the owner gallery route", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(scan), { status: 202 }));
@@ -413,6 +434,21 @@ test("saving a generated cover uploads the image bytes to the gallery", async ()
     contentType: "image/png",
     body: image,
   });
+});
+
+test("a 20 MiB cover passes browser validation", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify(gallery), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const image = new Blob([new Uint8Array(20 * 1024 * 1024)], { type: "image/png" });
+  await saveGalleryThumbnail(gallery.id, image);
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+test("a cover above 20 MiB is rejected before transport", async () => {
+  const image = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)], { type: "image/png" });
+  await expect(saveGalleryThumbnail(gallery.id, image)).rejects.toThrow("up to 20 MB");
 });
 
 test("selecting a NAS image persists its path through gallery metadata", async () => {

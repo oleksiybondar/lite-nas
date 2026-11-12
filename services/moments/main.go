@@ -45,6 +45,7 @@ type serviceConfig struct {
 	EmbeddingScript   string
 	EmbeddingModel    string
 	AutomaticCaptions bool
+	AutomaticMedia    bool
 	AutomaticVectors  bool
 }
 
@@ -119,6 +120,14 @@ func loadConfig(path string) (serviceConfig, error) {
 		return serviceConfig{}, errors.New("embedding_model must be e5 or embeddinggemma")
 	}
 	automaticCaptions := true
+	automaticMedia := true
+	if iniFile.Section("storage").HasKey("automatic_media_scans") {
+		value := iniFile.Section("storage").Key("automatic_media_scans").String()
+		if value != "true" && value != "false" {
+			return serviceConfig{}, errors.New("automatic_media_scans must be true or false")
+		}
+		automaticMedia = value == "true"
+	}
 	if iniFile.Section("storage").HasKey("automatic_captions") {
 		value := iniFile.Section("storage").Key("automatic_captions").String()
 		if value != "true" && value != "false" {
@@ -141,7 +150,7 @@ func loadConfig(path string) (serviceConfig, error) {
 	if err := validateListener(parsed.Host); err != nil {
 		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
 	}
-	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticVectors: automaticVectors}, nil
+	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors}, nil
 }
 
 // validateListener keeps the Moments API behind the local Nginx proxy.
@@ -221,6 +230,7 @@ func run(ctx context.Context, path string) error {
 	auth := browserauth.NewAuthService(infra.Client, verifier, "moments")
 	scans := newScanManager(store, auth, files, places)
 	scans.automaticCaptions = cfg.AutomaticCaptions
+	scans.automaticMedia = cfg.AutomaticMedia
 	scans.automaticVectors = cfg.AutomaticVectors
 	scans.grants = infra.Client
 	scans.tokens, err = servicetoken.NewManager(infra.Client, servicetoken.Options{Service: "lite-nas-moments"})
@@ -230,7 +240,7 @@ func run(ctx context.Context, path string) error {
 	if err := scans.resumeCaptionJobs(ctx); err != nil {
 		return err
 	}
-	if cfg.AutomaticCaptions || cfg.AutomaticVectors {
+	if cfg.AutomaticMedia || cfg.AutomaticCaptions || cfg.AutomaticVectors {
 		if err := scans.startAutomaticSearch(ctx); err != nil {
 			return err
 		}

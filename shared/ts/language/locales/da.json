@@ -773,6 +773,11 @@
       "loadingGalleries": "Indlæser gallerier…",
       "loadingPhotos": "Indlæser fotos…",
       "loadFailed": "Samlinger kunne ikke indlæses.",
+      "deleteAlbum": "Slet album {name}",
+      "deleteAlbumTitle": "Slet album",
+      "deleteAlbumDescription": "Slet {name}? Albummet og dets databaseposter fjernes. Originale fotos og andre filer bliver på disken.",
+      "deleteAlbumConfirm": "Slet album",
+      "deleteAlbumFailed": "Albummet kunne ikke slettes.",
       "morePhotosFailed": "Flere fotos kunne ikke indlæses.",
       "media": ["Fotos", "Videoer", "Lyd", "Andet", "Live Photos"],
       "albumsAndCollections": "Albummer og samlinger",
@@ -880,6 +885,11 @@
       "layoutMasonry": "Murværk",
       "layoutGrid": "Jævnt gitter"
     },
+    "tasks": {
+      "title": "Baggrundsopgaver",
+      "empty": "Ingen aktive opgaver.",
+      "loadFailed": "Opgavestatus kunne ikke indlæses."
+    },
     "scan": {
       "media": "Mediescanning",
       "captions": "Billedtekster",
@@ -894,7 +904,7 @@
       "processed": "behandlet",
       "descriptionCaptions": "Opret søgbare beskrivelser af billeder uden billedtekster. Når den er aktiveret, prøver den automatiske proces også billeder, som Moments-tjenesten kan læse, hver time.",
       "descriptionVectors": "Opret søgevektorer for galleriets oplysninger samt billedtekster og tags. Når det er aktiveret, kontrollerer automatiske opgaver manglende vektorer hver time.",
-      "descriptionMedia": "Scan galleriets filer for at opdatere søgbare medietyper og tags.",
+      "descriptionMedia": "Scan galleriets filer for at opdatere søgbare medietyper og tags. Den ledige arbejder kontrollerer også gallerier hver time, når Moments-systemkontoen har adgang til deres mapper.",
       "regenerate": "Opret billedtekster igen",
       "cancel": "Annuller scanning",
       "successful": "lykkedes",

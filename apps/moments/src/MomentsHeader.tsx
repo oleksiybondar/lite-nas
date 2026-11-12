@@ -6,6 +6,7 @@ import Link from "@mui/material/Link";
 import Toolbar from "@mui/material/Toolbar";
 import type { ReactElement } from "react";
 import { Link as RouterLink } from "react-router-dom";
+import { MomentsTaskStatus } from "./MomentsTaskStatus";
 
 /** Shows Moments navigation and the same user dropdown used by the admin panel. */
 export const MomentsHeader = ({
@@ -52,6 +53,7 @@ export const MomentsHeader = ({
         <Button data-testid="moments-friends-button" onClick={onFriends}>
           {getLabel("moments.friends.title")}
         </Button>
+        <MomentsTaskStatus />
         <LanguageSelector />
         <UserMenu
           login={username}

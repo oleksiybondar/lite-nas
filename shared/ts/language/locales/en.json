@@ -773,6 +773,11 @@
       "loadingGalleries": "Loading galleries…",
       "loadingPhotos": "Loading photos…",
       "loadFailed": "Could not load galleries.",
+      "deleteAlbum": "Delete album {name}",
+      "deleteAlbumTitle": "Delete album",
+      "deleteAlbumDescription": "Delete {name}? This removes the album and its database entries. Original photos and other files remain on disk.",
+      "deleteAlbumConfirm": "Delete album",
+      "deleteAlbumFailed": "Could not delete the album.",
       "morePhotosFailed": "Could not load more photos.",
       "media": ["Photos", "Videos", "Audio", "Other", "Live Photos"],
       "albumsAndCollections": "Albums and collections",
@@ -880,6 +885,11 @@
       "layoutMasonry": "Masonry",
       "layoutGrid": "Even grid"
     },
+    "tasks": {
+      "title": "Background tasks",
+      "empty": "No active tasks.",
+      "loadFailed": "Could not load task status."
+    },
     "scan": {
       "media": "Media scan",
       "captions": "Image captions",
@@ -894,7 +904,7 @@
       "processed": "processed",
       "descriptionCaptions": "Generate searchable descriptions for images without captions. When enabled, the hourly worker also tries images that the Moments service can read.",
       "descriptionVectors": "Build search vectors for gallery details and image captions or tags. When enabled, automatic jobs check for missing vectors each hour.",
-      "descriptionMedia": "Scan the gallery's files to update searchable media types and tags.",
+      "descriptionMedia": "Scan the gallery's files to update searchable media types and tags. The idle worker also checks galleries hourly when the Moments system account can access their folders.",
       "regenerate": "Regenerate existing captions",
       "cancel": "Cancel scan",
       "successful": "successful",

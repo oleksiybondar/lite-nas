@@ -2,6 +2,7 @@ import { directoryListingSchema, fileServicePath, hostPathSchema } from "@lite-n
 import { z } from "zod";
 import { momentsApiPath, request } from "./api";
 import {
+  activeGalleryScansSchema,
   collectionReferencesSchema,
   createGallerySchema,
   friendInputSchema,
@@ -191,6 +192,13 @@ export async function getGalleryScan(scanId: string): Promise<GalleryScan> {
   );
 }
 
+/** Reads all in-flight jobs owned by the signed-in user. */
+export async function listActiveGalleryScans(signal?: AbortSignal) {
+  return activeGalleryScansSchema.parse(
+    await readJson(momentsApiPath("/api/scans/active"), { signal }),
+  ).items;
+}
+
 /** Requests cancellation of an owner-started scan. */
 export async function cancelGalleryScan(scanId: string): Promise<GalleryScan> {
   return galleryScanSchema.parse(
@@ -226,6 +234,15 @@ export async function updateGallery(
       body: JSON.stringify(updateGallerySchema.parse(input)),
     }),
   );
+}
+
+/** Deletes an owned gallery record while leaving its original media files untouched. */
+export async function deleteGallery(id: string): Promise<void> {
+  const galleryId = z.uuid().parse(id);
+  const response = await request(momentsApiPath(`/api/galleries/${galleryId}`), {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error(`Moments request failed (HTTP ${response.status}).`);
 }
 
 /** Loads only owner-editable tags, excluding scan-derived metadata. */
@@ -304,10 +321,10 @@ export async function saveGalleryThumbnail(id: string, image: Blob): Promise<Gal
     !(
       ["image/png", "image/jpeg"].includes(image.type) &&
       image.size > 0 &&
-      image.size <= 16 * 1024 * 1024
+      image.size <= 20 * 1024 * 1024
     )
   ) {
-    throw new Error("Thumbnail must be a PNG or JPEG up to 16 MB.");
+    throw new Error("Thumbnail must be a PNG or JPEG up to 20 MB.");
   }
   return gallerySchema.parse(
     await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(id)}/thumbnail/image`), {

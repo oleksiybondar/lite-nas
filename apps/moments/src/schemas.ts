@@ -109,6 +109,11 @@ export type GalleryScan = z.infer<typeof galleryScanSchema>;
 /** Owner's most recent media scan jobs for one gallery. */
 export const galleryScansSchema = z.object({ items: z.array(galleryScanSchema) });
 
+/** Validates the current user's active jobs together with their gallery names. */
+export const activeGalleryScansSchema = z.object({
+  items: z.array(z.object({ galleryName: z.string(), scan: galleryScanSchema })),
+});
+
 /** One visible gallery linking to a matching image. */
 export const linkedGallerySchema = z.object({
   id: z.uuid(),

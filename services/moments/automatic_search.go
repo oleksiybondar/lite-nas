@@ -66,6 +66,15 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if m.automaticMedia {
+			job, err := m.startAutomaticMedia(ctx, item.id, item.owner)
+			if err != nil {
+				return err
+			}
+			if err := m.waitForSearchJob(ctx, job); err != nil {
+				return err
+			}
+		}
 		paths, err := m.captionPaths(ctx, item.id, false)
 		if err != nil {
 			return err

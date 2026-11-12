@@ -28,6 +28,37 @@ func mustUploadGalleryThumbnail(t *testing.T, router http.Handler, id string) {
 	}
 }
 
+// TestGalleryThumbnailUploadSizeBoundary covers the public 20 MiB request limit.
+func TestGalleryThumbnailUploadSizeBoundary(t *testing.T) {
+	router := mustGalleryRouter(t, "alice")
+	id := mustCreateCollection(t, router)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		size int
+		want int
+	}{
+		{name: "at limit", size: maxThumbnailImageBytes, want: http.StatusOK},
+		{name: "above limit", size: maxThumbnailImageBytes + 1, want: http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := make([]byte, test.size)
+			copy(body, encoded.Bytes())
+			request := httptest.NewRequest(http.MethodPut, "/api/galleries/"+id+"/thumbnail/image", bytes.NewReader(body))
+			request.Header.Set("Authorization", "Bearer test")
+			request.Header.Set("Content-Type", "image/png")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.want {
+				t.Fatalf("thumbnail upload status = %d, want %d", response.Code, test.want)
+			}
+		})
+	}
+}
+
 // TestCollectionFileReferenceRoundTrip covers explicit file membership.
 func TestCollectionFileReferenceRoundTrip(t *testing.T) {
 	router := mustGalleryRouter(t, "alice")

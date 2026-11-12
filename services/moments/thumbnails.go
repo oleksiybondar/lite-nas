@@ -18,6 +18,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const maxThumbnailImageBytes = 20 << 20
+
 // thumbnailInput accepts one bounded original PNG or JPEG upload.
 type thumbnailInput struct {
 	Authorization string `header:"Authorization"`
@@ -31,9 +33,11 @@ type thumbnailInput struct {
 func mountThumbnailRoutes(api huma.API, c galleryController) {
 	api = taggedAPI(api, "thumbnails")
 	binary := &huma.MediaType{Schema: &huma.Schema{Type: "string", Format: "binary"}}
+	// Huma rejects a body whose size equals MaxBodyBytes, so allow one extra byte
+	// through its reader and enforce the inclusive 20 MiB limit in putThumbnail.
 	huma.Register(api, huma.Operation{
 		OperationID: "putGalleryThumbnail", Method: http.MethodPut,
-		Path: "/api/galleries/{galleryId}/thumbnail/image", MaxBodyBytes: 16 << 20,
+		Path: "/api/galleries/{galleryId}/thumbnail/image", MaxBodyBytes: maxThumbnailImageBytes + 1,
 		Summary: "Upload a PNG or JPEG gallery thumbnail",
 		RequestBody: &huma.RequestBody{Content: map[string]*huma.MediaType{
 			"image/png": binary, "image/jpeg": binary,
@@ -65,7 +69,7 @@ func (c galleryController) putThumbnail(ctx context.Context, input *thumbnailInp
 	if c.thumbnailDir == "" {
 		return nil, huma.Error503ServiceUnavailable("thumbnail storage unavailable")
 	}
-	if len(input.RawBody) == 0 || len(input.RawBody) > 16<<20 {
+	if len(input.RawBody) == 0 || len(input.RawBody) > maxThumbnailImageBytes {
 		return nil, huma.Error422UnprocessableEntity("thumbnail image size is invalid")
 	}
 	declaredType, _, err := mime.ParseMediaType(input.ContentType)

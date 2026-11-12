@@ -344,6 +344,17 @@ func TestPackagedMomentsWorkingDir(t *testing.T) {
 	}
 }
 
+// TestPackagedMomentsAutomaticMedia enables idle media scans in the shipped config.
+func TestPackagedMomentsAutomaticMedia(t *testing.T) {
+	config, err := loadConfig("../../configs/etc/lite-nas/moments.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.AutomaticMedia {
+		t.Fatal("automatic media scans are disabled")
+	}
+}
+
 // TestMomentsConfigDefaultsWorkingDir preserves older configs without the new key.
 func TestMomentsConfigDefaultsWorkingDir(t *testing.T) {
 	payload, err := os.ReadFile("../../configs/etc/lite-nas/moments.conf")
@@ -414,6 +425,7 @@ func TestMomentsConfigRejectsUnsafeSettings(t *testing.T) {
 		{"relative database path", "database_path=/var/lib/lite-nas/moments/moments.db", "database_path=relative.db"},
 		{"relative thumbnail path", "thumbnail_dir=/var/lib/lite-nas/moments/thumbnails", "thumbnail_dir=thumbnails"},
 		{"relative working directory", "working_dir=/home", "working_dir=Photos"},
+		{"invalid automatic media flag", "automatic_media_scans=true", "automatic_media_scans=maybe"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "moments.conf")

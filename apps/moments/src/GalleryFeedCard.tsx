@@ -9,6 +9,7 @@ import Typography from "@mui/material/Typography";
 import type { MouseEvent, ReactElement } from "react";
 import { GalleryAlbumMenu } from "./GalleryAlbumMenu";
 import { GalleryCover } from "./GalleryCover";
+import { GalleryDeleteButton } from "./GalleryDeleteButton";
 import { type GalleryRecord, galleryLocationNames } from "./schemas";
 
 /** Opens ordinary card clicks in the SPA while keeping native modified-link behavior. */
@@ -46,11 +47,13 @@ export const GalleryFeedCard = ({
   userId,
   onOpen,
   onEdit,
+  onDeleted,
 }: {
   gallery: GalleryRecord;
   userId: string;
   onOpen: (gallery: GalleryRecord) => void;
   onEdit: (gallery: GalleryRecord) => void;
+  onDeleted: (id: string) => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
   const locations = galleryLocationNames(gallery);
@@ -103,6 +106,9 @@ export const GalleryFeedCard = ({
         </CardContent>
       </CardActionArea>
       {gallery.type === "ALBUM" && <GalleryAlbumMenu gallery={gallery} userId={userId} />}
+      {gallery.type === "ALBUM" && gallery.ownerId === userId && (
+        <GalleryDeleteButton gallery={gallery} onDeleted={onDeleted} />
+      )}
       {gallery.ownerId === userId && (
         <IconButton
           aria-label={editLabel}

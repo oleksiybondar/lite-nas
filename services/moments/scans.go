@@ -94,6 +94,7 @@ type scanManager struct {
 	places            *cityIndex
 	tokens            *servicetoken.Manager
 	automaticCaptions bool
+	automaticMedia    bool
 	automaticVectors  bool
 }
 
@@ -109,6 +110,7 @@ func newScanManager(store *galleryStore, auth browserauth.AuthService, files fil
 // mountScanRoutes registers start, status, history, and cancellation.
 func mountScanRoutes(api huma.API, c galleryController) {
 	api = taggedAPI(api, "scans")
+	huma.Get(api, "/api/scans/active", c.listActiveScans)
 	huma.Post(api, "/api/galleries/{galleryId}/scans", c.startScan)
 	huma.Post(api, "/api/galleries/{galleryId}/caption-scans", c.startCaptionScan)
 	huma.Post(api, "/api/galleries/{galleryId}/vector-scans", c.startVectorScan)
@@ -312,7 +314,7 @@ func (m *scanManager) start(galleryID, user, token, kind string, force bool) (sc
 	if kind == "CAPTION" {
 		go m.runCaptionScan(workerCtx, job, user, force, false)
 	} else {
-		go m.run(workerCtx, job, user)
+		go m.run(workerCtx, job, user, false)
 	}
 	return job, nil
 }
@@ -383,7 +385,7 @@ func scanMediaFromSource(info sourceMetadata, places *cityIndex) scanMedia {
 }
 
 // run discovers authorized files, extracts metadata, then atomically publishes success.
-func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
+func (m *scanManager) run(ctx context.Context, job scanJob, user string, automatic bool) {
 	defer m.release(job)
 	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='DISCOVERING',started_at=? WHERE id=?`, timestamp(), job.ID)
 	g, err := m.store.galleryByID(ctx, job.GalleryID)
@@ -410,10 +412,20 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 			return
 		}
 		token := m.currentToken(job.GalleryID, job.ID)
-		session, authErr := m.auth.Me(time.Now(), token)
-		if authErr != nil || session.UserID != user {
-			m.finish(job.ID, "FAILED", "user access token expired; restart scan")
-			return
+		if automatic {
+			var tokenErr error
+			token, tokenErr = m.automaticMediaToken(ctx)
+			if tokenErr != nil {
+				m.finish(job.ID, "FAILED", "service authentication unavailable")
+				return
+			}
+			m.renew(job.GalleryID, job.ID, token)
+		} else {
+			session, authErr := m.auth.Me(time.Now(), token)
+			if authErr != nil || session.UserID != user {
+				m.finish(job.ID, "FAILED", "user access token expired; restart scan")
+				return
+			}
 		}
 		info, fetchErr := m.files.metadata(ctx, token, path)
 		if fetchErr != nil {
@@ -464,7 +476,7 @@ func (m *scanManager) release(job scanJob) {
 		slog.Warn("completed Moments scan status unavailable", "job_id", job.ID, "error", err)
 		return
 	}
-	if job.Kind == "MEDIA" && status == "COMPLETED" && m.automaticCaptions && m.places != nil && m.places.captionScript != "" {
+	if job.Kind == "MEDIA" && !automatic && status == "COMPLETED" && m.automaticCaptions && m.places != nil && m.places.captionScript != "" {
 		var owner string
 		if err := m.store.db.QueryRow(`SELECT owner_id FROM galleries WHERE id=?`, job.GalleryID).Scan(&owner); err != nil {
 			slog.Warn("uploaded image caption owner unavailable", "gallery_id", job.GalleryID, "error", err)
@@ -476,7 +488,7 @@ func (m *scanManager) release(job scanJob) {
 			slog.Info("uploaded image captioning deferred", "gallery_id", job.GalleryID, "error", err)
 		}
 	}
-	if job.Kind == "MEDIA" && status == "COMPLETED" && m.automaticVectors && (!m.automaticCaptions || m.places == nil || m.places.captionScript == "") && m.places != nil && m.places.embeddingScript != "" {
+	if job.Kind == "MEDIA" && !automatic && status == "COMPLETED" && m.automaticVectors && (!m.automaticCaptions || m.places == nil || m.places.captionScript == "") && m.places != nil && m.places.embeddingScript != "" {
 		var owner string
 		if err := m.store.db.QueryRow(`SELECT owner_id FROM galleries WHERE id=?`, job.GalleryID).Scan(&owner); err != nil {
 			slog.Warn("uploaded image vector owner unavailable", "gallery_id", job.GalleryID, "error", err)
