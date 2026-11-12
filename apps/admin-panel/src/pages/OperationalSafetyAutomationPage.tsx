@@ -2,25 +2,63 @@ import { useRbac } from "@hooks/useRbac";
 import { useLanguage } from "@lite-nas/language";
 import { Stack, Typography } from "@mui/material";
 import {
+  OperationalSafetyGuidance,
   OperationalSafetyLists,
   OperationalSafetyStatus,
   OperationalSafetyToolbar,
 } from "@pages/OperationalSafetyAutomationPage/index";
 import { useOperationalSafetyAutomationContext } from "@providers/OperationalSafetyAutomationProvider";
-import { type ReactElement, useState } from "react";
+import { type ComponentProps, type ReactElement, useState } from "react";
 
 /** Reports a failed operator request without letting it escape a click handler. */
 const runOperatorAction = async (
   action: () => Promise<void>,
-  setActionError: (failed: boolean) => void,
+  setActionError: (message: string) => void,
 ): Promise<void> => {
-  setActionError(false);
+  setActionError("");
   try {
     await action();
-  } catch {
-    setActionError(true);
+  } catch (error) {
+    setActionError(error instanceof Error ? error.message : "");
   }
 };
+
+/** Confirms cap changes before dispatching the existing operator actions. */
+const createListActions = ({
+  getLabel,
+  runAction,
+  setEnabled,
+  forceCap,
+  forceSet,
+  forceStop,
+}: {
+  getLabel: (key: string) => string;
+  runAction: (action: () => Promise<void>) => void;
+  setEnabled: (id: string, enabled: boolean) => Promise<void>;
+  forceCap: (id: string, enabled: boolean) => Promise<void>;
+  forceSet: (id: string, level: "normal" | "warning" | "error" | "critical") => Promise<void>;
+  forceStop: (id: string) => Promise<void>;
+}): Pick<
+  ComponentProps<typeof OperationalSafetyLists>,
+  "onSetEnabled" | "onForceCap" | "onForceSet" | "onForceStop"
+> => ({
+  onSetEnabled: (id, enabled) => {
+    if (!enabled || window.confirm(getLabel("admin.operationalSafety.confirmEnable"))) {
+      runAction(() => setEnabled(id, enabled));
+    }
+  },
+  onForceCap: (id, enabled) => {
+    if (window.confirm(getLabel("admin.operationalSafety.confirmForceCap"))) {
+      runAction(() => forceCap(id, enabled));
+    }
+  },
+  onForceSet: (id, level) => {
+    if (window.confirm(getLabel("admin.operationalSafety.confirmLevel"))) {
+      runAction(() => forceSet(id, level));
+    }
+  },
+  onForceStop: (id) => runAction(() => forceStop(id)),
+});
 
 /** Gives administrators visibility and control over operational safety rules and active tasks. */
 export const OperationalSafetyAutomationPage = (): ReactElement | null => {
@@ -32,14 +70,16 @@ export const OperationalSafetyAutomationPage = (): ReactElement | null => {
     loading,
     error,
     outcome,
+    overrideCapKHz,
     refresh,
     setEnabled,
     forceSet,
     forceStop,
+    forceCap,
     search,
     setSearch,
   } = useOperationalSafetyAutomationContext();
-  const [actionError, setActionError] = useState(false);
+  const [actionError, setActionError] = useState("");
   const allowed = requireAdmin();
   if (!allowed) return null;
 
@@ -53,6 +93,7 @@ export const OperationalSafetyAutomationPage = (): ReactElement | null => {
         {getLabel("admin.operationalSafety.title")}
       </Typography>
       <Typography>{getLabel("admin.operationalSafety.summary")}</Typography>
+      <OperationalSafetyGuidance overrideCapKHz={overrideCapKHz} />
       <OperationalSafetyToolbar
         search={search}
         onSearch={setSearch}
@@ -69,9 +110,7 @@ export const OperationalSafetyAutomationPage = (): ReactElement | null => {
         tasks={tasks}
         loading={loading}
         error={error}
-        onSetEnabled={(id, enabled) => void runAction(() => setEnabled(id, enabled))}
-        onForceSet={(id, level) => void runAction(() => forceSet(id, level))}
-        onForceStop={(id) => void runAction(() => forceStop(id))}
+        {...createListActions({ getLabel, runAction, setEnabled, forceCap, forceSet, forceStop })}
       />
     </Stack>
   );

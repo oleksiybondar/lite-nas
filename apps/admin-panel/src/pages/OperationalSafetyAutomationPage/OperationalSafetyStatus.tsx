@@ -11,7 +11,7 @@ export const OperationalSafetyStatus = ({
 }: {
   loading: boolean;
   error: boolean;
-  actionError: boolean;
+  actionError: string;
   outcome: string;
 }): ReactElement => {
   const { getLabel } = useLanguage();
@@ -19,7 +19,9 @@ export const OperationalSafetyStatus = ({
     <>
       {error && <Alert severity="error">{getLabel("admin.operationalSafety.loadFailed")}</Alert>}
       {actionError && (
-        <Alert severity="error">{getLabel("admin.operationalSafety.actionFailed")}</Alert>
+        <Alert severity="error">
+          {getLabel("admin.operationalSafety.actionFailed")} {actionError}
+        </Alert>
       )}
       {outcome && <Alert severity="info">{outcome}</Alert>}
       {loading && <Typography>{getLabel("admin.operationalSafety.loading")}</Typography>}

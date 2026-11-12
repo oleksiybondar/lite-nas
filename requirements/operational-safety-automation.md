@@ -48,8 +48,8 @@ host command and verification succeed; a failed command remains visible rather t
 successful transition. The older `staged.go` detector remains available for `cpu_frequency` rules.
 
 The example describes supported configuration and behavior; it does not enroll a CPU rule. The implemented
-helper writes and verifies the Linux `cpufreq/policy*/scaling_max_freq` attributes after validating each
-policy's limits. Actual Raspberry Pi behavior and restoration remain unverified.
+service uses `cpupower frequency-set --max` and verifies the Linux `cpufreq/policy*/scaling_max_freq`
+attributes after validating each policy's limits. Actual Raspberry Pi behavior and restoration remain unverified.
 
 ## Operator surface
 
@@ -120,9 +120,9 @@ stop. The gateway exposes them at `/api/system/automations/rules`, `/api/system/
 A relaxation is blocked while an active alert needs a stronger cap, and recovery proceeds one level per
 verified cooldown.
 
-CPU caps are expressed in kHz. The fixed privileged helper discovers every `cpufreq/policy*`, checks its
-hardware and configured minimum limits, writes `scaling_max_freq`, reads it back, and attempts rollback if any
-policy fails. A first application may only tighten an existing host limit; a later relaxation requires the
+CPU caps are expressed in kHz. The service discovers every `cpufreq/policy*`, checks its
+hardware and configured minimum limits, calls `cpupower frequency-set --max`, and reads back every policy.
+A first application may only tighten an existing host limit; a later relaxation requires the
 policy to equal the service's last verified cap. Rule caps must fit each deployed host, so the example's 1900
 MHz normal cap is not a portable default.
 

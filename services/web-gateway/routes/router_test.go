@@ -142,6 +142,10 @@ func (routeOperationalSafetyService) SetEnabled(context.Context, safetycontract.
 	return safetycontract.OperationalSafetyOperationResponse{State: safetycontract.OutcomeCompleted}, nil
 }
 
+func (routeOperationalSafetyService) ForceRuleCap(context.Context, safetycontract.OperationalSafetyRuleForceCapRequest) (safetycontract.OperationalSafetyOperationResponse, error) {
+	return safetycontract.OperationalSafetyOperationResponse{}, nil
+}
+
 func (routeOperationalSafetyService) ForceSet(context.Context, safetycontract.OperationalSafetyTaskForceSetRequest) (safetycontract.OperationalSafetyOperationResponse, error) {
 	return safetycontract.OperationalSafetyOperationResponse{State: safetycontract.OutcomePending}, nil
 }

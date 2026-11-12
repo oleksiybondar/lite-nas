@@ -17,39 +17,59 @@ import (
 
 // effectIntent is one typed outbound alert or verified CPU policy transition.
 type effectIntent struct {
-	kind      string
-	ruleID    string
-	key       string
-	taskID    string
-	level     contract.OperationalSafetyLevel
-	next      fsm.Instance[detection.RecoveryLevel, detection.RecoveryData]
-	stageNext fsm.Instance[detection.ChainStageState, detection.ChainStageData]
-	done      chan error
-	message   string
-	capKHz    uint64
-	eventID   string
+	kind         string
+	ruleID       string
+	key          string
+	taskID       string
+	level        contract.OperationalSafetyLevel
+	next         fsm.Instance[detection.RecoveryLevel, detection.RecoveryData]
+	stageNext    fsm.Instance[detection.ChainStageState, detection.ChainStageData]
+	done         chan error
+	message      string
+	capKHz       uint64
+	forceEnabled bool
+	eventID      string
 }
 
 // applyIntent serializes effects and publications on the outbound worker.
 func (runtime *safetyRuntime) applyIntent(ctx context.Context, intent effectIntent) {
 	var err error
-	switch intent.kind {
-	case "cpu":
-		err = runtime.applyCPUIntent(ctx, intent)
-	case "emit", "rule_state":
-		err = runtime.publish(ctx, intent)
-	case "emit_normal":
-		err = runtime.emitNormalIntent(ctx, intent)
-	case "normalize_record":
-		err = runtime.normalizeRecordIntent(ctx, intent.eventID)
-	case "stage_apply", "stage_restore":
-		err = runtime.applyStageIntent(ctx, intent)
-	case "stage_normalize":
-		err = runtime.normalizeStageTask(ctx, intent.ruleID)
-	case "manual_cap":
-		err = runtime.applyManualIntent(ctx, intent)
-	default:
-		err = errors.New("unknown outbound intent")
+	runtime.mu.Lock()
+	overridden := runtime.overrideCap != 0
+	if overridden && intent.kind == "cpu" {
+		if task := runtime.tasks[intent.taskID]; task != nil {
+			task.pending = false
+		}
+	}
+	if overridden && (intent.kind == "stage_apply" || intent.kind == "stage_restore") {
+		if task := runtime.stages[intent.ruleID]; task != nil {
+			task.pending = false
+		}
+	}
+	runtime.mu.Unlock()
+	if overridden && (intent.kind == "cpu" || intent.kind == "stage_apply" || intent.kind == "stage_restore") {
+		err = errors.New("operator CPU cap override is active")
+	} else {
+		switch intent.kind {
+		case "cpu":
+			err = runtime.applyCPUIntent(ctx, intent)
+		case "emit", "rule_state":
+			err = runtime.publish(ctx, intent)
+		case "emit_normal":
+			err = runtime.emitNormalIntent(ctx, intent)
+		case "normalize_record":
+			err = runtime.normalizeRecordIntent(ctx, intent.eventID)
+		case "stage_apply", "stage_restore":
+			err = runtime.applyStageIntent(ctx, intent)
+		case "stage_normalize":
+			err = runtime.normalizeStageTask(ctx, intent.ruleID)
+		case "manual_cap":
+			err = runtime.applyManualIntent(ctx, intent)
+		case "force_cap":
+			err = runtime.applyForceCapIntent(ctx, intent)
+		default:
+			err = errors.New("unknown outbound intent")
+		}
 	}
 	if err != nil {
 		runtime.log.Error("operational safety effect failed", "kind", intent.kind, "rule", intent.ruleID, "task_id", intent.taskID, "error", err)
@@ -57,6 +77,25 @@ func (runtime *safetyRuntime) applyIntent(ctx context.Context, intent effectInte
 	if intent.done != nil {
 		intent.done <- err
 	}
+}
+
+// applyForceCapIntent serializes an operator override with all automatic effects.
+func (runtime *safetyRuntime) applyForceCapIntent(ctx context.Context, intent effectIntent) error {
+	if err := runtime.applyManual(ctx, intent.capKHz); err != nil {
+		return err
+	}
+	runtime.mu.Lock()
+	runtime.overrideCap = intent.capKHz
+	runtime.lastCap = intent.capKHz
+	for _, task := range runtime.tasks {
+		task.lastOutcome = "operator CPU cap override active"
+	}
+	for _, task := range runtime.stages {
+		task.lastOutcome = "operator CPU cap override active"
+	}
+	runtime.mu.Unlock()
+	runtime.log.Warn("operational safety CPU cap overridden", "rule", intent.ruleID, "enabled", intent.forceEnabled, "cap_khz", intent.capKHz, "actor", intent.key, "reason", intent.message)
+	return nil
 }
 
 // emitNormalIntent records the verified baseline and tracks normalization for retry.

@@ -14,6 +14,8 @@ const (
 	TaskForceStopSubject = "operational-safety-automation.rpc.task.force-stop"
 	// CPUSetCapSubject verifies a manual host cap when no in-memory task exists.
 	CPUSetCapSubject = "operational-safety-automation.rpc.cpu.set-cap"
+	// RuleForceCapSubject applies one configured stage cap as an operator override.
+	RuleForceCapSubject = "operational-safety-automation.rpc.rule.force-cap"
 )
 
 // OperationalSafetyLevel is a configured CPU effect level ordered by severity.
@@ -57,11 +59,14 @@ type OperationalSafetyRule struct {
 	ConfiguredEnabled bool   `json:"configured_enabled"`
 	OutputIDPrefix    string `json:"output_id_prefix"`
 	Cooldown          string `json:"cooldown"`
+	ActiveKHz         uint64 `json:"active_khz,omitempty"`
+	NormalKHz         uint64 `json:"normal_khz,omitempty"`
 }
 
 // OperationalSafetyRulesResponse returns every configured rule, including disabled rules.
 type OperationalSafetyRulesResponse struct {
-	Rules []OperationalSafetyRule `json:"rules"`
+	Rules          []OperationalSafetyRule `json:"rules"`
+	OverrideCapKHz uint64                  `json:"override_cap_khz"`
 }
 
 // OperationalSafetyTask reports one in-memory task and its last verified effect.
@@ -82,6 +87,14 @@ type OperationalSafetyTasksResponse struct {
 
 // OperationalSafetyRuleSetEnabledRequest changes the effective state until service restart.
 type OperationalSafetyRuleSetEnabledRequest struct {
+	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
+	RuleID      string `json:"rule_id" validate:"required,min=1,max=64"`
+	Enabled     *bool  `json:"enabled" validate:"required"`
+	Reason      string `json:"reason,omitempty" validate:"omitempty,max=256"`
+}
+
+// OperationalSafetyRuleForceCapRequest selects a configured stage cap for immediate override.
+type OperationalSafetyRuleForceCapRequest struct {
 	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 	RuleID      string `json:"rule_id" validate:"required,min=1,max=64"`
 	Enabled     *bool  `json:"enabled" validate:"required"`

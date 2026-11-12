@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lite-nas/shared/authtoken"
+	detection "lite-nas/shared/automationdetection"
 	contract "lite-nas/shared/contracts/operationalsafety"
 	"lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
@@ -54,12 +55,50 @@ func TestOperationalSafetyRegistersOperatorSubjects(t *testing.T) {
 	if err := new(safetyRuntime).register(server); err != nil {
 		t.Fatal(err)
 	}
-	for _, subject := range []string{contract.RulesListSubject, contract.TasksListSubject, contract.RuleSetEnabledSubject, contract.TaskForceSetSubject, contract.TaskForceStopSubject, contract.CPUSetCapSubject} {
+	for _, subject := range []string{contract.RulesListSubject, contract.TasksListSubject, contract.RuleSetEnabledSubject, contract.RuleForceCapSubject, contract.TaskForceSetSubject, contract.TaskForceStopSubject, contract.CPUSetCapSubject} {
 		t.Run(subject, func(t *testing.T) {
 			if server.Handlers[subject] == nil {
 				t.Fatal("RPC handler missing")
 			}
 		})
+	}
+}
+
+// TestForceRuleCapUsesConfiguredActiveValue verifies an immediate override despite an active task.
+func TestForceRuleCapUsesConfiguredActiveValue(t *testing.T) {
+	runtime, token := mustSafetyOperator(t, []string{"lite-nas-security"})
+	runtime.tasks["active"] = &safetyTask{}
+	stage, err := detection.NewChainStage(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := &compiledRule{stage: stage}
+	rule.spec.Action.ActiveKHz = 1500000
+	rule.spec.Action.NormalKHz = 1900000
+	runtime.rules["cpu_warning"] = rule
+	effects := make(chan effectIntent, 1)
+	runtime.intents = effects
+	runtime.applyManual = func(_ context.Context, cap uint64) error {
+		if cap != 1500000 {
+			return errors.New("wrong configured cap")
+		}
+		return nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for intent := range effects {
+			runtime.applyIntent(context.Background(), intent)
+		}
+	}()
+	t.Cleanup(func() { close(effects); <-done })
+	enabled := true
+	response, err := runtime.forceRuleCap(context.Background(), mustSafetyEnvelope(t, contract.OperationalSafetyRuleForceCapRequest{AccessToken: token, RuleID: "cpu_warning", Enabled: &enabled}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.(contract.OperationalSafetyOperationResponse).State != contract.OutcomeCompleted {
+		t.Fatal("override not completed")
 	}
 }
 

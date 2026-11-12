@@ -30,6 +30,7 @@ func (runtime *safetyRuntime) register(server messaging.Server) error {
 		{contract.TaskForceSetSubject, runtime.forceSet},
 		{contract.TaskForceStopSubject, runtime.forceStop},
 		{contract.CPUSetCapSubject, runtime.setCPUCap},
+		{contract.RuleForceCapSubject, runtime.forceRuleCap},
 	} {
 		if err := server.RegisterRPC(entry.subject, entry.handler); err != nil {
 			return err
@@ -98,10 +99,10 @@ func (runtime *safetyRuntime) listRules(ctx context.Context, envelope messaging.
 	}
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
-	out := contract.OperationalSafetyRulesResponse{Rules: make([]contract.OperationalSafetyRule, 0, len(runtime.order))}
+	out := contract.OperationalSafetyRulesResponse{Rules: make([]contract.OperationalSafetyRule, 0, len(runtime.order)), OverrideCapKHz: runtime.overrideCap}
 	for _, id := range runtime.order {
 		rule := runtime.rules[id]
-		out.Rules = append(out.Rules, contract.OperationalSafetyRule{ID: id, Name: rule.spec.Name, Enabled: rule.enabled, ConfiguredEnabled: *rule.spec.Enabled, OutputIDPrefix: rule.spec.Output.IDPrefix, Cooldown: rule.spec.Action.Cooldown})
+		out.Rules = append(out.Rules, contract.OperationalSafetyRule{ID: id, Name: rule.spec.Name, Enabled: rule.enabled, ConfiguredEnabled: *rule.spec.Enabled, OutputIDPrefix: rule.spec.Output.IDPrefix, Cooldown: rule.spec.Action.Cooldown, ActiveKHz: rule.spec.Action.ActiveKHz, NormalKHz: rule.spec.Action.NormalKHz})
 	}
 	return out, nil
 }
@@ -159,6 +160,45 @@ func (runtime *safetyRuntime) setEnabled(ctx context.Context, envelope messaging
 	}
 	runtime.log.Warn("operational safety rule state changed", "rule", request.RuleID, "enabled", enabled, "actor", claims.Login, "reason", request.Reason)
 	return contract.OperationalSafetyOperationResponse{State: contract.OutcomeCompleted, Outcome: "temporary rule state updated"}, nil
+}
+
+// forceRuleCap immediately applies a stage's configured active or normal cap.
+func (runtime *safetyRuntime) forceRuleCap(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	request, claims, err := decodeOperatorRequest(ctx, runtime, envelope, func(value contract.OperationalSafetyRuleForceCapRequest) string { return value.AccessToken })
+	if err != nil {
+		return nil, err
+	}
+	if !ruleIDPattern.MatchString(request.RuleID) {
+		return nil, errors.New("invalid rule ID")
+	}
+	runtime.mu.Lock()
+	rule, err := runtime.mustRule(request.RuleID)
+	if err != nil {
+		runtime.mu.Unlock()
+		return nil, err
+	}
+	if rule.stage == nil {
+		runtime.mu.Unlock()
+		return nil, errors.New("force cap requires a CPU stage rule")
+	}
+	capKHz := rule.spec.Action.NormalKHz
+	if *request.Enabled {
+		capKHz = rule.spec.Action.ActiveKHz
+	}
+	runtime.mu.Unlock()
+	done := make(chan error, 1)
+	if err := runtime.enqueueEffect(ctx, effectIntent{kind: "force_cap", ruleID: request.RuleID, capKHz: capKHz, forceEnabled: *request.Enabled, key: claims.Login, message: request.Reason, done: done}); err != nil {
+		return nil, err
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			return contract.OperationalSafetyOperationResponse{State: contract.OutcomeFailed, Outcome: err.Error()}, nil
+		}
+		return contract.OperationalSafetyOperationResponse{State: contract.OutcomeCompleted, Outcome: fmt.Sprintf("operator override verified at %d kHz", capKHz)}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // forceSet requests a rule-declared level on an existing task through the normal effect path.

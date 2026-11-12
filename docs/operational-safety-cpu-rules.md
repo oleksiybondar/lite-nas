@@ -71,8 +71,10 @@ done
 ```
 
 Each proposed cap must be at least the policy's `cpuinfo_min_freq` and `scaling_min_freq`, and no higher than
-`cpuinfo_max_freq`. The helper writes each policy's `scaling_max_freq` and reads it back; it rejects an
-unsupported or rounded result. A first automatic change may only tighten the current cap. The reported Pi 5
+`cpuinfo_max_freq`. The service calls `cpupower frequency-set --max` and reads back every policy's
+`scaling_max_freq`; it rejects an unsupported or rounded result. A first automatic change may only tighten
+the current cap. Every policy must have the same current cap before a host-wide `cpupower` change; the service
+attempts to restore that prior cap if the command or read-back fails. The reported Pi 5
 lists 1500, 1600, 1800, and 1900 MHz in `scaling_available_frequencies`; successful writes and read-backs
 still need a live test.
 
@@ -97,9 +99,14 @@ cpupower frequency-info
 
 For a manual 2100 MHz ceiling, use `sudo cpupower frequency-set --max 2100MHz`. Use the same command with
 `1500MHz`, `1600MHz`, or `1800MHz` to select one of the example's protective ceilings. The operational-safety
-service applies configured rule caps itself; these commands are for manual host changes and checks. Install
-the `cpupower` utility for your distribution if it is not present. The frequency must be supported by every
-CPU policy.
+service uses the same `cpupower` tool for configured rule caps. These commands also support manual host
+changes and checks. The frequency must be supported by every CPU policy.
+
+The UI's **Force enable mitigation** and **Force disable mitigation** buttons use a CPU stage rule's
+`active_khz` and `normal_khz` respectively. They apply immediately, even when source alerts remain active.
+The operator override prevents automatic CPU writes until the service restarts. It can worsen the condition
+that triggered protection, so verify the live policy and host health first. The separate rule switch only
+controls future detections; it does not immediately change the cap.
 
 Copy the reviewed example to `/etc/lite-nas/operational-safety-automation/rules.json` and restart
 `lite-nas-operational-safety-automation.service` only when no automation task is active. Startup loads and

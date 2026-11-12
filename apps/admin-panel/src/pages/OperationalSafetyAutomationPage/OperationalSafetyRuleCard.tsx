@@ -1,5 +1,5 @@
 import { useLanguage } from "@lite-nas/language";
-import { Paper, Stack, Switch, Typography } from "@mui/material";
+import { Button, Paper, Stack, Switch, Typography } from "@mui/material";
 import type { OperationalSafetyRule } from "@schemas/operational-safety-automation";
 import type { ReactElement } from "react";
 
@@ -7,9 +7,11 @@ import type { ReactElement } from "react";
 export const OperationalSafetyRuleCard = ({
   rule,
   onSetEnabled,
+  onForceCap,
 }: {
   rule: OperationalSafetyRule;
   onSetEnabled: (id: string, enabled: boolean) => void;
+  onForceCap: (id: string, enabled: boolean) => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
   const stateLabel = getLabel(
@@ -41,11 +43,29 @@ export const OperationalSafetyRuleCard = ({
         </Stack>
         <Switch
           checked={rule.enabled}
-          disabled={!rule.configured_enabled}
           inputProps={{ "aria-label": toggleLabel }}
           onChange={(_, checked) => onSetEnabled(rule.id, checked)}
         />
       </Stack>
+      {rule.active_khz && rule.normal_khz ? (
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
+          <Button
+            data-test-class="operational-safety-force-enable"
+            data-test-name={rule.id}
+            onClick={() => onForceCap(rule.id, true)}
+          >
+            {getLabel("admin.operationalSafety.forceEnable")} ({rule.active_khz} kHz)
+          </Button>
+          <Button
+            data-test-class="operational-safety-force-disable"
+            data-test-name={rule.id}
+            color="warning"
+            onClick={() => onForceCap(rule.id, false)}
+          >
+            {getLabel("admin.operationalSafety.forceDisable")} ({rule.normal_khz} kHz)
+          </Button>
+        </Stack>
+      ) : null}
     </Paper>
   );
 };

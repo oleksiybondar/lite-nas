@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	cpuPolicyRoot     = "/sys/devices/system/cpu/cpufreq"
-	serviceExecutable = "/usr/libexec/lite-nas/operational-safety-automation"
+	cpuPolicyRoot = "/sys/devices/system/cpu/cpufreq"
 )
 
 var cpuPolicyName = regexp.MustCompile(`^policy[0-9]+$`)
@@ -26,48 +25,20 @@ type cpuPolicy struct {
 	old  uint64
 }
 
-// applyCPUCap invokes only the fixed root helper with a validated numeric cap.
+// applyCPUCap validates the requested policy and applies it with cpupower.
 func applyCPUCap(ctx context.Context, capKHz, expectedKHz uint64) error {
 	if capKHz == 0 {
 		return errors.New("CPU cap must be positive")
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(commandCtx, "/usr/bin/sudo", "-n", "--", serviceExecutable, "cpu-cap-helper", strconv.FormatUint(capKHz, 10), strconv.FormatUint(expectedKHz, 10)).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("CPU cap helper: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-	return nil
+	return runCPUCapAtMode(ctx, cpuPolicyRoot, strconv.FormatUint(capKHz, 10), strconv.FormatUint(expectedKHz, 10), false)
 }
 
-// applyManualCPUCap invokes the fixed privileged helper for a separately authorized operator request.
+// applyManualCPUCap applies an authorized cap through cpupower.
 func applyManualCPUCap(ctx context.Context, capKHz uint64) error {
 	if capKHz == 0 {
 		return errors.New("CPU cap must be positive")
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(commandCtx, "/usr/bin/sudo", "-n", "--", serviceExecutable, "manual-cpu-cap-helper", strconv.FormatUint(capKHz, 10)).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("manual CPU cap helper: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-	return nil
-}
-
-// runCPUCapHelper is the root-only validated sysfs entry point.
-func runCPUCapHelper(raw, expectedRaw string) error {
-	if os.Geteuid() != 0 {
-		return errors.New("CPU cap helper requires root")
-	}
-	return runCPUCapHelperAt(cpuPolicyRoot, raw, expectedRaw)
-}
-
-// runManualCPUCapHelper applies an operator-selected cap without claiming prior ownership.
-func runManualCPUCapHelper(raw string) error {
-	if os.Geteuid() != 0 {
-		return errors.New("manual CPU cap helper requires root")
-	}
-	return runCPUCapHelperAtMode(cpuPolicyRoot, raw, "0", true)
+	return runCPUCapAtMode(ctx, cpuPolicyRoot, strconv.FormatUint(capKHz, 10), "0", true)
 }
 
 // runCPUCapHelperAt applies the fixed policy operation at an injected root for tests.
@@ -77,6 +48,11 @@ func runCPUCapHelperAt(root, raw, expectedRaw string) error {
 
 // runCPUCapHelperAtMode shares policy validation while restricting cap relaxation by mode.
 func runCPUCapHelperAtMode(root, raw, expectedRaw string, manual bool) error {
+	return runCPUCapAtMode(context.Background(), root, raw, expectedRaw, manual)
+}
+
+// runCPUCapAtMode validates policy bounds before changing the host limit.
+func runCPUCapAtMode(ctx context.Context, root, raw, expectedRaw string, manual bool) error {
 	capKHz, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil || capKHz == 0 || strconv.FormatUint(capKHz, 10) != raw {
 		return errors.New("invalid CPU cap")
@@ -122,6 +98,27 @@ func runCPUCapHelperAtMode(root, raw, expectedRaw string, manual bool) error {
 	if len(policies) == 0 {
 		return errors.New("no CPU frequency policy available")
 	}
+	if root == cpuPolicyRoot {
+		// cpupower is the host's standard frequency-policy tool. Keep the
+		// preflight checks above so one invalid policy cannot cause a partial change.
+		previous := policies[0].old
+		for _, policy := range policies[1:] {
+			if policy.old != previous {
+				return errors.New("CPU policies have different current caps; refusing host-wide cpupower change")
+			}
+		}
+		output, err := setCPUCapWithCPUPower(ctx, capKHz)
+		if err != nil {
+			return restoreCPUCap(previous, fmt.Errorf("cpupower frequency-set: %w: %s", err, strings.TrimSpace(string(output))))
+		}
+		for _, policy := range policies {
+			got, err := readPolicyNumber(policy.path, "scaling_max_freq")
+			if err != nil || got != capKHz {
+				return restoreCPUCap(previous, fmt.Errorf("cpupower verification failed for %s: got %d kHz: %w", policy.path, got, err))
+			}
+		}
+		return nil
+	}
 	changed := make([]cpuPolicy, 0, len(policies))
 	for _, policy := range policies {
 		if policy.old == capKHz {
@@ -137,6 +134,24 @@ func runCPUCapHelperAtMode(root, raw, expectedRaw string, manual bool) error {
 		}
 	}
 	return nil
+}
+
+// setCPUCapWithCPUPower passes a validated numeric operand to the host utility without a shell.
+func setCPUCapWithCPUPower(ctx context.Context, capKHz uint64) ([]byte, error) {
+	commandCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(commandCtx, "/usr/bin/cpupower", "frequency-set", "--max", strconv.FormatUint(capKHz, 10)+"kHz").CombinedOutput()
+}
+
+// restoreCPUCap uses the same standard utility to recover a uniform prior policy.
+func restoreCPUCap(previous uint64, cause error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	output, err := setCPUCapWithCPUPower(ctx, previous)
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("cpupower rollback: %w: %s", err, strings.TrimSpace(string(output))))
+	}
+	return cause
 }
 
 // readPolicyNumber parses one trusted kernel policy attribute in kHz.

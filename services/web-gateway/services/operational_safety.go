@@ -12,6 +12,7 @@ type OperationalSafetyService interface {
 	Rules(context.Context, string) (contract.OperationalSafetyRulesResponse, error)
 	Tasks(context.Context, string) (contract.OperationalSafetyTasksResponse, error)
 	SetEnabled(context.Context, contract.OperationalSafetyRuleSetEnabledRequest) (contract.OperationalSafetyOperationResponse, error)
+	ForceRuleCap(context.Context, contract.OperationalSafetyRuleForceCapRequest) (contract.OperationalSafetyOperationResponse, error)
 	ForceSet(context.Context, contract.OperationalSafetyTaskForceSetRequest) (contract.OperationalSafetyOperationResponse, error)
 	ForceStop(context.Context, contract.OperationalSafetyTaskForceStopRequest) (contract.OperationalSafetyOperationResponse, error)
 }
@@ -41,6 +42,13 @@ func (s operationalSafetyService) Tasks(ctx context.Context, token string) (cont
 func (s operationalSafetyService) SetEnabled(ctx context.Context, request contract.OperationalSafetyRuleSetEnabledRequest) (contract.OperationalSafetyOperationResponse, error) {
 	var out contract.OperationalSafetyOperationResponse
 	err := s.client.Request(ctx, contract.RuleSetEnabledSubject, request, &out)
+	return out, err
+}
+
+// ForceRuleCap applies a stage rule's configured active or normal cap.
+func (s operationalSafetyService) ForceRuleCap(ctx context.Context, request contract.OperationalSafetyRuleForceCapRequest) (contract.OperationalSafetyOperationResponse, error) {
+	var out contract.OperationalSafetyOperationResponse
+	err := s.client.Request(ctx, contract.RuleForceCapSubject, request, &out)
 	return out, err
 }
 

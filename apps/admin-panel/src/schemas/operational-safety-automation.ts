@@ -11,11 +11,16 @@ export const operationalSafetyRuleSchema = z.object({
   configured_enabled: z.boolean(),
   output_id_prefix: z.string(),
   cooldown: z.string(),
+  active_khz: z.number().int().nonnegative().optional(),
+  normal_khz: z.number().int().nonnegative().optional(),
 });
 
 /** Validates the gateway's configured rule response. */
 export const operationalSafetyRulesResponseSchema = z.object({
-  data: z.object({ rules: z.array(operationalSafetyRuleSchema) }),
+  data: z.object({
+    rules: z.array(operationalSafetyRuleSchema),
+    override_cap_khz: z.number().int().nonnegative(),
+  }),
 });
 
 /** Validates one active operational safety task. */
@@ -46,6 +51,12 @@ export const operationalSafetyOperationResponseSchema = z.object({
 
 /** Validates an admin rule state change before it is sent. */
 export const operationalSafetyRuleStatePayloadSchema = z.object({
+  ruleId,
+  enabled: z.boolean(),
+});
+
+/** Validates an immediate configured CPU stage override. */
+export const operationalSafetyForceCapPayloadSchema = z.object({
   ruleId,
   enabled: z.boolean(),
 });

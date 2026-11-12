@@ -332,7 +332,6 @@ assert_cmd "operational safety rule skeleton packaged" assert_file "$packaged_co
 assert_cmd "operational safety backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/operational-safety-automation.conf"
 assert_cmd "operational safety unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-operational-safety-automation.service"
 assert_cmd "operational safety AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.operational-safety-automation"
-assert_cmd "operational safety sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-operational-safety-automation"
 assert_cmd "operational safety package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.securityMonitor.deploy \"operational-safety-automation\" \"\$PACKAGE_ROOT/operational-safety-automation\" 0"
 assert_cmd "operational safety package start wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.enableAndRefreshService "lite-nas-operational-safety-automation.service"'
 assert_cmd "web-gateway.conf packaged" assert_file "$packaged_config_root/lite-nas/web-gateway.conf"

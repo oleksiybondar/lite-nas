@@ -40,6 +40,7 @@ type safetyRuntime struct {
 	publishOwned   func(context.Context, string, string) (string, error)
 	normalizeOwned func(context.Context, string) error
 	lastCap        uint64
+	overrideCap    uint64
 	ids            *eventIDAllocator
 }
 

@@ -731,7 +731,17 @@
       "cooldownUntil": "Nedkøling indtil",
       "level": "Niveau",
       "applyLevel": "Anvend niveau",
-      "forceStop": "Start trinvis gendannelse"
+      "forceStop": "Start trinvis gendannelse",
+      "frequencyRisk": "Ændring af CPU-frekvensgrænsen kan afbryde tjenester eller forårsage nedetid. Kontrollér alle politikker på denne vært, før du aktiverer en regel eller anvender et niveau. Midlertidige regelvalg nulstilles ved genstart af tjenesten; stop af en opgave starter den konfigurerede ventetid og kan blokeres af aktive advarsler.",
+      "manualCliTitle": "Standard Linux CLI",
+      "manualCliIntro": "Læs først de aktuelle politikgrænser. Kommandoen nedenfor viser en maksimal frekvens på 1500 MHz som eksempel; erstat den med en frekvens, som alle politikker understøtter. Kør den på værten som administrator.",
+      "manualCliAfter": "Brug cpupower frequency-set --max med den valgte MHz-værdi for at hæve eller sænke grænsen. Tjenestens regelkontakt styrer kun fremtidige registreringer og ændrer ikke straks den eksisterende CPU-grænse.",
+      "confirmEnable": "Aktivér denne regel midlertidigt? En ændring af CPU-grænsen kan afbryde tjenester.",
+      "confirmLevel": "Anvend dette CPU-niveau? En højere eller lavere frekvensgrænse kan afbryde tjenester.",
+      "forceEnable": "Aktivér beskyttelse med tvang",
+      "forceDisable": "Deaktivér beskyttelse med tvang",
+      "confirmForceCap": "Tilsidesæt CPU-grænsen med det samme? Dette omgår aktive sikkerhedsadvarsler og gælder, indtil tjenesten genstartes.",
+      "overrideActive": "Operatørens tilsidesættelse er aktiv ved {cap} kHz. Automatiske CPU-ændringer er sat på pause, indtil tjenesten genstartes."
     }
   },
   "moments": {

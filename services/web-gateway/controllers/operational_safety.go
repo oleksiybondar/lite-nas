@@ -76,6 +76,19 @@ func (c OperationalSafetyController) SetEnabled(ctx context.Context, input *dto.
 	return dto.NewOperationOutput(result), nil
 }
 
+// ForceRuleCap immediately applies a CPU stage's configured active or normal cap.
+func (c OperationalSafetyController) ForceRuleCap(ctx context.Context, input *dto.RuleForceCapInput) (*dto.OperationOutput, error) {
+	token, err := c.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.service.ForceRuleCap(ctx, contract.OperationalSafetyRuleForceCapRequest{AccessToken: token, RuleID: input.RuleID, Enabled: input.Body.Enabled, Reason: input.Body.Reason})
+	if err != nil {
+		return nil, operationalSafetyRPCError(err)
+	}
+	return dto.NewOperationOutput(result), nil
+}
+
 // ForceSet requests one rule-declared effect level on an existing task.
 func (c OperationalSafetyController) ForceSet(ctx context.Context, input *dto.ForceSetInput) (*dto.OperationOutput, error) {
 	token, err := c.token(ctx)

@@ -24,6 +24,7 @@ deploy.securityMonitor.deploy() {
 	local should_start="${3:-1}"
 	local user="lite-nas-$name"
 	if [ "$name" = "operational-safety-automation" ]; then
+		rm -f /etc/sudoers.d/lite-nas-operational-safety-automation
 		user="lite-nas-ops-automation"
 	fi
 	local extra_groups="lite-nas,$user"
@@ -143,7 +144,6 @@ deploy.securityMonitor.deploy() {
 			install -m 0640 -o root -g lite-nas "$safety_rules_source" "$safety_rules_target"
 		fi
 		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/operational-safety-automation/event-ids
-		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-operational-safety-automation" /etc/sudoers.d/lite-nas-operational-safety-automation
 	fi
 	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas
 	if [ ! -f "$log_target" ]; then

@@ -17,6 +17,15 @@ type RuleStateInput struct {
 	Body   OperationalSafetyRuleStateBody
 }
 
+// RuleForceCapInput selects the configured active or normal cap for a CPU stage.
+type RuleForceCapInput struct {
+	RuleID string `path:"rule_id" minLength:"1" maxLength:"64" pattern:"^[a-z][a-z0-9_]*$"`
+	Body   struct {
+		Enabled *bool  `json:"enabled" required:"true"`
+		Reason  string `json:"reason,omitempty" maxLength:"256"`
+	}
+}
+
 // OperationalSafetyRuleStateBody requires an explicit desired enabled state.
 type OperationalSafetyRuleStateBody struct {
 	Enabled *bool  `json:"enabled" required:"true"`

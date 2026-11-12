@@ -731,7 +731,17 @@
       "cooldownUntil": "Cooldown until",
       "level": "Level",
       "applyLevel": "Apply level",
-      "forceStop": "Start staged recovery"
+      "forceStop": "Start staged recovery",
+      "frequencyRisk": "Changing the CPU frequency limit can interrupt services or cause an outage. Check every policy on this host before enabling a rule or applying a level. Temporary rule switches reset when the service restarts; stopping a task starts its configured cooldown and may be blocked by active alerts.",
+      "manualCliTitle": "Standard Linux CLI",
+      "manualCliIntro": "Read the live policy limits first. The command below shows an example 1500 MHz maximum; replace it with a frequency supported by every policy. Run it on the host as an administrator.",
+      "manualCliAfter": "Use cpupower frequency-set --max with the chosen MHz value to raise or lower the ceiling. The service rule switch only controls future detections; it does not immediately change an existing CPU cap.",
+      "confirmEnable": "Enable this rule temporarily? A CPU cap change may interrupt services.",
+      "confirmLevel": "Apply this CPU level? A higher or lower frequency limit may interrupt services.",
+      "forceEnable": "Force enable mitigation",
+      "forceDisable": "Force disable mitigation",
+      "confirmForceCap": "Override the CPU cap immediately? This bypasses active safety alerts and remains in effect until the service restarts.",
+      "overrideActive": "Operator override active at {cap} kHz. Automatic CPU changes are paused until this service restarts."
     }
   },
   "moments": {

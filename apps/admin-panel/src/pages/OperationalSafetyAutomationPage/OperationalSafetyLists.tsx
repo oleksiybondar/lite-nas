@@ -15,6 +15,7 @@ export const OperationalSafetyLists = ({
   loading,
   error,
   onSetEnabled,
+  onForceCap,
   onForceSet,
   onForceStop,
 }: {
@@ -23,6 +24,7 @@ export const OperationalSafetyLists = ({
   loading: boolean;
   error: boolean;
   onSetEnabled: (id: string, enabled: boolean) => void;
+  onForceCap: (id: string, enabled: boolean) => void;
   onForceSet: (id: string, level: OperationalSafetyTask["level"]) => void;
   onForceStop: (id: string) => void;
 }): ReactElement => {
@@ -34,7 +36,12 @@ export const OperationalSafetyLists = ({
         <Typography>{getLabel("admin.operationalSafety.noRules")}</Typography>
       )}
       {rules.map((rule) => (
-        <OperationalSafetyRuleCard key={rule.id} rule={rule} onSetEnabled={onSetEnabled} />
+        <OperationalSafetyRuleCard
+          key={rule.id}
+          rule={rule}
+          onSetEnabled={onSetEnabled}
+          onForceCap={onForceCap}
+        />
       ))}
       <Typography variant="h2">{getLabel("admin.operationalSafety.tasksTitle")}</Typography>
       {!loading && !error && tasks.length === 0 && (
