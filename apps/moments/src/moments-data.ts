@@ -111,7 +111,7 @@ export async function listGalleries(
   options: { mediaOffset?: number; signal?: AbortSignal; disableE5Vectors?: boolean } = {},
 ): Promise<z.infer<typeof galleryListSchema>> {
   const parsedPage = z.number().int().positive().max(100000).parse(page);
-  const query = new URLSearchParams({ page: String(parsedPage), size: "20" });
+  const query = new URLSearchParams({ page: String(parsedPage), size: "50" });
   if (ownerId) query.set("ownerId", z.string().min(1).max(160).parse(ownerId));
   if (options.mediaOffset !== undefined)
     query.set(

@@ -70,11 +70,11 @@ export const aspectValue = (aspect: ThumbnailAspect): number => {
   return width / height;
 };
 
-/** Chooses at least a Full HD pixel area while avoiding very large browser canvases. */
+/** Keeps exports near 720p while preserving aspect ratio and a 1280-pixel long-edge cap. */
 export const exportDimensions = (aspect: ThumbnailAspect, sourceScale = 0): [number, number] => {
   const ratio = aspectValue(aspect);
-  const width = Math.max(Math.sqrt(1920 * 1080 * ratio), sourceScale);
-  const boundedWidth = Math.min(4096, 4096 * ratio, Math.ceil(width));
+  const width = Math.max(Math.sqrt(1280 * 720 * ratio), sourceScale);
+  const boundedWidth = Math.min(1280, 1280 * ratio, Math.ceil(width));
   return [Math.ceil(boundedWidth), Math.ceil(boundedWidth / ratio)];
 };
 
@@ -99,7 +99,7 @@ export const newThumbnailLayer = (src: string, name: string): ThumbnailLayer => 
 /** Places selected images using the requested starting arrangement. */
 export const arrangeThumbnail = (
   layers: readonly ThumbnailLayer[],
-  template: "scatter" | "ribbon" | "grid" | "featured",
+  template: "scatter" | "ribbon" | "grid" | "featured" | "pile",
   canvasAspect = 16 / 9,
 ): ThumbnailLayer[] =>
   layers.map((layer, index) => {
@@ -153,6 +153,32 @@ export const arrangeThumbnail = (
         frame: layer.src.startsWith("data:image/png") ? "none" : "polaroid",
       };
     }
+    if (template === "pile") {
+      const isFeatured = index === count - 1;
+      if (isFeatured || count === 1) {
+        return {
+          ...layer,
+          x: 22 + Math.random() * 10,
+          y: 12 + Math.random() * 12,
+          width: 52 + Math.random() * 10,
+          height: 68 + Math.random() * 8,
+          angle: -7 + Math.random() * 14,
+          frame: layer.src.startsWith("data:image/png") ? "none" : "polaroid",
+          shadow: true,
+        };
+      }
+      const spread = 18 + Math.random() * 8;
+      return {
+        ...layer,
+        x: 8 + Math.random() * 72,
+        y: 8 + Math.random() * 72,
+        width: spread,
+        height: spread * (0.72 + Math.random() * 0.45),
+        angle: -24 + Math.random() * 48,
+        frame: layer.src.startsWith("data:image/png") || index % 3 !== 0 ? "none" : "polaroid",
+        shadow: true,
+      };
+    }
     const scatteredColumns = Math.min(
       count,
       Math.max(1, Math.round(Math.sqrt((count * canvasAspect) / 1.3))),
@@ -160,6 +186,7 @@ export const arrangeThumbnail = (
     const scatteredRows = Math.ceil(count / scatteredColumns);
     const cellWidth = 90 / scatteredColumns;
     const cellHeight = 86 / scatteredRows;
+    const sizeVariation = 0.68 + Math.random() * 0.58;
     return {
       ...layer,
       x:
@@ -172,10 +199,10 @@ export const arrangeThumbnail = (
         Math.floor(index / scatteredColumns) * cellHeight -
         cellHeight * 0.06 +
         Math.random() * cellHeight * 0.12,
-      width: cellWidth * (0.88 + Math.random() * 0.17),
-      height: cellHeight * (0.88 + Math.random() * 0.17),
-      angle: -12 + Math.random() * 24,
-      frame: layer.src.startsWith("data:image/png") ? "none" : "polaroid",
+      width: cellWidth * sizeVariation,
+      height: cellHeight * sizeVariation,
+      angle: -22 + Math.random() * 44,
+      frame: layer.src.startsWith("data:image/png") || Math.random() >= 0.4 ? "none" : "polaroid",
     };
   });
 

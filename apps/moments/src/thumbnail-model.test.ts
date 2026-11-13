@@ -58,10 +58,10 @@ test("portrait export keeps its aspect ratio", () => {
   expect(width / height).toBe(9 / 16);
 });
 
-// Requirements: moments/FR-003. Export resolution is never below Full HD area.
-test("minimum export area is Full HD equivalent", () => {
+// Requirements: moments/FR-003. Export resolution stays near 720p for a 1:1 canvas.
+test("default export area stays within the 720p equivalent", () => {
   const [width, height] = exportDimensions("1:1");
-  expect(width * height).toBeGreaterThanOrEqual(1920 * 1080);
+  expect(width * height).toBeLessThanOrEqual(1280 * 720);
 });
 
 // Requirements: moments/FR-003. Old demo recipes load with an unchanged composition.

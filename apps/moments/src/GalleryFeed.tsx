@@ -172,6 +172,8 @@ export function GalleryFeed({
     return () => observer.disconnect();
   }, [busy, page, pages]);
   const shown = scope === "shared" ? items.filter((item) => item.ownerId !== userId) : items;
+  const shownCollections = shown.filter((item) => item.type === "COLLECTION");
+  const shownAlbums = shown.filter((item) => item.type === "ALBUM");
   const shownMedia = mediaMatches
     .map((item) => ({
       ...item,
@@ -337,33 +339,51 @@ export function GalleryFeed({
         </Button>
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
-      <Typography variant="h6">{getLabel("moments.feed.albumsAndCollections")}</Typography>
       {shown.length === 0 && !busy && !error && page >= pages && (
         <Typography>{getLabel("moments.feed.noGalleries")}</Typography>
       )}
-      <Box display="grid" gridTemplateColumns="repeat(auto-fill, minmax(230px, 1fr))" gap={2}>
-        {shown.map((gallery) => (
-          <GalleryFeedCard
-            key={gallery.id}
-            gallery={gallery}
-            userId={userId}
-            onOpen={onOpen}
-            onDeleted={(id) => {
-              setItems((current) => current.filter((item) => item.id !== id));
-              setMediaMatches((current) =>
-                current.map((item) => ({
-                  ...item,
-                  linkedGalleries: item.linkedGalleries.filter((linked) => linked.id !== id),
-                })),
-              );
-            }}
-            onEdit={(gallery) => {
-              setEditing(gallery);
-              setEditorOpen(true);
-            }}
-          />
-        ))}
-      </Box>
+      {shownCollections.length > 0 && (
+        <GalleryFeedSection
+          title={getLabel("moments.feed.collections")}
+          galleries={shownCollections}
+          userId={userId}
+          onOpen={onOpen}
+          onDeleted={(id) => {
+            setItems((current) => current.filter((item) => item.id !== id));
+            setMediaMatches((current) =>
+              current.map((item) => ({
+                ...item,
+                linkedGalleries: item.linkedGalleries.filter((linked) => linked.id !== id),
+              })),
+            );
+          }}
+          onEdit={(gallery) => {
+            setEditing(gallery);
+            setEditorOpen(true);
+          }}
+        />
+      )}
+      {shownAlbums.length > 0 && (
+        <GalleryFeedSection
+          title={getLabel("moments.feed.albums")}
+          galleries={shownAlbums}
+          userId={userId}
+          onOpen={onOpen}
+          onDeleted={(id) => {
+            setItems((current) => current.filter((item) => item.id !== id));
+            setMediaMatches((current) =>
+              current.map((item) => ({
+                ...item,
+                linkedGalleries: item.linkedGalleries.filter((linked) => linked.id !== id),
+              })),
+            );
+          }}
+          onEdit={(gallery) => {
+            setEditing(gallery);
+            setEditorOpen(true);
+          }}
+        />
+      )}
       {hasMediaSearch && (
         <Stack spacing={1.5} data-testid="moments-media-search-results">
           <Typography variant="h6">
@@ -421,6 +441,41 @@ export function GalleryFeed({
           }
         }}
       />
+    </Stack>
+  );
+}
+
+/** Renders one ordered group of collection cards with the feed's shared actions. */
+function GalleryFeedSection({
+  title,
+  galleries,
+  userId,
+  onOpen,
+  onEdit,
+  onDeleted,
+}: {
+  title: string;
+  galleries: readonly GalleryRecord[];
+  userId: string;
+  onOpen: (gallery: GalleryRecord) => void;
+  onEdit: (gallery: GalleryRecord) => void;
+  onDeleted: (id: string) => void;
+}): ReactElement {
+  return (
+    <Stack spacing={1.5}>
+      <Typography variant="h6">{title}</Typography>
+      <Box display="grid" gridTemplateColumns="repeat(auto-fill, minmax(230px, 1fr))" gap={2}>
+        {galleries.map((gallery) => (
+          <GalleryFeedCard
+            key={gallery.id}
+            gallery={gallery}
+            userId={userId}
+            onOpen={onOpen}
+            onDeleted={onDeleted}
+            onEdit={onEdit}
+          />
+        ))}
+      </Box>
     </Stack>
   );
 }

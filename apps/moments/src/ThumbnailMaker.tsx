@@ -45,7 +45,7 @@ import {
   thumbnailSourceSchema,
 } from "./thumbnail-model";
 
-type Template = "scatter" | "ribbon" | "grid" | "featured";
+type Template = "scatter" | "ribbon" | "grid" | "featured" | "pile";
 const backgroundLabelKeys: Record<ThumbnailDocument["background"], string> = {
   transparent: "transparent",
   white: "white",
@@ -744,6 +744,7 @@ export const ThumbnailMaker = ({
                 <MenuItem value="featured">
                   {getLabel("moments.thumbnail.templateFeatured")}
                 </MenuItem>
+                <MenuItem value="pile">{getLabel("moments.thumbnail.templatePile")}</MenuItem>
               </TextField>
               <Button disabled={documentValue.layers.length === 0} onClick={applyTemplate}>
                 {getLabel("moments.thumbnail.applyTemplate")}

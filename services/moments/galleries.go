@@ -106,7 +106,7 @@ type galleryIDInput struct {
 type listGalleryInput struct {
 	GalleryAuth
 	Page             int      `query:"page" default:"1" minimum:"1" maximum:"100000"`
-	Size             int      `query:"size" default:"20" minimum:"1" maximum:"500"`
+	Size             int      `query:"size" default:"50" minimum:"1" maximum:"500"`
 	Q                string   `query:"q" maxLength:"160"`
 	DisableE5Vectors bool     `query:"disableE5Vectors"`
 	Type             []string `query:"type,explode"`
@@ -431,7 +431,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 		page = 1
 	}
 	if size == 0 {
-		size = 20
+		size = 50
 	}
 	offset := (page - 1) * size
 	where := ` FROM galleries g WHERE (g.owner_id=? OR g.visibility='PUBLIC' OR EXISTS (SELECT 1 FROM gallery_shares s WHERE s.gallery_id=g.id AND s.user_id=?))`
@@ -487,22 +487,20 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	if err := c.store.db.QueryRowContext(ctx, `SELECT count(*)`+where, args...).Scan(&output.Body.Metadata.TotalCount); err != nil {
 		return nil, huma.Error500InternalServerError("gallery list failed")
 	}
-	order := ` ORDER BY g.created_at DESC,g.id DESC`
+	order := ` ORDER BY CASE g.type WHEN 'COLLECTION' THEN 0 ELSE 1 END,g.created_at DESC,g.id DESC`
 	var queryVector []float32
 	if input.Q != "" && !input.DisableE5Vectors && (wantsSemanticSearch(input.Q) || output.Body.Metadata.TotalCount == 0) {
 		if ids, err := c.semanticGalleryIDs(ctx, user, input, &queryVector); err == nil {
 			output.Body.Metadata.TotalCount = int64(len(ids))
 			where = baseWhere
 			args = baseArgs
-			if offset < len(ids) {
-				end := min(offset+size, len(ids))
-				selected := ids[offset:end]
-				where += ` AND g.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(selected)), ",") + `)`
-				for _, id := range selected {
+			if len(ids) > 0 {
+				where += ` AND g.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + `)`
+				for _, id := range ids {
 					args = append(args, id)
 				}
-				order = ` ORDER BY CASE g.id`
-				for index, id := range selected {
+				order = ` ORDER BY CASE g.type WHEN 'COLLECTION' THEN 0 ELSE 1 END,CASE g.id`
+				for index, id := range ids {
 					order += ` WHEN ? THEN ` + strconv.Itoa(index)
 					args = append(args, id)
 				}
