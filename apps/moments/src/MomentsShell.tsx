@@ -30,6 +30,7 @@ import {
   momentsFeatureFlagsSchema,
 } from "./schemas";
 import { useProfileAvatar } from "./useProfileAvatar";
+import { WorkerPreferencesPage } from "./WorkerPreferencesPage";
 
 /** Feed routes retain the same scope names used by the gallery query. */
 const feedRoutes: Record<string, GalleryFeedScope> = {
@@ -77,6 +78,9 @@ export const MomentsShell = ({
   const [galleryMessage, setGalleryMessage] = useState<string | null>(null);
   const galleryChanged = useRef(false);
   const avatar = useProfileAvatar();
+  const isAdministrator = me.roles.some((role) =>
+    ["admin", "sudo"].includes(role.trim().toLowerCase()),
+  );
 
   useEffect(() => {
     let active = true;
@@ -139,6 +143,9 @@ export const MomentsShell = ({
           onFriends={() => navigate("/friends")}
           onProfile={() => navigate("/settings/profile")}
           onApplicationSettings={() => navigate("/settings/appearance")}
+          onBackgroundWorkers={
+            isAdministrator ? () => navigate("/settings/workers/ai-models") : undefined
+          }
           onLogout={() => void onLogout()}
         />
       }
@@ -159,6 +166,16 @@ export const MomentsShell = ({
           <Typography color="error">{getLabel("moments.settings.configFailed")}</Typography>
         )}
         <Routes>
+          <Route
+            path="/settings/workers/ai-models"
+            element={<WorkerPreferencesPage isAdministrator={isAdministrator} tab="ai-models" />}
+          />
+          <Route
+            path="/settings/workers/background-tasks"
+            element={
+              <WorkerPreferencesPage isAdministrator={isAdministrator} tab="background-tasks" />
+            }
+          />
           {["/", "/mine", "/shared"].map((path) => (
             <Route
               key={path}

@@ -136,7 +136,11 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			id TEXT PRIMARY KEY,
 			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
 			requested_by TEXT NOT NULL,
+			triggered_by TEXT NOT NULL DEFAULT 'unknown',
 			kind TEXT NOT NULL DEFAULT 'MEDIA' CHECK(kind IN ('MEDIA','CAPTION')),
+			force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1)),
+			source_version TEXT NOT NULL DEFAULT '',
+			follow_vector INTEGER NOT NULL DEFAULT 0 CHECK(follow_vector IN (0,1)),
 			status TEXT NOT NULL,
 			total_items INTEGER,
 			processed_items INTEGER NOT NULL DEFAULT 0,
@@ -153,7 +157,11 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			id TEXT PRIMARY KEY,
 			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
 			requested_by TEXT NOT NULL,
+			triggered_by TEXT NOT NULL DEFAULT 'unknown',
 			kind TEXT NOT NULL DEFAULT 'VECTOR',
+			force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1)),
+			source_version TEXT NOT NULL DEFAULT '',
+			follow_vector INTEGER NOT NULL DEFAULT 0 CHECK(follow_vector IN (0,1)),
 			status TEXT NOT NULL,
 			total_items INTEGER,
 			processed_items INTEGER NOT NULL DEFAULT 0,
@@ -170,6 +178,11 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			position INTEGER NOT NULL,
 			path TEXT NOT NULL,
 			PRIMARY KEY(job_id,position)
+		)`,
+		`CREATE TABLE IF NOT EXISTS scan_job_deleted_paths (
+			job_id TEXT NOT NULL REFERENCES media_scan_jobs(id) ON DELETE CASCADE,
+			path TEXT NOT NULL,
+			PRIMARY KEY(job_id,path)
 		)`,
 	} {
 		if _, err = db.Exec(statement); err != nil {
@@ -222,11 +235,44 @@ func openGalleryStore(path string) (*galleryStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate Moments caption jobs: %w", err)
 	}
+	if err := migrateJobProvenance(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate Moments job provenance: %w", err)
+	}
+	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') AND grant_token IS NULL`); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("recover Moments media jobs: %w", err)
+	}
 	if _, err := db.Exec(`UPDATE vector_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING')`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("recover Moments vector jobs: %w", err)
 	}
 	return &galleryStore{db: db}, nil
+}
+
+// migrateJobProvenance records the actor and caption overwrite choice for queued work.
+func migrateJobProvenance(db *sql.DB) error {
+	for _, migration := range []struct{ table, column, statement string }{
+		{"media_scan_jobs", "triggered_by", `ALTER TABLE media_scan_jobs ADD COLUMN triggered_by TEXT NOT NULL DEFAULT 'unknown'`},
+		{"media_scan_jobs", "force", `ALTER TABLE media_scan_jobs ADD COLUMN force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1))`},
+		{"media_scan_jobs", "source_version", `ALTER TABLE media_scan_jobs ADD COLUMN source_version TEXT NOT NULL DEFAULT ''`},
+		{"media_scan_jobs", "follow_vector", `ALTER TABLE media_scan_jobs ADD COLUMN follow_vector INTEGER NOT NULL DEFAULT 0 CHECK(follow_vector IN (0,1))`},
+		{"vector_scan_jobs", "triggered_by", `ALTER TABLE vector_scan_jobs ADD COLUMN triggered_by TEXT NOT NULL DEFAULT 'unknown'`},
+		{"vector_scan_jobs", "force", `ALTER TABLE vector_scan_jobs ADD COLUMN force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1))`},
+		{"vector_scan_jobs", "source_version", `ALTER TABLE vector_scan_jobs ADD COLUMN source_version TEXT NOT NULL DEFAULT ''`},
+		{"vector_scan_jobs", "follow_vector", `ALTER TABLE vector_scan_jobs ADD COLUMN follow_vector INTEGER NOT NULL DEFAULT 0 CHECK(follow_vector IN (0,1))`},
+	} {
+		var count int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('`+migration.table+`') WHERE name=?`, migration.column).Scan(&count); err != nil {
+			return err
+		}
+		if count == 0 {
+			if _, err := db.Exec(migration.statement); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // migrateCaptionGrants adds durable grant state and fails jobs that cannot resume.
@@ -251,7 +297,7 @@ func migrateCaptionGrants(db *sql.DB) error {
 			return err
 		}
 	}
-	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE kind='MEDIA' AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`); err != nil {
+	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE kind='MEDIA' AND grant_token IS NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`); err != nil {
 		return err
 	}
 	_, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='caption grant unavailable after restart' WHERE kind='CAPTION' AND grant_token IS NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`)

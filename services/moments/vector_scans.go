@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -20,36 +19,34 @@ func (c galleryController) startVectorScan(ctx context.Context, input *galleryID
 	if _, err := c.ownedGallery(ctx, input.ID, user); err != nil {
 		return nil, err
 	}
-	job, err := c.scans.startVector(input.ID, user)
+	job, err := c.scans.startVector(input.ID, user, user)
 	if err != nil {
 		return nil, err
+	}
+	if err := c.loadScanMetadataStatus(ctx, &job); err != nil {
+		return nil, huma.Error500InternalServerError("scan metadata status lookup failed")
 	}
 	return &scanOutput{Status: http.StatusAccepted, Body: job}, nil
 }
 
-// startVector reserves the gallery and persists a cancellable job before running it.
-func (m *scanManager) startVector(galleryID, user string) (scanJob, error) {
+// startVector records a user-requested vector job and queues it for the single worker.
+func (m *scanManager) startVector(galleryID, user, triggeredBy string) (scanJob, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.active) > 0 {
-		return scanJob{}, huma.Error409Conflict("another gallery job is active")
+	if active := m.active[galleryID]; active != nil {
+		m.mu.Unlock()
+		return scanJob{}, huma.Error409Conflict("gallery scan already active")
 	}
-	select {
-	case m.seats <- struct{}{}:
-	default:
-		return scanJob{}, huma.Error429TooManyRequests("scan capacity reached")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Hour)
-	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "VECTOR", Status: "PENDING", CreatedAt: timestamp()}
-	_, err := m.store.db.Exec(`INSERT INTO vector_scan_jobs(id,gallery_id,requested_by,kind,status,created_at) VALUES(?,?,?,?,?,?)`, job.ID, galleryID, user, job.Kind, job.Status, job.CreatedAt)
+	m.mu.Unlock()
+	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "VECTOR", TriggeredBy: triggeredBy, Status: "PENDING", CreatedAt: timestamp()}
+	_, err := m.store.db.Exec(`INSERT INTO vector_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,status,created_at) VALUES(?,?,?,?,?,?,?)`, job.ID, galleryID, user, triggeredBy, job.Kind, job.Status, job.CreatedAt)
 	if err != nil {
-		cancel()
-		<-m.seats
 		return scanJob{}, huma.Error500InternalServerError("vector job creation failed")
 	}
-	m.active[galleryID] = &activeScan{jobID: job.ID, kind: job.Kind, cancel: cancel}
-	go m.runVectorScan(ctx, job, user)
-	return job, nil
+	queued, err := m.enqueueTask(queuedTask{job: job, user: user})
+	if err != nil {
+		return scanJob{}, huma.Error429TooManyRequests("scan queue full")
+	}
+	return queued, nil
 }
 
 // runVectorScan builds missing or stale gallery and image vectors in bounded requests.
@@ -65,7 +62,15 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		finish("FAILED", "gallery metadata unavailable")
 		return
 	}
-	images, err := controller.semanticCandidates(ctx, user, &listGalleryInput{}, job.GalleryID)
+	var galleryType string
+	if err := m.store.db.QueryRowContext(ctx, `SELECT type FROM galleries WHERE id=?`, job.GalleryID).Scan(&galleryType); err != nil {
+		finish("FAILED", "gallery metadata unavailable")
+		return
+	}
+	images := []semanticCandidate{}
+	if galleryType == "ALBUM" {
+		images, err = controller.semanticCandidates(ctx, user, &listGalleryInput{}, job.GalleryID)
+	}
 	if err != nil || len(images) > 10000 {
 		finish("FAILED", "image metadata unavailable or exceeds limit")
 		return

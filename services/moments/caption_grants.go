@@ -41,7 +41,7 @@ func (m *scanManager) issueCaptionGrant(ctx context.Context, job scanJob, token 
 	return response.Grant, nil
 }
 
-// saveCaptionGrant persists the credential and exact source list for restart.
+// saveCaptionGrant persists the credential and exact source list before queueing.
 func (m *scanManager) saveCaptionGrant(ctx context.Context, job scanJob, grant string, paths []string) error {
 	tx, err := m.store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -61,10 +61,53 @@ func (m *scanManager) saveCaptionGrant(ctx context.Context, job scanJob, grant s
 	if err := statement.Close(); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE media_scan_jobs SET grant_token=?,resume_pending=1,status='RUNNING',total_items=? WHERE id=?`, grant, len(paths), job.ID); err != nil {
+	resume := 0
+	if job.Kind == "CAPTION" {
+		resume = 1
+	}
+	var storedGrant any
+	if grant != "" {
+		storedGrant = grant
+	} else {
+		resume = 0
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE media_scan_jobs SET grant_token=?,resume_pending=?,total_items=? WHERE id=?`, storedGrant, resume, len(paths), job.ID); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// saveDeletedPaths stores deletions confirmed by File Service before token expiry.
+func (m *scanManager) saveDeletedPaths(ctx context.Context, jobID string, paths []string) error {
+	tx, err := m.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, path := range paths {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_job_deleted_paths(job_id,path) VALUES(?,?)`, jobID, path); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// deletedPaths reloads the confirmed removal set for a queued media scan.
+func (m *scanManager) deletedPaths(ctx context.Context, jobID string) ([]string, error) {
+	rows, err := m.store.db.QueryContext(ctx, `SELECT path FROM scan_job_deleted_paths WHERE job_id=? ORDER BY path`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }
 
 // captionJobPaths reloads the fixed ordered source list after a service restart.

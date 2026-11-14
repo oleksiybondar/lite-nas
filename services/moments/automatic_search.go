@@ -5,17 +5,22 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"lite-nas/shared/workers"
 )
 
-// startAutomaticSearch checks saved galleries at startup and every hour.
+// startAutomaticSearch reconciles incomplete gallery processing at startup and every three hours.
 func (m *scanManager) startAutomaticSearch(ctx context.Context) error {
+	// Populate the background queue as soon as the service is ready; the
+	// polling worker's first tick otherwise arrives only after the interval.
+	if err := m.processAutomaticSearch(ctx); err != nil {
+		slog.Warn("initial automatic Moments search processing failed", "error", err)
+	}
+
 	// The timer owns this one-slot tick channel; a long scan coalesces later ticks.
 	// Neither worker closes it, and cancellation stops both workers.
-	timer, ticks, err := workers.NewPollingTimerWorker(time.Hour, 1)
+	timer, ticks, err := workers.NewPollingTimerWorker(3*time.Hour, 1)
 	if err != nil {
 		return err
 	}
@@ -35,14 +40,8 @@ func (m *scanManager) startAutomaticSearch(ctx context.Context) error {
 	return nil
 }
 
-// processAutomaticSearch visits one gallery at a time, leaving active jobs alone.
+// processAutomaticSearch queues enabled work for every gallery without waiting for execution.
 func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
-	m.mu.Lock()
-	busy := len(m.active) > 0
-	m.mu.Unlock()
-	if busy {
-		return nil
-	}
 	rows, err := m.store.db.QueryContext(ctx, `SELECT id,owner_id FROM galleries ORDER BY id`)
 	if err != nil {
 		return err
@@ -66,34 +65,29 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if m.automaticMedia {
-			job, err := m.startAutomaticMedia(ctx, item.id, item.owner)
-			if err != nil {
-				return err
-			}
-			if err := m.waitForSearchJob(ctx, job); err != nil {
-				return err
-			}
-		}
-		paths, err := m.captionPaths(ctx, item.id, false)
-		if err != nil {
+		var galleryType string
+		if err := m.store.db.QueryRowContext(ctx, `SELECT type FROM galleries WHERE id=?`, item.id).Scan(&galleryType); err != nil {
 			return err
 		}
-		if m.automaticCaptions && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
-			job, err := m.startAutomaticCaption(item.id, item.owner, false)
+		if galleryType == "ALBUM" && m.automaticMedia {
+			_, err := m.startAutomaticMedia(ctx, item.id, item.owner)
 			if err != nil {
 				return err
 			}
-			if err := m.waitForSearchJob(ctx, job); err != nil {
+		}
+		if galleryType == "ALBUM" {
+			paths, err := m.captionPaths(ctx, item.id, false)
+			if err != nil {
 				return err
+			}
+			if m.automaticCaptions && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
+				if _, err := m.startAutomaticCaption(item.id, item.owner, false); err != nil {
+					return err
+				}
 			}
 		}
 		if m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
-			job, err := m.startVector(item.id, item.owner)
-			if err != nil {
-				return err
-			}
-			if err := m.waitForSearchJob(ctx, job); err != nil {
+			if _, err := m.startVector(item.id, item.owner, "service"); err != nil {
 				return err
 			}
 		}
@@ -132,87 +126,56 @@ func (m *scanManager) waitForSearchJob(ctx context.Context, job scanJob) error {
 
 // startAutomaticCaption records a service-account caption pass for one gallery.
 func (m *scanManager) startAutomaticCaption(galleryID, owner string, followVector bool) (scanJob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.active) > 0 {
-		return scanJob{}, huma.Error409Conflict("another gallery job is active")
-	}
-	select {
-	case m.seats <- struct{}{}:
-	default:
-		return scanJob{}, huma.Error429TooManyRequests("scan capacity reached")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), captionJobLifetime)
-	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "CAPTION", Status: "PENDING", CreatedAt: timestamp()}
-	if _, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,kind,status,created_at) VALUES(?,?,?,?,?,?)`, job.ID, galleryID, owner, job.Kind, job.Status, job.CreatedAt); err != nil {
-		cancel()
-		<-m.seats
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "CAPTION", TriggeredBy: "service", FollowVector: followVector, Status: "PENDING", CreatedAt: timestamp()}
+	if _, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,force,follow_vector,status,created_at) VALUES(?,?,?,?,?,0,?,?,?)`, job.ID, galleryID, owner, job.TriggeredBy, job.Kind, followVector, job.Status, job.CreatedAt); err != nil {
 		return scanJob{}, err
 	}
-	m.active[galleryID] = &activeScan{jobID: job.ID, kind: job.Kind, automatic: true, followVector: followVector, cancel: cancel}
-	go m.runAutomaticCaption(ctx, job)
-	return job, nil
-}
-
-// runAutomaticCaption asks File Service to authorize each read as Moments.
-func (m *scanManager) runAutomaticCaption(ctx context.Context, job scanJob) {
-	defer m.release(job)
-	finish := func(status, summary string) { m.finish(job.ID, status, summary) }
-	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='DISCOVERING',started_at=? WHERE id=?`, timestamp(), job.ID)
-	paths, err := m.captionPaths(ctx, job.GalleryID, false)
-	if err != nil || len(paths) > 10000 {
-		finish("FAILED", "caption source listing failed or exceeds limit")
-		return
+	gallery, err := m.store.galleryByID(ctx, galleryID)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
 	}
-	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='RUNNING',total_items=? WHERE id=?`, len(paths), job.ID)
-	if len(paths) == 0 {
-		finish("COMPLETED", "")
-		return
+	token, err := m.automaticMediaToken(ctx)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
 	}
-	if m.tokens == nil || m.tokens.Login(ctx) != nil {
-		finish("FAILED", "service authentication unavailable")
-		return
+	paths, err := m.discoverWithToken(ctx, token, job, gallery)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
 	}
-	worker := startCaptionWorker(ctx, m.places)
-	if worker == nil {
-		finish("FAILED", "BLIP caption worker unavailable")
-		return
+	candidates, err := m.captionPaths(ctx, galleryID, false)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
 	}
-	failed := 0
-	for index, path := range paths {
-		if ctx.Err() != nil {
-			finish("CANCELLED", "automatic caption job cancelled or timed out")
-			return
+	allowed := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		allowed[path] = true
+	}
+	paths = paths[:0]
+	for _, path := range candidates {
+		if allowed[path] {
+			paths = append(paths, path)
 		}
-		token, expires, err := m.tokens.Token()
-		if err == nil && time.Until(expires) < 5*time.Minute {
-			err = m.tokens.Refresh(ctx)
-			if err == nil {
-				token, _, err = m.tokens.Token()
-			}
-		}
+	}
+	grant := ""
+	if len(paths) > 0 {
+		grant, err = m.issueCaptionGrant(ctx, job, token, paths)
 		if err != nil {
-			finish("FAILED", "service authentication expired")
-			return
-		}
-		caption := worker.caption(ctx, m.files, token, path)
-		if caption == nil {
-			failed++
-		} else {
-			_, err = m.store.db.ExecContext(ctx, `INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET caption=excluded.caption,search_key=excluded.search_key,model=excluded.model,updated_at=excluded.updated_at WHERE media_captions.caption IS NOT excluded.caption`, path, *caption, searchKey(*caption), captionModel, timestamp())
-			if err != nil {
-				failed++
-			}
-		}
-		_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, index+1, index+1-failed, failed, job.ID)
-		if worker.failed {
-			finish("PARTIAL", "BLIP worker stopped")
-			return
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, err
 		}
 	}
-	if failed > 0 {
-		finish("PARTIAL", "some images were denied or could not be captioned")
-	} else {
-		finish("COMPLETED", "")
+	if err := m.saveCaptionGrant(ctx, job, grant, paths); err != nil {
+		if grant != "" {
+			go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+		}
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
 	}
+	return m.enqueueTask(queuedTask{job: job, user: owner, auto: true, follow: followVector})
 }

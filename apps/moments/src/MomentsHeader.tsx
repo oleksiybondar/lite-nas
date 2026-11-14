@@ -18,6 +18,7 @@ export const MomentsHeader = ({
   onFriends,
   onProfile,
   onApplicationSettings,
+  onBackgroundWorkers,
   onLogout,
 }: {
   username: string;
@@ -28,6 +29,7 @@ export const MomentsHeader = ({
   onFriends: () => void;
   onProfile: () => void;
   onApplicationSettings: () => void;
+  onBackgroundWorkers?: (() => void) | undefined;
   onLogout: () => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
@@ -61,6 +63,7 @@ export const MomentsHeader = ({
           avatarUrl={avatarUrl}
           onProfile={onProfile}
           onApplicationSettings={onApplicationSettings}
+          onBackgroundWorkers={onBackgroundWorkers}
           onLogout={onLogout}
         />
       </Toolbar>

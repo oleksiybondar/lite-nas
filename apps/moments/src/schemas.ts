@@ -42,6 +42,50 @@ export type Me = z.infer<typeof meSchema>["data"];
 /** Runtime contract for the authenticated Moments picker configuration. */
 export const momentsConfigSchema = z.object({ workingDir: hostPathSchema });
 
+/** Runtime model worker facts returned by the administrator model API. */
+export const aiModelStatusSchema = z.object({
+  id: z.enum(["blip", "embedding"]),
+  name: z.string(),
+  status: z.enum(["running", "failed", "disabled"]),
+  version: z.string().optional(),
+  variant: z.string().optional(),
+  processes: z.number().int().nonnegative(),
+  configured: z.boolean(),
+  lastError: z.string().optional(),
+  reloadSupported: z.boolean(),
+});
+
+/** Validated response containing every configured Moments model worker. */
+export const aiModelsSchema = z.object({ models: z.array(aiModelStatusSchema) });
+export type AIModelStatus = z.infer<typeof aiModelStatusSchema>;
+
+/** Administrator-visible in-memory Moments background queue snapshot. */
+export const momentsQueueSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      galleryId: z.string(),
+      type: z.string(),
+      user: z.string(),
+      force: z.boolean().default(false),
+      createdAt: z.string(),
+    }),
+  ),
+  running: z
+    .array(
+      z.object({
+        id: z.string(),
+        galleryId: z.string(),
+        type: z.string(),
+        user: z.string(),
+        force: z.boolean().default(false),
+        createdAt: z.string(),
+      }),
+    )
+    .optional(),
+});
+export type MomentsQueue = z.infer<typeof momentsQueueSchema>;
+
 /** Gallery metadata returned by list, detail, and create routes. */
 export const gallerySchema = z.object({
   id: z.uuid(),
@@ -84,6 +128,8 @@ export const galleryScanSchema = z.object({
   id: z.uuid(),
   galleryId: z.uuid(),
   kind: galleryScanKindSchema.default("MEDIA"),
+  triggeredBy: z.string().min(1).optional(),
+  force: z.boolean().optional(),
   status: z.enum([
     "PENDING",
     "DISCOVERING",
@@ -101,6 +147,11 @@ export const galleryScanSchema = z.object({
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   errorSummary: z.string().nullable(),
+  metadataStatus: z.object({
+    publishedItems: z.number().int().nonnegative(),
+    metadataItems: z.number().int().nonnegative(),
+    taggedItems: z.number().int().nonnegative(),
+  }),
 });
 
 /** Validated media scan job shown in gallery management. */

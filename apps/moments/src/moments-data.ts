@@ -185,7 +185,7 @@ export async function latestGalleryScan(
   return result.items[0] ?? null;
 }
 
-/** Polls one scan, renewing the worker's access token through the backend. */
+/** Polls one scan and refreshes its owner-visible progress. */
 export async function getGalleryScan(scanId: string): Promise<GalleryScan> {
   return galleryScanSchema.parse(
     await readJson(momentsApiPath(`/api/scans/${z.uuid().parse(scanId)}`)),

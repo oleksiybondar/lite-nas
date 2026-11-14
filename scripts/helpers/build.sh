@@ -33,15 +33,9 @@ build.prepareOutputPath() {
 }
 
 build.prepareGoCache() {
-	local default_cache_root=""
+	local default_cache_root="${XDG_CACHE_HOME:-$LITE_NAS_REPO_ROOT/.cache}/lite-nas"
 
-	if [ -n "${XDG_CACHE_HOME:-}" ]; then
-		default_cache_root="$XDG_CACHE_HOME/lite-nas"
-	else
-		default_cache_root="$LITE_NAS_REPO_ROOT/.cache"
-	fi
-
-	export GOCACHE="${GOCACHE:-$default_cache_root/go-build}"
+	export GOCACHE="${GOCACHE:-$default_cache_root/go-build-$(id -u)}"
 	mkdir -p "$GOCACHE"
 }
 

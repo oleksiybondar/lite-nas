@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -32,16 +33,6 @@ func (m *scanManager) captionPaths(ctx context.Context, galleryID string, force 
 func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user string, force, resume bool) {
 	defer m.release(job)
 	created, _ := time.Parse(time.RFC3339Nano, job.CreatedAt)
-	var grant string
-	var err error
-	if resume {
-		grant, err = m.captionJobGrant(ctx, job.ID)
-		if err != nil {
-			m.finish(job.ID, "FAILED", "caption grant unavailable")
-			return
-		}
-		defer func() { go m.cleanCaptionGrant(job.ID, grant, captionGrantCleanupDeadline(created)) }()
-	}
 	if !resume {
 		_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='DISCOVERING',started_at=? WHERE id=?`, timestamp(), job.ID)
 	}
@@ -50,36 +41,33 @@ func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user stri
 		m.finish(job.ID, "FAILED", "gallery unavailable")
 		return
 	}
-	var paths []string
-	if resume {
-		paths, err = m.captionJobPaths(ctx, job.ID)
-	} else {
-		paths, err = m.captionPaths(ctx, job.GalleryID, force)
-	}
+	paths, err := m.captionJobPaths(ctx, job.ID)
 	if err != nil || len(paths) > 10000 {
 		m.finish(job.ID, "FAILED", "caption source listing failed or exceeds scan limit")
 		return
+	}
+	var total sql.NullInt64
+	if err := m.store.db.QueryRowContext(ctx, `SELECT total_items FROM media_scan_jobs WHERE id=?`, job.ID).Scan(&total); err != nil {
+		m.finish(job.ID, "FAILED", "caption progress unavailable")
+		return
+	}
+	if !total.Valid && len(paths) == 0 {
+		candidates, candidateErr := m.captionPaths(ctx, job.GalleryID, force)
+		if candidateErr != nil || len(candidates) > 0 {
+			m.finish(job.ID, "FAILED", "caption source manifest unavailable")
+			return
+		}
 	}
 	if len(paths) == 0 {
 		m.finish(job.ID, "COMPLETED", "")
 		return
 	}
-	if !resume {
-		grant, err = m.issueCaptionGrant(ctx, job, m.currentToken(job.GalleryID, job.ID), paths)
-		if err == nil {
-			err = m.saveCaptionGrant(ctx, job, grant, paths)
-			if err != nil {
-				go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
-			}
-		}
-	}
+	grant, err := m.captionJobGrant(ctx, job.ID)
 	if err != nil {
 		m.finish(job.ID, "FAILED", "caption grant unavailable")
 		return
 	}
-	if !resume {
-		defer func() { go m.cleanCaptionGrant(job.ID, grant, captionGrantCleanupDeadline(created)) }()
-	}
+	defer func() { go m.cleanCaptionGrant(job.ID, grant, captionGrantCleanupDeadline(created)) }()
 	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='RUNNING',error_summary=NULL WHERE id=?`, job.ID)
 	worker := startCaptionWorker(ctx, m.places)
 	if worker == nil {

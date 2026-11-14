@@ -51,11 +51,20 @@ func (s *fileService) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	principal := "anonymous"
 	writer = &accessDenialWriter{ResponseWriter: writer, logger: s.logger, principal: &principal}
 	if strings.HasPrefix(request.Header.Get("Authorization"), "CaptionGrant ") {
-		if request.Method != http.MethodGet || validateCaptionPath(request.URL.Path) != nil {
+		if request.Method != http.MethodGet {
 			writeError(writer, http.StatusForbidden, "forbidden")
 			return
 		}
-		resolved, err := fileaccess.ResolveExisting(request.URL.Path)
+		metadata := strings.HasPrefix(request.URL.Path, "/metadata/")
+		sourcePath := request.URL.Path
+		if metadata {
+			sourcePath = strings.TrimPrefix(request.URL.Path, "/metadata")
+		}
+		if validateCaptionPath(sourcePath) != nil {
+			writeError(writer, http.StatusForbidden, "forbidden")
+			return
+		}
+		resolved, err := fileaccess.ResolveExisting(sourcePath)
 		if err != nil {
 			writeError(writer, http.StatusNotFound, "not_found")
 			return
@@ -74,10 +83,18 @@ func (s *fileService) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		// Keep the authorized canonical path even if the submitted symlink changes.
 		canonicalRequest := request.Clone(request.Context())
 		canonicalURL := *request.URL
-		canonicalURL.Path = resolved
+		if metadata {
+			canonicalURL.Path = "/metadata" + resolved
+		} else {
+			canonicalURL.Path = resolved
+		}
 		canonicalURL.RawPath = ""
 		canonicalRequest.URL = &canonicalURL
-		s.download(writer, canonicalRequest, subject, false)
+		if metadata {
+			s.mediaMetadataResource(writer, canonicalRequest, subject)
+		} else {
+			s.download(writer, canonicalRequest, subject, false)
+		}
 		return
 	}
 	if request.URL.Path == "/docs" || strings.HasPrefix(request.URL.Path, "/docs/") || request.URL.Path == "/openapi.json" {

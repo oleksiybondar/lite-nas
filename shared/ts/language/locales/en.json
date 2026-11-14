@@ -749,6 +749,25 @@
     "myCollections": "My collections",
     "sharedCollections": "Shared collections",
     "loading": "Loading Moments…",
+    "aiModels": {
+      "title": "AI models",
+      "description": "Inspect and restart the local models used for captions and semantic search.",
+      "loadFailed": "Could not load model status.",
+      "reloadFailed": "Could not reload the model.",
+      "reload": "Reload model",
+      "start": "Start model",
+      "reloading": "Reloading…",
+      "running": "Running",
+      "failed": "Failed",
+      "disabled": "Disabled",
+      "version": "Version",
+      "variant": "Model",
+      "processes": "Processes",
+      "lastError": "Last error",
+      "blip": "BLIP image captions",
+      "embedding": "Text embeddings",
+      "adminOnly": "This page is available to administrators only."
+    },
     "feed": {
       "searchSubmit": "Search",
       "home": "Home",
@@ -903,6 +922,7 @@
       "startFailed": "{kind} could not be started.",
       "cancelFailed": "Could not cancel {kind} scan.",
       "processed": "processed",
+      "metadataStatus": "Currently published: {published} files · metadata records: {metadata} · files with tags: {tagged}",
       "descriptionCaptions": "Generate searchable descriptions for images without captions. When enabled, the hourly worker also tries images that the Moments service can read.",
       "descriptionVectors": "Build search vectors for gallery details and image captions or tags. When enabled, automatic jobs check for missing vectors each hour.",
       "descriptionMedia": "Scan the gallery's files to update searchable media types and tags. The idle worker also checks galleries hourly when the Moments system account can access their folders.",
@@ -1082,6 +1102,22 @@
       "empty": "No saved friends yet.",
       "remove": "Remove friend",
       "confirmRemove": "Remove {username} from friends?"
+    },
+    "backgroundTasks": {
+      "preferencesTitle": "Background workers",
+      "preferencesDescription": "Inspect local AI models and the Moments background task queue.",
+      "tabs": "Background worker preferences",
+      "title": "Background tasks",
+      "description": "View running Moments tasks and pending work. Queue status refreshes every 30 seconds.",
+      "queue": "Task queue",
+      "clear": "Clear pending tasks",
+      "empty": "No running or pending tasks.",
+      "running": "Running",
+      "pending": "Pending",
+      "force": "force captions",
+      "loadFailed": "Could not load background tasks.",
+      "actionFailed": "Could not update the task queue.",
+      "cleared": "Cleared {count} pending tasks."
     }
   },
   "dialogs": {
@@ -1188,7 +1224,9 @@
     "saveCrop": "Use photo",
     "userMenu": "User menu",
     "applicationSettings": "Application settings",
-    "logout": "Logout"
+    "aiModels": "AI models",
+    "logout": "Logout",
+    "backgroundWorkers": "Background workers"
   },
   "theme": {
     "template": "Theme template",

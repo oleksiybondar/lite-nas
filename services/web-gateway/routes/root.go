@@ -44,6 +44,7 @@ func NewRouter(
 	mountUSBManagerRouter(api, controllerModule, authentication)
 	mountBackupRestoreRouter(api, controllerModule, authentication)
 	mountSecurityTasksRouter(api, controllerModule, authentication)
+	mountMomentsQueueRouter(api, controllerModule, authentication)
 	mountSecurityAutomationRouter(api, controllerModule, authentication)
 	mountOperationalSafetyRouter(api, controllerModule, authentication)
 	mountLogAuditRouter(api, controllerModule, authentication)

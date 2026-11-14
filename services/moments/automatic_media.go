@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 )
 
@@ -30,30 +29,53 @@ func (m *scanManager) automaticMediaToken(ctx context.Context) (string, error) {
 	return token, err
 }
 
-// startAutomaticMedia reserves the idle worker and records a visible media job.
+// startAutomaticMedia records an automatic album media job in the in-memory queue.
 func (m *scanManager) startAutomaticMedia(ctx context.Context, galleryID, owner string) (scanJob, error) {
-	token, err := m.automaticMediaToken(ctx)
+	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "MEDIA", TriggeredBy: "service", Status: "PENDING", CreatedAt: timestamp()}
+	gallery, err := m.store.galleryByID(ctx, galleryID)
 	if err != nil {
 		return scanJob{}, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.active) > 0 {
-		return scanJob{}, huma.Error409Conflict("another gallery job is active")
-	}
-	select {
-	case m.seats <- struct{}{}:
-	default:
-		return scanJob{}, huma.Error429TooManyRequests("scan capacity reached")
-	}
-	workerCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
-	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "MEDIA", Status: "PENDING", CreatedAt: timestamp()}
-	if _, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,kind,status,created_at) VALUES(?,?,?,?,?,?)`, job.ID, galleryID, owner, job.Kind, job.Status, job.CreatedAt); err != nil {
-		cancel()
-		<-m.seats
+	job.SourceVersion = gallery.UpdatedAt
+	if _, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,force,source_version,status,created_at) VALUES(?,?,?,?,?,0,?,?,?)`, job.ID, galleryID, owner, job.TriggeredBy, job.Kind, job.SourceVersion, job.Status, job.CreatedAt); err != nil {
 		return scanJob{}, err
 	}
-	m.active[galleryID] = &activeScan{jobID: job.ID, kind: job.Kind, token: token, automatic: true, cancel: cancel}
-	go m.run(workerCtx, job, owner, true)
-	return job, nil
+	token, err := m.automaticMediaToken(ctx)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
+	}
+	paths, err := m.discoverWithToken(ctx, token, job, gallery)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
+	}
+	deleted, err := m.confirmDeletedWithToken(ctx, job, paths, token)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
+	}
+	grant := ""
+	if len(paths) > 0 {
+		grant, err = m.issueCaptionGrant(ctx, job, token, paths)
+		if err != nil {
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, err
+		}
+	}
+	if err := m.saveCaptionGrant(ctx, job, grant, paths); err != nil {
+		if grant != "" {
+			go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+		}
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
+	}
+	if err := m.saveDeletedPaths(ctx, job.ID, deleted); err != nil {
+		if grant != "" {
+			go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+		}
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, err
+	}
+	return m.enqueueTask(queuedTask{job: job, user: owner, auto: true})
 }

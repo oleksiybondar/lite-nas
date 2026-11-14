@@ -22,7 +22,7 @@ import {
 } from "./moments-data";
 import type { GalleryScan } from "./schemas";
 
-/** Active jobs need progress polling to renew the worker's access token. */
+/** Identifies jobs that should keep refreshing their visible progress. */
 const scanIsActive = (scan: GalleryScan | null): boolean =>
   scan?.status === "PENDING" || scan?.status === "DISCOVERING" || scan?.status === "RUNNING";
 
@@ -168,7 +168,21 @@ function GalleryScanControlsContent({
         )}
       </BackgroundTaskProgress>
       {scan?.errorSummary && <Alert severity="warning">{scan.errorSummary}</Alert>}
+      {scan && kind === "MEDIA" && <ScanMetadataStatus scan={scan} />}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
+  );
+}
+
+/** Shows the metadata discovery counters for a media scan. */
+function ScanMetadataStatus({ scan }: { scan: GalleryScan }): ReactElement {
+  const { getLabel } = useLanguage();
+  return (
+    <Typography variant="caption" color="text.secondary" data-testid="scan-metadata-status">
+      {getLabel("moments.scan.metadataStatus")
+        .replace("{published}", String(scan.metadataStatus.publishedItems))
+        .replace("{metadata}", String(scan.metadataStatus.metadataItems))
+        .replace("{tagged}", String(scan.metadataStatus.taggedItems))}
+    </Typography>
   );
 }

@@ -1,4 +1,5 @@
 import { useLanguage } from "@lite-nas/language";
+import EngineeringRoundedIcon from "@mui/icons-material/EngineeringRounded";
 import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
@@ -23,6 +24,7 @@ export interface UserMenuProps {
   avatarUrl?: string | null | undefined;
   onProfile: () => void;
   onApplicationSettings: () => void;
+  onBackgroundWorkers?: (() => void) | undefined;
   onLogout: () => void;
 }
 
@@ -33,6 +35,7 @@ export const UserMenu = ({
   avatarUrl,
   onProfile,
   onApplicationSettings,
+  onBackgroundWorkers,
   onLogout,
 }: UserMenuProps): ReactElement => {
   const { getLabel } = useLanguage();
@@ -44,45 +47,13 @@ export const UserMenu = ({
 
   return (
     <>
-      <Tooltip title={getLabel("profile.userMenu")}>
-        <IconButton
-          aria-label={getLabel("profile.userMenu")}
-          color="inherit"
-          data-testid="user-menu-button"
-          onClick={(event: MouseEvent<HTMLButtonElement>) => setAnchorElement(event.currentTarget)}
-          sx={{ borderRadius: "8px", p: 0.5 }}
-        >
-          <Stack alignItems="center" direction="row" spacing={1}>
-            <Avatar
-              alt={fullName ?? login}
-              data-testid="user-avatar"
-              src={avatarUrl ?? undefined}
-              sx={{ height: 34, width: 34 }}
-            >
-              {initials(fullName ?? login)}
-            </Avatar>
-            <Box
-              data-testid="user-menu-summary"
-              display={{ sm: "block", xs: "none" }}
-              textAlign="left"
-            >
-              <Typography data-testid="user-menu-login" lineHeight={1.2} variant="body2">
-                {login}
-              </Typography>
-              {fullName ? (
-                <Typography
-                  color="text.secondary"
-                  data-testid="user-menu-full-name"
-                  lineHeight={1.2}
-                  variant="caption"
-                >
-                  {fullName}
-                </Typography>
-              ) : null}
-            </Box>
-          </Stack>
-        </IconButton>
-      </Tooltip>
+      <UserMenuButton
+        login={login}
+        fullName={fullName}
+        avatarUrl={avatarUrl}
+        onOpen={(element) => setAnchorElement(element)}
+        label={getLabel("profile.userMenu")}
+      />
       <Menu
         anchorEl={anchorElement}
         anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
@@ -106,6 +77,17 @@ export const UserMenu = ({
           </ListItemIcon>
           <ListItemText primary={getLabel("profile.applicationSettings")} />
         </MenuItem>
+        {onBackgroundWorkers ? (
+          <MenuItem
+            data-testid="user-menu-background-workers-link"
+            onClick={() => closeAndRun(onBackgroundWorkers)}
+          >
+            <ListItemIcon>
+              <EngineeringRoundedIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary={getLabel("profile.backgroundWorkers")} />
+          </MenuItem>
+        ) : null}
         <Divider />
         <MenuItem data-testid="user-menu-logout-button" onClick={() => closeAndRun(onLogout)}>
           <ListItemIcon>
@@ -117,6 +99,63 @@ export const UserMenu = ({
     </>
   );
 };
+
+/** Renders the avatar trigger and its responsive identity summary. */
+function UserMenuButton({
+  login,
+  fullName,
+  avatarUrl,
+  onOpen,
+  label,
+}: {
+  login: string;
+  fullName?: string | undefined;
+  avatarUrl?: string | null | undefined;
+  onOpen: (element: HTMLElement) => void;
+  label: string;
+}): ReactElement {
+  return (
+    <Tooltip title={label}>
+      <IconButton
+        aria-label={label}
+        color="inherit"
+        data-testid="user-menu-button"
+        onClick={(event: MouseEvent<HTMLButtonElement>) => onOpen(event.currentTarget)}
+        sx={{ borderRadius: "8px", p: 0.5 }}
+      >
+        <Stack alignItems="center" direction="row" spacing={1}>
+          <Avatar
+            alt={fullName ?? login}
+            data-testid="user-avatar"
+            src={avatarUrl ?? undefined}
+            sx={{ height: 34, width: 34 }}
+          >
+            {initials(fullName ?? login)}
+          </Avatar>
+          <Box
+            data-testid="user-menu-summary"
+            display={{ sm: "block", xs: "none" }}
+            textAlign="left"
+          >
+            <Typography data-testid="user-menu-login" lineHeight={1.2} variant="body2">
+              {login}
+            </Typography>
+            {fullName ? (
+              <Typography
+                color="text.secondary"
+                data-testid="user-menu-full-name"
+                lineHeight={1.2}
+                variant="caption"
+              >
+                {fullName}
+              </Typography>
+            ) : null}
+          </Box>
+        </Stack>
+      </IconButton>
+    </Tooltip>
+  );
+}
 
 /** Builds an accessible avatar fallback from the user's display name. */
 const initials = (name: string): string => {

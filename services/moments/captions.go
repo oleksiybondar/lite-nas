@@ -34,6 +34,25 @@ type captionWorker struct {
 
 // startCaptionWorker uses only a provisioned local script and cached model weights.
 func startCaptionWorker(ctx context.Context, places *cityIndex) *captionWorker {
+	if places == nil {
+		return nil
+	}
+	places.modelMu.Lock()
+	defer places.modelMu.Unlock()
+	if places.modelContext != nil {
+		ctx = places.modelContext
+	}
+	worker := startCaptionWorkerLocked(ctx, places)
+	if worker == nil {
+		places.captionError = "worker failed to start or report ready"
+	} else {
+		places.captionError = ""
+	}
+	return worker
+}
+
+// startCaptionWorkerLocked starts BLIP while the model lifecycle lock is held.
+func startCaptionWorkerLocked(ctx context.Context, places *cityIndex) *captionWorker {
 	if places == nil || places.captionScript == "" {
 		return nil
 	}
@@ -134,6 +153,13 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	}
 	worker.places.captionMu.Lock()
 	defer worker.places.captionMu.Unlock()
+	worker.places.modelMu.Lock()
+	current := worker.places.captionWorker
+	worker.places.modelMu.Unlock()
+	if current == nil {
+		return nil
+	}
+	worker = current
 	if worker.failed {
 		return nil
 	}
@@ -204,7 +230,4 @@ func (worker *captionWorker) readLine(ctx context.Context, timeout time.Duration
 func (worker *captionWorker) close() {
 	_ = worker.input.Close()
 	_ = worker.command.Wait()
-	if worker.places != nil && worker.places.captionWorker == worker {
-		worker.places.captionWorker = nil
-	}
 }

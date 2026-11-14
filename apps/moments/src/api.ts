@@ -13,7 +13,10 @@ import {
   writeProfileDocument,
 } from "@lite-nas/profile";
 import type { ThemeMode } from "@lite-nas/theme";
+import { z } from "zod";
 import {
+  aiModelStatusSchema,
+  aiModelsSchema,
   defaultImageUiCooldownMs,
   imageConcurrencySchema,
   loginSchema,
@@ -21,6 +24,7 @@ import {
   meSchema,
   momentsConfigSchema,
   momentsFeatureFlagsSchema,
+  momentsQueueSchema,
   momentsSettingsSchema,
   sessionSchema,
 } from "./schemas";
@@ -80,6 +84,41 @@ export const request = async (path: string, init?: RequestInit): Promise<Respons
   const retried = await fetch(path, { ...init, credentials: "include" });
   if (retried.status === 401) notifySessionExpired();
   return retried;
+};
+
+/** Loads administrator-visible runtime state for the local model workers. */
+export const loadAIModels = async () => {
+  const response = await request(momentsApiPath("/api/ai-models"));
+  if (!response.ok) throw new Error(`AI model status request failed (${response.status}).`);
+  return aiModelsSchema.parse(await response.json()).models;
+};
+
+/** Requests a reload for one validated model worker identifier. */
+export const reloadAIModel = async (modelId: "blip" | "embedding") => {
+  const response = await request(momentsApiPath(`/api/ai-models/${modelId}/reload`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI model reload failed (${response.status}).`);
+  return aiModelStatusSchema.parse((await response.json()).model);
+};
+
+/** Reads the administrator-only Moments background queue snapshot. */
+export const loadMomentsQueue = async () => {
+  const response = await request(momentsApiPath("/api/moments/queue"));
+  if (!response.ok) throw new Error(`Moments queue request failed (${response.status}).`);
+  const envelope = await response.json();
+  return momentsQueueSchema.parse(envelope.data);
+};
+
+/** Removes queued work while allowing the currently running task to finish. */
+export const clearMomentsQueue = async () => {
+  const response = await request(momentsApiPath("/api/moments/queue"), { method: "DELETE" });
+  if (!response.ok) throw new Error(`Moments queue clear failed (${response.status}).`);
+  return z
+    .object({ data: z.object({ cleared: z.number().int().nonnegative() }) })
+    .parse(await response.json()).data.cleared;
 };
 
 /** Loads the verified current user, rotating an expired session once. */

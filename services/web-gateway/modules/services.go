@@ -30,6 +30,7 @@ type Services struct {
 	SecurityAutomation services.SecurityAutomationService
 	OperationalSafety  services.OperationalSafetyService
 	LogAudit           services.LogAuditService
+	MomentsQueue       services.MomentsQueueService
 }
 
 // NewServicesModule assembles the service-layer dependencies used by the
@@ -60,5 +61,6 @@ func NewServicesModule(client messaging.Client, authVerifier services.AccessToke
 		SecurityAutomation: services.NewSecurityAutomationService(client),
 		OperationalSafety:  services.NewOperationalSafetyService(client),
 		LogAudit:           services.NewLogAuditService(client),
+		MomentsQueue:       services.NewMomentsQueueService(client),
 	}
 }

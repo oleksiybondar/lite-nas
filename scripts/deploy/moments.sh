@@ -123,10 +123,14 @@ deploy.moments.installEmbeddingModel() {
 	if ! "$venv_dir/bin/python3" -c 'import importlib.metadata; assert importlib.metadata.version("transformers") == "4.57.6"' >/dev/null 2>&1; then
 		"$venv_dir/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check 'transformers==4.57.6' || return 1
 	fi
-	if ! "$venv_dir/bin/python3" -c 'import onnxruntime, numpy' >/dev/null 2>&1; then
-		local onnxruntime_version
-		onnxruntime_version="$(deploy.moments.onnxRuntimeVersion "$venv_dir/bin/python3")" || return 1
+	local onnxruntime_version
+	onnxruntime_version="$(deploy.moments.onnxRuntimeVersion "$venv_dir/bin/python3")" || return 1
+	if ! "$venv_dir/bin/python3" -c 'import sys; import onnxruntime; sys.exit(0 if onnxruntime.__version__ == sys.argv[1] else 1)' "$onnxruntime_version" >/dev/null 2>&1; then
 		"$venv_dir/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check "onnxruntime==$onnxruntime_version" || return 1
+	fi
+	if ! "$venv_dir/bin/python3" -c 'import sys; import onnxruntime; sys.exit(0 if onnxruntime.__version__ == sys.argv[1] else 1)' "$onnxruntime_version"; then
+		log.error "Could not install the pinned ONNX Runtime $onnxruntime_version."
+		return 1
 	fi
 	local directory installer model
 	for model in e5 embeddinggemma; do

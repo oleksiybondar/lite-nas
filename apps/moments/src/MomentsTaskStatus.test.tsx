@@ -31,6 +31,7 @@ function mockActiveScan(): void {
         startedAt: "2026-10-26T00:00:00Z",
         finishedAt: null,
         errorSummary: null,
+        metadataStatus: { publishedItems: 10, metadataItems: 10, taggedItems: 9 },
       },
     },
   ]);

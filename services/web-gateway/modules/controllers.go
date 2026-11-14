@@ -31,6 +31,7 @@ type Controllers struct {
 	SecurityAutomation controllers.SecurityAutomationController
 	OperationalSafety  controllers.OperationalSafetyController
 	LogAudit           controllers.LogAuditController
+	MomentsQueue       controllers.MomentsQueueController
 }
 
 // NewControllersModule assembles the HTTP controllers used by the route layer.
@@ -71,5 +72,6 @@ func NewControllersModule(
 		SecurityAutomation: controllers.NewSecurityAutomationController(services.SecurityAutomation),
 		OperationalSafety:  controllers.NewOperationalSafetyController(services.OperationalSafety),
 		LogAudit:           controllers.NewLogAuditController(services.LogAudit),
+		MomentsQueue:       controllers.NewMomentsQueueController(services.MomentsQueue),
 	}
 }

@@ -4,7 +4,7 @@ Moments is the loopback Go API for gallery metadata. It reuses the existing
 LiteNAS login, refresh, logout, and current-user routes. Original media and
 filesystem permissions remain with File Service; Stream Service serves browser
 playback and previews. The Moments database contains paths, derived metadata,
-and active caption job grants, but not original media bytes or browser access
+and active job-scoped path grants, but not original media bytes or browser access
 tokens. See the [local model guide](../../docs/moments-models.md) for model
 setup and limits.
 
@@ -37,8 +37,8 @@ same origin. File Service docs require an authenticated user.
 | `PUT/GET/DELETE /api/galleries/{galleryId}/thumbnail/image`     | Store, serve, or remove an optional uploaded PNG/JPEG cover. PUT accepts `image/png`, `image/jpeg`, or `application/octet-stream`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST/GET /api/galleries/{galleryId}/scans`                     | Start a metadata-only full rescan or page the owner's job history. Pass `kind=MEDIA` or `kind=CAPTION` when listing one job type.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `POST /api/galleries/{galleryId}/caption-scans`                 | Owner-only caption generation. JSON `{ "force": false }` skips already-captioned images; `true` regenerates them. The job uses the existing scan polling and cancellation routes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `GET/DELETE /api/scans/{scanId}`                                | Same-user progress polling or cancellation. Polling can renew the volatile access token for media scans; caption scans use a scoped grant independently of browser polling.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `GET /api/scans/active`                                          | List the signed-in owner's in-flight media, caption, and vector jobs with gallery names and progress; renew manual job tokens while signed in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `GET/DELETE /api/scans/{scanId}`                                | Same-user progress polling or cancellation. Source grants are issued before jobs enter the queue, so polling does not renew worker credentials.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `GET /api/scans/active`                                          | List the signed-in owner's in-flight media, caption, and vector jobs with gallery names and progress.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `GET /api/galleries/{galleryId}/media-metadata`                 | Page the last successfully published scan records.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /api/galleries/{galleryId}/media-metadata`                | Owner-only update for one completed album upload: `{ "path": "/absolute/album/file.jpg" }`. The file is reauthorized through File Service, and only changed metadata for that path is updated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `POST /api/galleries/{galleryId}/media-person-tags`             | Owner-only name tag for a linked image: `{ "path": "/absolute/photo.jpg", "name": "Ada" }`. Names are shared by every gallery linked to that file and survive rescans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -176,10 +176,10 @@ search starts only the configured model. E5 is stored under
 `/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma is stored under
 `/usr/local/lib/lite-nas/moments/embeddinggemma-model`. EmbeddingGemma's export
 comes from ONNX Community and its original weights use Google's Gemma terms. A
-separate Python environment uses the
-distribution's `python3-onnxruntime` package when available, with a pinned pip
-fallback. Both model directories are readable by root and the Moments service
-group only. The embedding worker has its own AppArmor child profile without
+separate Python environment uses a pinned pip ONNX Runtime version so the
+runtime remains consistent across distribution builds. Both model directories
+are readable by root and the Moments service group only. The embedding worker
+has its own AppArmor child profile without
 network, database, or original-media access. Both model workers start on demand
 and exit after their job. An initial semantic query embeds visible files whose
 caption or tags have changed and visible galleries whose name, description, or
@@ -207,24 +207,24 @@ the still as `LIVE_PHOTO` and records its motion path; it never rewrites either
 original. Full scans remain on demand. A completed upload made in Moments starts
 a single-file metadata update; refreshing `/ls/` does not start one.
 
-At most two scans run per process, one per gallery. A scan accepts at most
+By default, scans run sequentially. With `allow_parallel_background_tasks=true`,
+up to two jobs can run at once, still limited to one per gallery. A scan accepts at most
 10,000 files. Media scans have a 20-minute deadline and caption scans have a
-seven-day deadline. Progress is durable at periodic checkpoints in SQLite.
-Media-scan access JWTs stay
-in process memory and can be renewed by same-user polling; expiry without a
-replacement fails a media scan. Caption scans use an Auth Service-issued opaque
-grant limited to the gallery's fixed file list and File Service reads. The
-grant and ordered file list are stored in the Moments database so captioning
-can resume after a service restart, without browser polling. Browser logout
-does not cancel an active caption job. Completion or cancellation revokes its
-grant, with retry after service restart. Interrupted media jobs fail on restart.
+seven-day deadline. Before queueing, Moments verifies the source folder with the
+triggering user or service token and exchanges that identity for an Auth Service
+path grant scoped to the discovered files. Media metadata and caption image reads
+use the same grant. The grant, ordered file list, triggering actor, and caption
+force setting are stored in SQLite, so queued media and caption jobs can resume
+after a service restart without browser polling. Browser logout does not cancel
+an active job. Completion, cancellation, or replacement revokes its grant, with
+retry after service restart.
 A successful scan reconciles the
 gallery's discovered files and shared path-keyed metadata in one SQLite
 transaction. A previously linked path absent from discovery is retained unless
 File Service confirms it is missing after authorizing its parent directory. A partial
 scan leaves previous published results active and reports `PARTIAL`. A cancelled
 scan also leaves previous results active. Browser access tokens are not persisted
-or logged; the scoped caption grant is persisted for restart recovery.
+or logged; the scoped path grant is persisted for restart recovery.
 Current Auth behavior keeps an issued access JWT valid until its expiry after
 logout; cancelling a running scan is available through the scan DELETE route.
 Changing an album source directory or removing a collection reference unlinks
@@ -243,6 +243,13 @@ write scope. The `[storage] working_dir` setting is a clean absolute host path; 
 `/home` and can be set to a media root such as `/NASPool/Photos`. It controls the
 picker's initial directory and does not change File Service authorization. An
 album source must differ from this starting directory.
+
+The `[storage] allow_parallel_background_tasks` setting defaults to `false`,
+so media, caption, and vector jobs execute sequentially. When enabled, up to two
+jobs may run at once, but jobs for the same gallery remain serialized. Media
+and caption jobs verify their source list with the initiating user or service
+token before queueing, then use a durable exact-path grant for File Service
+metadata and image reads.
 
 SQLite foreign keys, WAL, and a busy timeout are enabled. The
 schema is created idempotently on startup. Deleting a gallery removes its

@@ -31,11 +31,12 @@ const headerTaskLabel = (jobs: ActiveGalleryScan[], getLabel: (key: string) => s
 };
 
 /** Shows current gallery work in the authenticated header. */
-export const MomentsTaskStatus = (): ReactElement => {
+export const MomentsTaskStatus = (): ReactElement | null => {
   const { getLabel } = useLanguage();
   const menuId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const { jobs, failed } = useActiveGalleryScans();
+  if (!failed && jobs.length === 0) return null;
   const taskLabel = headerTaskLabel(jobs, getLabel);
   return (
     <>
@@ -52,25 +53,34 @@ export const MomentsTaskStatus = (): ReactElement => {
         </IconButton>
       </Tooltip>
       <Menu id={menuId} anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <Stack
-          spacing={1.5}
-          sx={{ p: 2, minWidth: 300, maxWidth: 420 }}
-          data-testid="moments-active-tasks"
-        >
-          <Typography variant="h6">{getLabel("moments.tasks.title")}</Typography>
-          {failed && <Typography color="error">{getLabel("moments.tasks.loadFailed")}</Typography>}
-          {!failed && jobs.length === 0 && (
-            <Typography>{getLabel("moments.tasks.empty")}</Typography>
-          )}
-          {jobs.map((job) => (
-            <MomentsTaskRow
-              key={job.scan.id}
-              job={job}
-              kindLabel={getLabel(kindKeys[job.scan.kind])}
-            />
-          ))}
-        </Stack>
+        <TaskMenuContent jobs={jobs} failed={failed} getLabel={getLabel} />
       </Menu>
     </>
   );
 };
+
+/** Renders the active task list and its loading-failure or empty state. */
+function TaskMenuContent({
+  jobs,
+  failed,
+  getLabel,
+}: {
+  jobs: ActiveGalleryScan[];
+  failed: boolean;
+  getLabel: (key: string) => string;
+}): ReactElement {
+  return (
+    <Stack
+      spacing={1.5}
+      sx={{ p: 2, minWidth: 300, maxWidth: 420 }}
+      data-testid="moments-active-tasks"
+    >
+      <Typography variant="h6">{getLabel("moments.tasks.title")}</Typography>
+      {failed && <Typography color="error">{getLabel("moments.tasks.loadFailed")}</Typography>}
+      {!failed && jobs.length === 0 && <Typography>{getLabel("moments.tasks.empty")}</Typography>}
+      {jobs.map((job) => (
+        <MomentsTaskRow key={job.scan.id} job={job} kindLabel={getLabel(kindKeys[job.scan.kind])} />
+      ))}
+    </Stack>
+  );
+}

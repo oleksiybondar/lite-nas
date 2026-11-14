@@ -52,6 +52,7 @@ const scan = {
   startedAt: null,
   finishedAt: null,
   errorSummary: null,
+  metadataStatus: { publishedItems: 0, metadataItems: 0, taggedItems: 0 },
 };
 
 afterEach(() => vi.unstubAllGlobals());

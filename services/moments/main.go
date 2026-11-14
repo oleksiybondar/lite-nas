@@ -30,23 +30,24 @@ const configPath = "/etc/lite-nas/moments.conf"
 
 // serviceConfig holds the existing LiteNAS infrastructure settings for Moments.
 type serviceConfig struct {
-	HTTP              sharedconfig.HTTPConfig
-	Messaging         sharedconfig.MessagingConfig
-	AuthTokens        sharedconfig.AuthTokenConfig
-	Logging           sharedconfig.LoggingConfig
-	CookieDomain      string
-	DatabasePath      string
-	FileServiceURL    string
-	ThumbnailDir      string
-	WorkingDir        string
-	PlaceDataPath     string
-	GeocoderURL       string
-	CaptionScript     string
-	EmbeddingScript   string
-	EmbeddingModel    string
-	AutomaticCaptions bool
-	AutomaticMedia    bool
-	AutomaticVectors  bool
+	HTTP                         sharedconfig.HTTPConfig
+	Messaging                    sharedconfig.MessagingConfig
+	AuthTokens                   sharedconfig.AuthTokenConfig
+	Logging                      sharedconfig.LoggingConfig
+	CookieDomain                 string
+	DatabasePath                 string
+	FileServiceURL               string
+	ThumbnailDir                 string
+	WorkingDir                   string
+	PlaceDataPath                string
+	GeocoderURL                  string
+	CaptionScript                string
+	EmbeddingScript              string
+	EmbeddingModel               string
+	AutomaticCaptions            bool
+	AutomaticMedia               bool
+	AutomaticVectors             bool
+	AllowParallelBackgroundTasks bool
 }
 
 // loadConfig reads the service listener, messaging, and browser cookie scope.
@@ -143,6 +144,14 @@ func loadConfig(path string) (serviceConfig, error) {
 		}
 		automaticVectors = value == "true"
 	}
+	allowParallelTasks := false
+	if iniFile.Section("storage").HasKey("allow_parallel_background_tasks") {
+		value := iniFile.Section("storage").Key("allow_parallel_background_tasks").String()
+		if value != "true" && value != "false" {
+			return serviceConfig{}, errors.New("allow_parallel_background_tasks must be true or false")
+		}
+		allowParallelTasks = value == "true"
+	}
 	parsed, err := url.Parse(fileServiceURL)
 	if err != nil || parsed.Scheme != "http" || parsed.Path != "" || parsed.RawQuery != "" || parsed.User != nil || parsed.Fragment != "" {
 		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
@@ -150,7 +159,7 @@ func loadConfig(path string) (serviceConfig, error) {
 	if err := validateListener(parsed.Host); err != nil {
 		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
 	}
-	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors}, nil
+	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors, AllowParallelBackgroundTasks: allowParallelTasks}, nil
 }
 
 // validateListener keeps the Moments API behind the local Nginx proxy.
@@ -193,7 +202,7 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	infra, err := modules.NewCoreClientInfra("lite-nas-moments", cfg.Logging, cfg.Messaging)
+	infra, err := modules.NewCoreClientServerInfra("lite-nas-moments", cfg.Logging, cfg.Messaging)
 	if err != nil {
 		return err
 	}
@@ -208,6 +217,7 @@ func run(ctx context.Context, path string) error {
 		return fmt.Errorf("load offline city data: %w", err)
 	}
 	places.online = newReverseGeocoder(store, cfg.GeocoderURL)
+	places.modelContext = ctx
 	places.captionScript = cfg.CaptionScript
 	places.embeddingScript = cfg.EmbeddingScript
 	places.embeddingModel = cfg.EmbeddingModel
@@ -223,6 +233,7 @@ func run(ctx context.Context, path string) error {
 			places.embeddingWorker = worker
 			defer worker.close()
 		} else {
+			places.embeddingError = workerErr.Error()
 			_, _ = fmt.Fprintf(os.Stderr, "moments: embedding model prewarm unavailable; semantic searches will retry on demand: %v\n", workerErr)
 		}
 	}
@@ -232,12 +243,19 @@ func run(ctx context.Context, path string) error {
 	scans.automaticCaptions = cfg.AutomaticCaptions
 	scans.automaticMedia = cfg.AutomaticMedia
 	scans.automaticVectors = cfg.AutomaticVectors
+	scans.allowParallel = cfg.AllowParallelBackgroundTasks
 	scans.grants = infra.Client
 	scans.tokens, err = servicetoken.NewManager(infra.Client, servicetoken.Options{Service: "lite-nas-moments"})
 	if err != nil {
 		return err
 	}
-	if err := scans.resumeCaptionJobs(ctx); err != nil {
+	if err := scans.registerQueueRPC(infra.Server, infra.Client, verifier); err != nil {
+		return err
+	}
+	if err := scans.startQueueWorker(ctx); err != nil {
+		return err
+	}
+	if err := scans.resumeGrantJobs(ctx); err != nil {
 		return err
 	}
 	if cfg.AutomaticMedia || cfg.AutomaticCaptions || cfg.AutomaticVectors {
@@ -314,6 +332,15 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 	huma.Get(taggedAPI(api, "config"), "/api/config", controller.config(workingDir))
 	if store != nil {
 		mountGalleryRoutes(api, galleryController{auth: auth, store: store, files: files, scans: scans, thumbnailDir: thumbnailDir, workingDir: workingDir, users: users})
+	}
+	if scans != nil && scans.places != nil {
+		models := aiModelsController{auth: auth, places: scans.places}
+		modelRoutes := taggedAPI(api, "ai-models")
+		huma.Get(modelRoutes, "/api/ai-models", models.list)
+		huma.Post(modelRoutes, "/api/ai-models/{modelId}/reload", models.reload)
+	}
+	if scans != nil {
+		mountQueueHTTPRoutes(api, auth, scans)
 	}
 	return browserauth.SameOrigin(router)
 }

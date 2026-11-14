@@ -2,16 +2,15 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"time"
 )
 
-// resumeCaptionJobs restarts durable caption work under its original deadline.
-func (m *scanManager) resumeCaptionJobs(ctx context.Context) error {
-	if err := m.cleanupFinishedCaptionGrants(ctx); err != nil {
+// resumeGrantJobs restarts media and caption work from its durable path grant.
+func (m *scanManager) resumeGrantJobs(ctx context.Context) error {
+	if err := m.cleanupFinishedPathGrants(ctx); err != nil {
 		return err
 	}
-	rows, err := m.store.db.QueryContext(ctx, `SELECT id FROM media_scan_jobs WHERE kind='CAPTION' AND resume_pending=1 AND grant_token IS NOT NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') ORDER BY created_at`)
+	rows, err := m.store.db.QueryContext(ctx, `SELECT id FROM media_scan_jobs WHERE ((kind='CAPTION' AND resume_pending=1) OR kind='MEDIA') AND grant_token IS NOT NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') ORDER BY created_at`)
 	if err != nil {
 		return err
 	}
@@ -34,34 +33,36 @@ func (m *scanManager) resumeCaptionJobs(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		created, err := time.Parse(time.RFC3339Nano, job.CreatedAt)
-		if err != nil || !time.Now().Before(created.Add(captionJobLifetime)) {
-			m.finish(job.ID, "FAILED", "caption job deadline expired")
-			deadline := time.Now().Add(captionJobLifetime)
-			if err == nil {
-				deadline = captionGrantCleanupDeadline(created)
+		var deadline time.Time
+		if job.Kind == "CAPTION" {
+			created, parseErr := time.Parse(time.RFC3339Nano, job.CreatedAt)
+			if parseErr != nil || !time.Now().Before(created.Add(captionJobLifetime)) {
+				m.finish(job.ID, "FAILED", "caption job deadline expired")
+				if parseErr == nil {
+					deadline = captionGrantCleanupDeadline(created)
+				} else {
+					deadline = time.Now().Add(captionJobLifetime)
+				}
+				m.cleanupJobGrant(job.ID, deadline)
+				continue
 			}
-			m.cleanupJobGrant(job.ID, deadline)
-			continue
+			deadline = created.Add(captionJobLifetime)
 		}
-		m.mu.Lock()
-		select {
-		case m.seats <- struct{}{}:
-		default:
-			m.mu.Unlock()
-			return fmt.Errorf("caption restart exceeds scan capacity")
+		if _, err := m.enqueueTask(queuedTask{job: job, user: user, auto: job.TriggeredBy == "service", follow: job.FollowVector, resume: job.Kind == "CAPTION", deadline: deadline}); err != nil {
+			return err
 		}
-		workerCtx, cancel := context.WithDeadline(context.Background(), created.Add(captionJobLifetime))
-		m.active[job.GalleryID] = &activeScan{jobID: job.ID, kind: "CAPTION", cancel: cancel}
-		m.mu.Unlock()
-		go m.runCaptionScan(workerCtx, job, user, false, true)
 	}
 	return nil
 }
 
-// cleanupFinishedCaptionGrants resumes pending revocations after a restart.
-func (m *scanManager) cleanupFinishedCaptionGrants(ctx context.Context) error {
-	rows, err := m.store.db.QueryContext(ctx, `SELECT id,grant_token,created_at FROM media_scan_jobs WHERE kind='CAPTION' AND grant_token IS NOT NULL AND status IN ('COMPLETED','PARTIAL','FAILED','CANCELLED')`)
+// resumeCaptionJobs retains the previous startup entry point for caption-only callers.
+func (m *scanManager) resumeCaptionJobs(ctx context.Context) error {
+	return m.resumeGrantJobs(ctx)
+}
+
+// cleanupFinishedPathGrants resumes pending media and caption grant revocations.
+func (m *scanManager) cleanupFinishedPathGrants(ctx context.Context) error {
+	rows, err := m.store.db.QueryContext(ctx, `SELECT id,grant_token,created_at FROM media_scan_jobs WHERE grant_token IS NOT NULL AND status IN ('COMPLETED','PARTIAL','FAILED','CANCELLED')`)
 	if err != nil {
 		return err
 	}
@@ -92,6 +93,11 @@ func (m *scanManager) cleanupFinishedCaptionGrants(ctx context.Context) error {
 		go m.cleanCaptionGrant(grant.id, grant.grant, grant.deadline)
 	}
 	return nil
+}
+
+// cleanupFinishedCaptionGrants preserves the earlier caption cleanup entry point.
+func (m *scanManager) cleanupFinishedCaptionGrants(ctx context.Context) error {
+	return m.cleanupFinishedPathGrants(ctx)
 }
 
 // cleanupJobGrant schedules revocation for an active job that cannot resume.

@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,10 +28,14 @@ type cityIndex struct {
 	online          *reverseGeocoder
 	captionScript   string
 	captionMu       sync.Mutex
+	modelMu         sync.Mutex
 	captionWorker   *captionWorker
+	captionError    string
 	embeddingScript string
 	embeddingModel  string
 	embeddingWorker *embeddingWorker
+	embeddingError  string
+	modelContext    context.Context
 }
 
 // loadCityIndex reads the packaged GeoNames extract once at service startup.

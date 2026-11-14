@@ -24,7 +24,7 @@ type activeScansOutput struct {
 	}
 }
 
-// listActiveScans reports live process jobs and renews the caller's manual scans.
+// listActiveScans reports live process jobs to the authenticated owner.
 func (c galleryController) listActiveScans(ctx context.Context, input *activeScansInput) (*activeScansOutput, error) {
 	user, err := c.userID(input.GalleryAuth)
 	if err != nil {

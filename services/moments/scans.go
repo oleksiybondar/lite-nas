@@ -21,18 +21,30 @@ import (
 
 // scanJob is the durable, caller-visible snapshot of one media or caption scan.
 type scanJob struct {
-	ID              string  `json:"id"`
-	GalleryID       string  `json:"galleryId"`
-	Kind            string  `json:"kind"`
-	Status          string  `json:"status"`
-	TotalItems      *int    `json:"totalItems"`
-	ProcessedItems  int     `json:"processedItems"`
-	SuccessfulItems int     `json:"successfulItems"`
-	FailedItems     int     `json:"failedItems"`
-	CreatedAt       string  `json:"createdAt"`
-	StartedAt       *string `json:"startedAt"`
-	FinishedAt      *string `json:"finishedAt"`
-	ErrorSummary    *string `json:"errorSummary"`
+	ID              string             `json:"id"`
+	GalleryID       string             `json:"galleryId"`
+	SourceVersion   string             `json:"-"`
+	Kind            string             `json:"kind"`
+	TriggeredBy     string             `json:"triggeredBy"`
+	Force           bool               `json:"force"`
+	FollowVector    bool               `json:"-"`
+	Status          string             `json:"status"`
+	TotalItems      *int               `json:"totalItems"`
+	ProcessedItems  int                `json:"processedItems"`
+	SuccessfulItems int                `json:"successfulItems"`
+	FailedItems     int                `json:"failedItems"`
+	CreatedAt       string             `json:"createdAt"`
+	StartedAt       *string            `json:"startedAt"`
+	FinishedAt      *string            `json:"finishedAt"`
+	ErrorSummary    *string            `json:"errorSummary"`
+	MetadataStatus  scanMetadataStatus `json:"metadataStatus"`
+}
+
+// scanMetadataStatus summarizes metadata currently published for the job's gallery.
+type scanMetadataStatus struct {
+	PublishedItems int `json:"publishedItems"`
+	MetadataItems  int `json:"metadataItems"`
+	TaggedItems    int `json:"taggedItems"`
 }
 
 // scanOutput gives start and polling routes the same progress shape.
@@ -90,12 +102,15 @@ type scanManager struct {
 	grants            subjectLookup
 	mu                sync.Mutex
 	active            map[string]*activeScan
+	queue             []queuedTask
+	queueChanged      chan struct{}
 	seats             chan struct{}
 	places            *cityIndex
 	tokens            *servicetoken.Manager
 	automaticCaptions bool
 	automaticMedia    bool
 	automaticVectors  bool
+	allowParallel     bool
 }
 
 // newScanManager creates the bounded scan worker state.
@@ -125,12 +140,19 @@ func (c galleryController) startCaptionScan(ctx context.Context, input *captionS
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.ownedGallery(ctx, input.ID, user); err != nil {
-		return nil, err
-	}
-	job, err := c.scans.start(input.ID, user, accessToken(input.Authorization, input.AccessToken), "CAPTION", input.Body.Force)
+	gallery, err := c.ownedGallery(ctx, input.ID, user)
 	if err != nil {
 		return nil, err
+	}
+	if gallery.Type != "ALBUM" {
+		return nil, huma.Error422UnprocessableEntity("caption scans require an album")
+	}
+	job, err := c.scans.start(ctx, gallery, user, accessToken(input.Authorization, input.AccessToken), "CAPTION", input.Body.Force)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.loadScanMetadataStatus(ctx, &job); err != nil {
+		return nil, huma.Error500InternalServerError("scan metadata status lookup failed")
 	}
 	return &scanOutput{Status: http.StatusAccepted, Body: job}, nil
 }
@@ -141,9 +163,12 @@ func scanFromRow(row *sql.Row) (scanJob, string, error) {
 	var owner string
 	var total sql.NullInt64
 	var started, finished, summary sql.NullString
-	err := row.Scan(&job.ID, &job.GalleryID, &owner, &job.Kind, &job.Status, &total,
+	var force, followVector int
+	err := row.Scan(&job.ID, &job.GalleryID, &owner, &job.Kind, &job.TriggeredBy, &force, &job.SourceVersion, &followVector, &job.Status, &total,
 		&job.ProcessedItems, &job.SuccessfulItems, &job.FailedItems,
 		&job.CreatedAt, &started, &finished, &summary)
+	job.Force = force != 0
+	job.FollowVector = followVector != 0
 	if total.Valid {
 		value := int(total.Int64)
 		job.TotalItems = &value
@@ -160,7 +185,7 @@ func scanFromRow(row *sql.Row) (scanJob, string, error) {
 	return job, owner, err
 }
 
-const scanColumns = `id,gallery_id,requested_by,kind,status,total_items,processed_items,successful_items,failed_items,created_at,started_at,finished_at,error_summary`
+const scanColumns = `id,gallery_id,requested_by,kind,triggered_by,force,source_version,follow_vector,status,total_items,processed_items,successful_items,failed_items,created_at,started_at,finished_at,error_summary`
 
 // lookupScan enforces same-user polling and hides other users' job IDs.
 func (c galleryController) lookupScan(ctx context.Context, id, user string) (scanJob, error) {
@@ -171,7 +196,21 @@ func (c galleryController) lookupScan(ctx context.Context, id, user string) (sca
 	if err != nil {
 		return scanJob{}, huma.Error500InternalServerError("scan lookup failed")
 	}
+	if err := c.loadScanMetadataStatus(ctx, &job); err != nil {
+		return scanJob{}, huma.Error500InternalServerError("scan metadata status lookup failed")
+	}
 	return job, nil
+}
+
+// loadScanMetadataStatus counts currently published records for an authorized gallery.
+func (c galleryController) loadScanMetadataStatus(ctx context.Context, job *scanJob) error {
+	return c.store.db.QueryRowContext(ctx, `SELECT count(gm.path),count(mf.path),
+		count(DISTINCT CASE WHEN EXISTS (
+			SELECT 1 FROM media_file_tags mt WHERE mt.path=gm.path
+		) THEN gm.path END)
+		FROM gallery_media gm LEFT JOIN media_files mf ON mf.path=gm.path
+		WHERE gm.gallery_id=?`, job.GalleryID).Scan(&job.MetadataStatus.PublishedItems,
+		&job.MetadataStatus.MetadataItems, &job.MetadataStatus.TaggedItems)
 }
 
 // startScan authorizes the gallery and starts a full scan with the current user JWT.
@@ -180,12 +219,19 @@ func (c galleryController) startScan(ctx context.Context, input *galleryIDInput)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.ownedGallery(ctx, input.ID, user); err != nil {
-		return nil, err
-	}
-	job, err := c.scans.start(input.ID, user, accessToken(input.Authorization, input.AccessToken), "MEDIA", false)
+	gallery, err := c.ownedGallery(ctx, input.ID, user)
 	if err != nil {
 		return nil, err
+	}
+	if gallery.Type != "ALBUM" {
+		return nil, huma.Error422UnprocessableEntity("media scans require an album")
+	}
+	job, err := c.scans.start(ctx, gallery, user, accessToken(input.Authorization, input.AccessToken), "MEDIA", false)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.loadScanMetadataStatus(ctx, &job); err != nil {
+		return nil, huma.Error500InternalServerError("scan metadata status lookup failed")
 	}
 	return &scanOutput{Status: http.StatusAccepted, Body: job}, nil
 }
@@ -213,13 +259,16 @@ func (c galleryController) listScans(ctx context.Context, input *scanListInput) 
 	for rows.Next() {
 		var job scanJob
 		var owner string
+		var force, followVector int
 		var total sql.NullInt64
 		var started, finished, summary sql.NullString
-		if err := rows.Scan(&job.ID, &job.GalleryID, &owner, &job.Kind, &job.Status, &total,
+		if err := rows.Scan(&job.ID, &job.GalleryID, &owner, &job.Kind, &job.TriggeredBy, &force, &job.SourceVersion, &followVector, &job.Status, &total,
 			&job.ProcessedItems, &job.SuccessfulItems, &job.FailedItems,
 			&job.CreatedAt, &started, &finished, &summary); err != nil {
 			return nil, huma.Error500InternalServerError("scan history failed")
 		}
+		job.Force = force != 0
+		job.FollowVector = followVector != 0
 		if total.Valid {
 			value := int(total.Int64)
 			job.TotalItems = &value
@@ -238,10 +287,18 @@ func (c galleryController) listScans(ctx context.Context, input *scanListInput) 
 	if rows.Err() != nil {
 		return nil, huma.Error500InternalServerError("scan history failed")
 	}
+	if err := rows.Close(); err != nil {
+		return nil, huma.Error500InternalServerError("scan history failed")
+	}
+	for index := range output.Body.Items {
+		if err := c.loadScanMetadataStatus(ctx, &output.Body.Items[index]); err != nil {
+			return nil, huma.Error500InternalServerError("scan metadata status lookup failed")
+		}
+	}
 	return output, nil
 }
 
-// getScan permits same-user polling to refresh the in-memory access JWT.
+// getScan permits same-user polling and returns the durable job snapshot.
 func (c galleryController) getScan(ctx context.Context, input *scanIDInput) (*scanOutput, error) {
 	user, err := c.userID(input.GalleryAuth)
 	if err != nil {
@@ -275,48 +332,99 @@ func (c galleryController) cancelScan(ctx context.Context, input *scanIDInput) (
 	return &scanOutput{Status: http.StatusOK, Body: job}, nil
 }
 
-// start reserves one gallery and one global worker seat before persisting a job.
-func (m *scanManager) start(galleryID, user, token, kind string, force bool) (scanJob, error) {
+// start verifies current source access, stores a scoped grant, then queues the job.
+func (m *scanManager) start(ctx context.Context, gallery galleryRecord, user, token, kind string, force bool) (scanJob, error) {
+	galleryID := gallery.ID
 	m.mu.Lock()
-	if _, exists := m.active[galleryID]; exists {
+	if active := m.active[galleryID]; active != nil {
 		m.mu.Unlock()
 		return scanJob{}, huma.Error409Conflict("gallery scan already active")
 	}
+	m.mu.Unlock()
+	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, SourceVersion: gallery.UpdatedAt, Kind: kind, TriggeredBy: user, Force: force, Status: "PENDING", CreatedAt: timestamp()}
+	_, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,force,source_version,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, job.ID, galleryID, user, user, job.Kind, force, job.SourceVersion, job.Status, job.CreatedAt)
+	if err != nil {
+		return scanJob{}, huma.Error500InternalServerError("scan creation failed")
+	}
+	paths, err := m.discoverWithToken(ctx, token, job, gallery)
+	if err != nil {
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, huma.Error422UnprocessableEntity("source folder is not accessible")
+	}
 	if kind == "CAPTION" {
-		for _, active := range m.active {
-			if active.kind == "CAPTION" {
-				m.mu.Unlock()
-				return scanJob{}, huma.Error429TooManyRequests("caption scan already active")
+		candidates, candidateErr := m.captionPaths(ctx, galleryID, force)
+		if candidateErr != nil {
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, huma.Error500InternalServerError("caption source lookup failed")
+		}
+		allowed := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			allowed[path] = true
+		}
+		paths = paths[:0]
+		for _, path := range candidates {
+			if allowed[path] {
+				paths = append(paths, path)
 			}
 		}
 	}
-	select {
-	case m.seats <- struct{}{}:
-	default:
-		m.mu.Unlock()
-		return scanJob{}, huma.Error429TooManyRequests("scan capacity reached")
+	deleted := []string(nil)
+	if kind == "MEDIA" {
+		deleted, err = m.confirmDeletedWithToken(ctx, job, paths, token)
+		if err != nil {
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, huma.Error422UnprocessableEntity("source folder access could not be confirmed")
+		}
 	}
-	scanTimeout := 20 * time.Minute
-	if kind == "CAPTION" {
-		scanTimeout = captionJobLifetime
+	grant := ""
+	if len(paths) > 0 {
+		grant, err = m.issueCaptionGrant(ctx, job, token, paths)
+		if err != nil {
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, huma.Error503ServiceUnavailable("source access grant unavailable")
+		}
 	}
-	workerCtx, cancel := context.WithTimeout(context.Background(), scanTimeout)
-	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: kind, Status: "PENDING", CreatedAt: timestamp()}
-	_, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,kind,status,created_at) VALUES(?,?,?,?,?,?)`, job.ID, galleryID, user, job.Kind, job.Status, job.CreatedAt)
+	if err := m.saveCaptionGrant(ctx, job, grant, paths); err != nil {
+		if grant != "" {
+			go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+		}
+		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+		return scanJob{}, huma.Error500InternalServerError("source access grant could not be saved")
+	}
+	if kind == "MEDIA" {
+		if err := m.saveDeletedPaths(ctx, job.ID, deleted); err != nil {
+			if grant != "" {
+				go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+			}
+			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
+			return scanJob{}, huma.Error500InternalServerError("scan deletion manifest could not be saved")
+		}
+	}
+	total := len(paths)
+	job.TotalItems = &total
+	queued, err := m.enqueueTask(queuedTask{job: job, user: user})
 	if err != nil {
-		cancel()
-		<-m.seats
-		m.mu.Unlock()
-		return scanJob{}, huma.Error500InternalServerError("scan creation failed")
+		m.discardPreparedJob(job.ID)
+		return scanJob{}, huma.Error429TooManyRequests("scan queue full")
 	}
-	m.active[galleryID] = &activeScan{jobID: job.ID, kind: kind, token: token, cancel: cancel}
-	m.mu.Unlock()
-	if kind == "CAPTION" {
-		go m.runCaptionScan(workerCtx, job, user, force, false)
-	} else {
-		go m.run(workerCtx, job, user, false)
+	return queued, nil
+}
+
+// discardPreparedJob revokes a pre-issued grant when queue insertion fails.
+func (m *scanManager) discardPreparedJob(jobID string) {
+	grant, _ := m.captionJobGrant(context.Background(), jobID)
+	_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, jobID)
+	if grant != "" {
+		go m.cleanCaptionGrant(jobID, grant, time.Now().Add(captionJobLifetime))
 	}
-	return job, nil
+}
+
+// cleanJobGrant revokes a queued job's authorization when user work supersedes it.
+func (m *scanManager) cleanJobGrant(jobID string) {
+	grant, err := m.captionJobGrant(context.Background(), jobID)
+	if err == nil {
+		m.cleanCaptionGrant(jobID, grant, time.Now().Add(captionJobLifetime))
+	}
 }
 
 // renew replaces only the active job's volatile token after same-user validation.
@@ -334,6 +442,18 @@ func (m *scanManager) cancel(galleryID, jobID string) {
 	defer m.mu.Unlock()
 	if active := m.active[galleryID]; active != nil && active.jobID == jobID {
 		active.cancel()
+		return
+	}
+	for index := range m.queue {
+		if m.queue[index].job.ID == jobID {
+			task := m.queue[index]
+			m.queue = append(m.queue[:index], m.queue[index+1:]...)
+			m.failQueuedTask(task.job, "cancelled before execution")
+			if task.job.Kind != "VECTOR" {
+				go m.cleanJobGrant(task.job.ID)
+			}
+			return
+		}
 	}
 }
 
@@ -384,8 +504,8 @@ func scanMediaFromSource(info sourceMetadata, places *cityIndex) scanMedia {
 	return item
 }
 
-// run discovers authorized files, extracts metadata, then atomically publishes success.
-func (m *scanManager) run(ctx context.Context, job scanJob, user string, automatic bool) {
+// run reads the queued path grant, extracts metadata, then atomically publishes success.
+func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 	defer m.release(job)
 	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='DISCOVERING',started_at=? WHERE id=?`, timestamp(), job.ID)
 	g, err := m.store.galleryByID(ctx, job.GalleryID)
@@ -393,13 +513,28 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string, automat
 		m.finish(job.ID, "FAILED", "gallery unavailable")
 		return
 	}
-	paths, err := m.discover(ctx, job, g)
+	paths, err := m.captionJobPaths(ctx, job.ID)
 	if err != nil {
-		m.finish(job.ID, "FAILED", "source discovery failed")
+		m.finish(job.ID, "FAILED", "scan source manifest unavailable")
 		return
 	}
 	if len(paths) > 10000 {
 		m.finish(job.ID, "FAILED", "gallery exceeds scan limit")
+		return
+	}
+	grant, err := m.captionJobGrant(ctx, job.ID)
+	if len(paths) > 0 && err != nil {
+		m.finish(job.ID, "FAILED", "source access grant unavailable")
+		return
+	}
+	defer func() {
+		if grant != "" {
+			go m.cleanCaptionGrant(job.ID, grant, time.Now().Add(captionJobLifetime))
+		}
+	}()
+	deleted, err := m.deletedPaths(ctx, job.ID)
+	if err != nil {
+		m.finish(job.ID, "FAILED", "scan deletion manifest unavailable")
 		return
 	}
 	total := len(paths)
@@ -411,23 +546,7 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string, automat
 			m.finish(job.ID, "CANCELLED", "scan cancelled or timed out")
 			return
 		}
-		token := m.currentToken(job.GalleryID, job.ID)
-		if automatic {
-			var tokenErr error
-			token, tokenErr = m.automaticMediaToken(ctx)
-			if tokenErr != nil {
-				m.finish(job.ID, "FAILED", "service authentication unavailable")
-				return
-			}
-			m.renew(job.GalleryID, job.ID, token)
-		} else {
-			session, authErr := m.auth.Me(time.Now(), token)
-			if authErr != nil || session.UserID != user {
-				m.finish(job.ID, "FAILED", "user access token expired; restart scan")
-				return
-			}
-		}
-		info, fetchErr := m.files.metadata(ctx, token, path)
+		info, fetchErr := m.files.grantMetadata(ctx, grant, path)
 		if fetchErr != nil {
 			failed++
 		} else {
@@ -444,12 +563,12 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string, automat
 		return
 	}
 	pairLivePhotos(media)
-	deleted, err := m.confirmDeleted(ctx, job, paths)
-	if err != nil {
-		m.finish(job.ID, "FAILED", "source deletion could not be confirmed")
-		return
+	sourceVersion := job.SourceVersion
+	if sourceVersion == "" {
+		sourceVersion = g.UpdatedAt
 	}
-	if err := m.publish(ctx, job, user, g.UpdatedAt, media, deleted); err != nil {
+	if err := m.publish(ctx, job, user, sourceVersion, media, deleted); err != nil {
+		slog.Error("Moments media metadata publication failed", "scan_id", job.ID, "gallery_id", job.GalleryID, "error", err)
 		m.finish(job.ID, "FAILED", "metadata publication failed")
 		return
 	}
@@ -467,6 +586,7 @@ func (m *scanManager) release(job scanJob) {
 	}
 	m.mu.Unlock()
 	<-m.seats
+	m.signalQueue()
 	var status string
 	statusTable := "media_scan_jobs"
 	if job.Kind == "VECTOR" {
@@ -494,12 +614,12 @@ func (m *scanManager) release(job scanJob) {
 			slog.Warn("uploaded image vector owner unavailable", "gallery_id", job.GalleryID, "error", err)
 			return
 		}
-		if _, err := m.startVector(job.GalleryID, owner); err != nil {
+		if _, err := m.startVector(job.GalleryID, owner, "service"); err != nil {
 			slog.Info("uploaded image vectoring deferred", "gallery_id", job.GalleryID, "error", err)
 		}
 	}
 	if job.Kind == "CAPTION" && status == "COMPLETED" && (!automatic || followVector) && m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
-		if _, err := m.startVector(job.GalleryID, m.jobOwner(job.ID)); err != nil {
+		if _, err := m.startVector(job.GalleryID, m.jobOwner(job.ID), m.jobTrigger(job.ID)); err != nil {
 			slog.Warn("caption vectors could not be scheduled", "gallery_id", job.GalleryID, "error", err)
 		}
 	}
@@ -514,8 +634,22 @@ func (m *scanManager) jobOwner(id string) string {
 	return owner
 }
 
+// jobTrigger preserves the initiating actor when a caption job schedules vector work.
+func (m *scanManager) jobTrigger(id string) string {
+	var actor string
+	if err := m.store.db.QueryRow(`SELECT triggered_by FROM media_scan_jobs WHERE id=?`, id).Scan(&actor); err != nil || actor == "" {
+		return "service"
+	}
+	return actor
+}
+
 // confirmDeleted checks only previously linked paths missing from discovery.
 func (m *scanManager) confirmDeleted(ctx context.Context, job scanJob, discovered []string) ([]string, error) {
+	return m.confirmDeletedWithToken(ctx, job, discovered, m.currentToken(job.GalleryID, job.ID))
+}
+
+// confirmDeletedWithToken checks disappeared paths while the initiating token is valid.
+func (m *scanManager) confirmDeletedWithToken(ctx context.Context, job scanJob, discovered []string, token string) ([]string, error) {
 	seen := make(map[string]bool, len(discovered))
 	for _, path := range discovered {
 		seen[path] = true
@@ -542,7 +676,7 @@ func (m *scanManager) confirmDeleted(ctx context.Context, job scanJob, discovere
 	}
 	deleted := make([]string, 0, len(candidates))
 	for _, path := range candidates {
-		missing, err := m.files.missing(ctx, m.currentToken(job.GalleryID, job.ID), path)
+		missing, err := m.files.missing(ctx, token, path)
 		if err != nil {
 			return nil, err
 		}
@@ -555,7 +689,11 @@ func (m *scanManager) confirmDeleted(ctx context.Context, job scanJob, discovere
 
 // discover resolves every source through the caller-authorized File Service API.
 func (m *scanManager) discover(ctx context.Context, job scanJob, g galleryRecord) ([]string, error) {
-	token := m.currentToken(job.GalleryID, job.ID)
+	return m.discoverWithToken(ctx, m.currentToken(job.GalleryID, job.ID), job, g)
+}
+
+// discoverWithToken resolves all current source files before the access grant is queued.
+func (m *scanManager) discoverWithToken(ctx context.Context, token string, job scanJob, g galleryRecord) ([]string, error) {
 	seen := map[string]struct{}{}
 	appendPaths := func(paths []string) {
 		for _, path := range paths {

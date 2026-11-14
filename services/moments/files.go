@@ -66,6 +66,26 @@ func (c fileServiceClient) captionRequest(ctx context.Context, grant, path strin
 	return c.requestWithScheme(ctx, "CaptionGrant", grant, "", path, "")
 }
 
+// grantMetadata reads metadata for one path covered by the job-scoped source grant.
+func (c fileServiceClient) grantMetadata(ctx context.Context, grant, path string) (sourceMetadata, error) {
+	var info sourceMetadata
+	response, err := c.requestWithScheme(ctx, "CaptionGrant", grant, "/metadata", path, "")
+	if err != nil {
+		return sourceMetadata{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return sourceMetadata{}, huma.Error503ServiceUnavailable("File Service metadata unavailable")
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 32<<20)).Decode(&info); err != nil {
+		return sourceMetadata{}, huma.Error503ServiceUnavailable("File Service returned invalid metadata")
+	}
+	if info.Path != path || fileaccess.ValidateHostPath(info.Path) != nil {
+		return sourceMetadata{}, errors.New("File Service returned a different source")
+	}
+	return validateSourceMetadata(info)
+}
+
 // requestWithScheme keeps source path validation shared by user and job reads.
 func (c fileServiceClient) requestWithScheme(ctx context.Context, scheme, token, route, path, query string) (*http.Response, error) {
 	if token == "" || len(token) > 8192 || strings.ContainsAny(token, "\r\n") {
@@ -179,7 +199,15 @@ func (c fileServiceClient) metadata(ctx context.Context, token, path string) (so
 	if err := c.get(ctx, token, "/metadata", path, "", &info); err != nil {
 		return sourceMetadata{}, err
 	}
-	if info.Path == "" || fileaccess.ValidateHostPath(info.Path) != nil || info.Path != path {
+	if info.Path != path {
+		return sourceMetadata{}, errors.New("File Service returned a different source")
+	}
+	return validateSourceMetadata(info)
+}
+
+// validateSourceMetadata rejects malformed source identity and derived fields.
+func validateSourceMetadata(info sourceMetadata) (sourceMetadata, error) {
+	if info.Path == "" || fileaccess.ValidateHostPath(info.Path) != nil {
 		return sourceMetadata{}, errors.New("File Service returned a different source")
 	}
 	switch info.MediaType {

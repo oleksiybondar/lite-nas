@@ -368,7 +368,7 @@ func (c galleryController) create(ctx context.Context, input *createGalleryInput
 		return nil, huma.Error500InternalServerError("gallery creation failed")
 	}
 	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
-		if _, err := c.scans.startVector(g.ID, owner); err != nil {
+		if _, err := c.scans.startVector(g.ID, owner, owner); err != nil {
 			slog.Warn("new gallery vector job deferred to hourly scan", "gallery_id", g.ID, "error", err)
 		}
 	}
@@ -623,7 +623,7 @@ func (c galleryController) patch(ctx context.Context, input *patchGalleryInput) 
 		return nil, huma.Error500InternalServerError("gallery update failed")
 	}
 	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
-		if _, err := c.scans.startVector(g.ID, user); err != nil {
+		if _, err := c.scans.startVector(g.ID, user, user); err != nil {
 			slog.Warn("updated gallery vector job deferred to hourly scan", "gallery_id", g.ID, "error", err)
 		}
 	}

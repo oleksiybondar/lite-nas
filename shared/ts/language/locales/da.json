@@ -749,6 +749,25 @@
     "myCollections": "Mine samlinger",
     "sharedCollections": "Delte samlinger",
     "loading": "Indlæser Moments…",
+    "aiModels": {
+      "title": "AI-modeller",
+      "description": "Se status og genstart de lokale modeller til billedtekster og semantisk søgning.",
+      "loadFailed": "Modellernes status kunne ikke indlæses.",
+      "reloadFailed": "Modellen kunne ikke genstartes.",
+      "reload": "Genstart model",
+      "start": "Start model",
+      "reloading": "Genstarter…",
+      "running": "Kører",
+      "failed": "Fejlet",
+      "disabled": "Deaktiveret",
+      "version": "Version",
+      "variant": "Model",
+      "processes": "Processer",
+      "lastError": "Seneste fejl",
+      "blip": "BLIP-billedtekster",
+      "embedding": "Tekstindlejringer",
+      "adminOnly": "Denne side er kun tilgængelig for administratorer."
+    },
     "feed": {
       "searchSubmit": "Søg",
       "home": "Hjem",
@@ -903,6 +922,7 @@
       "startFailed": "{kind} kunne ikke startes.",
       "cancelFailed": "{kind}-scanning kunne ikke annulleres.",
       "processed": "behandlet",
+      "metadataStatus": "Offentliggjort nu: {published} filer · metadataoptegnelser: {metadata} · filer med tags: {tagged}",
       "descriptionCaptions": "Opret søgbare beskrivelser af billeder uden billedtekster. Når den er aktiveret, prøver den automatiske proces også billeder, som Moments-tjenesten kan læse, hver time.",
       "descriptionVectors": "Opret søgevektorer for galleriets oplysninger samt billedtekster og tags. Når det er aktiveret, kontrollerer automatiske opgaver manglende vektorer hver time.",
       "descriptionMedia": "Scan galleriets filer for at opdatere søgbare medietyper og tags. Den ledige arbejder kontrollerer også gallerier hver time, når Moments-systemkontoen har adgang til deres mapper.",
@@ -1082,6 +1102,22 @@
       "empty": "Ingen gemte kontakter endnu.",
       "remove": "Fjern kontakt",
       "confirmRemove": "Fjern {username} fra venner?"
+    },
+    "backgroundTasks": {
+      "preferencesTitle": "Baggrundsarbejdere",
+      "preferencesDescription": "Se lokale AI-modeller og Moments-køen for baggrundsopgaver.",
+      "tabs": "Indstillinger for baggrundsarbejdere",
+      "title": "Baggrundsopgaver",
+      "description": "Se kørende Moments-opgaver og ventende arbejde. Køstatus opdateres hvert 30. sekund.",
+      "queue": "Opgavekø",
+      "clear": "Ryd ventende opgaver",
+      "empty": "Ingen kørende eller ventende opgaver.",
+      "running": "Kører",
+      "pending": "Afventer",
+      "force": "tving nye billedtekster",
+      "loadFailed": "Baggrundsopgaver kunne ikke indlæses.",
+      "actionFailed": "Opgavekøen kunne ikke opdateres.",
+      "cleared": "{count} ventende opgaver ryddet."
     }
   },
   "dialogs": {
@@ -1188,7 +1224,9 @@
     "saveCrop": "Brug billede",
     "userMenu": "Brugermenu",
     "applicationSettings": "Programindstillinger",
-    "logout": "Log ud"
+    "aiModels": "AI-modeller",
+    "logout": "Log ud",
+    "backgroundWorkers": "Baggrundsarbejdere"
   },
   "theme": {
     "template": "Temaskabelon",
