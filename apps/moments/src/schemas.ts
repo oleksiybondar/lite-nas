@@ -65,6 +65,7 @@ export const momentsQueueSchema = z.object({
     z.object({
       id: z.string(),
       galleryId: z.string(),
+      galleryName: z.string(),
       type: z.string(),
       user: z.string(),
       force: z.boolean().default(false),
@@ -76,6 +77,7 @@ export const momentsQueueSchema = z.object({
       z.object({
         id: z.string(),
         galleryId: z.string(),
+        galleryName: z.string(),
         type: z.string(),
         user: z.string(),
         force: z.boolean().default(false),

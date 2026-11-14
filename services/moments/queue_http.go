@@ -55,7 +55,11 @@ func (c queueHTTPController) list(ctx context.Context, input *queueHTTPInput) (*
 		return nil, err
 	}
 	output := &queueHTTPListOutput{}
-	output.Body.Data = c.scans.listQueue(ctx)
+	queue, err := c.scans.listQueue(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("task queue lookup failed")
+	}
+	output.Body.Data = queue
 	return output, nil
 }
 

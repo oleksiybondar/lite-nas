@@ -1114,6 +1114,11 @@
       "empty": "Ingen kørende eller ventende opgaver.",
       "running": "Kører",
       "pending": "Afventer",
+      "types": {
+        "MEDIA": "Mediescanning",
+        "CAPTION": "Generering af billedtekster",
+        "VECTOR": "Vektorindeksering"
+      },
       "force": "tving nye billedtekster",
       "loadFailed": "Baggrundsopgaver kunne ikke indlæses.",
       "actionFailed": "Opgavekøen kunne ikke opdateres.",

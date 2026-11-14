@@ -142,7 +142,8 @@ function QueueRow({
       data-test-class="background-task-row"
     >
       <Typography sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }} variant="body2">
-        {entry.type} · {entry.galleryId} · {entry.user}
+        {getLabel(`moments.backgroundTasks.types.${entry.type}`)} · {entry.galleryName} ·{" "}
+        {entry.user}
         {entry.force ? ` · ${getLabel("moments.backgroundTasks.force")}` : ""}
       </Typography>
       <Chip

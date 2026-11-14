@@ -1114,6 +1114,11 @@
       "empty": "No running or pending tasks.",
       "running": "Running",
       "pending": "Pending",
+      "types": {
+        "MEDIA": "Media scan",
+        "CAPTION": "Caption generation",
+        "VECTOR": "Vector indexing"
+      },
       "force": "force captions",
       "loadFailed": "Could not load background tasks.",
       "actionFailed": "Could not update the task queue.",

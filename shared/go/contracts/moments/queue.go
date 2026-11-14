@@ -20,12 +20,13 @@ type QueueClearRequest struct {
 
 // QueueEntry exposes queue scheduling information without worker credentials.
 type QueueEntry struct {
-	ID        string `json:"id"`
-	GalleryID string `json:"galleryId"`
-	Type      string `json:"type"`
-	User      string `json:"user"`
-	Force     bool   `json:"force"`
-	CreatedAt string `json:"createdAt"`
+	ID          string `json:"id"`
+	GalleryID   string `json:"galleryId"`
+	GalleryName string `json:"galleryName"`
+	Type        string `json:"type"`
+	User        string `json:"user"`
+	Force       bool   `json:"force"`
+	CreatedAt   string `json:"createdAt"`
 }
 
 // QueueListResponse returns pending tasks and all concurrently running tasks.

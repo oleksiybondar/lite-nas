@@ -14,7 +14,8 @@ type EmptyInput struct{}
 // ListOutput wraps the queue snapshot in the standard gateway response metadata.
 type ListOutput struct{ Body MomentsQueueListBody }
 
-// MomentsQueueListBody carries response metadata and the in-memory task queue.
+// MomentsQueueListBody carries response metadata and the in-memory task queue,
+// including gallery names for readable task descriptions.
 type MomentsQueueListBody struct {
 	dto.ResponseMeta
 	Data momentscontract.QueueListResponse `json:"data"`
