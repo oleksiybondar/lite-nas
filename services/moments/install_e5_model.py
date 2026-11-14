@@ -2,6 +2,7 @@
 
 import hashlib
 import pathlib
+import re
 import sys
 
 from huggingface_hub import snapshot_download
@@ -33,13 +34,36 @@ def valid_model(directory: pathlib.Path) -> bool:
         path = directory / name
         if not path.is_file() or path.is_symlink():
             return False
-        if path.stat().st_size > (500 * 1024 * 1024 if name.endswith(".onnx") else 25 * 1024 * 1024):
+        if path.stat().st_size > (
+            500 * 1024 * 1024 if name.endswith(".onnx") else 25 * 1024 * 1024
+        ):
             return False
     for name, expected in FILE_SHA256.items():
         with (directory / name).open("rb") as handle:
             if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
                 return False
     return True
+
+
+def has_active_revision(directory: pathlib.Path) -> bool:
+    """Preserve a service-validated upstream revision across package deployments."""
+    active = directory / "active"
+    versions = directory / ".versions"
+    if not active.is_symlink() or versions.is_symlink():
+        return False
+    try:
+        resolved = active.resolve(strict=True)
+        version_root = versions.resolve(strict=True)
+        marker = resolved / ".lite-nas-revision"
+        return (
+            resolved.parent == version_root
+            and marker.is_file()
+            and not marker.is_symlink()
+            and re.fullmatch(r"[0-9a-f]{40}", marker.read_text(encoding="utf-8").strip())
+            is not None
+        )
+    except (OSError, RuntimeError):
+        return False
 
 
 def main() -> None:
@@ -49,6 +73,8 @@ def main() -> None:
     directory = pathlib.Path(sys.argv[1])
     if not directory.is_absolute() or ".." in directory.parts or directory.is_symlink():
         raise SystemExit("model directory must be clean and absolute")
+    if has_active_revision(directory):
+        return
     if valid_model(directory):
         return
     directory.mkdir(parents=True, exist_ok=True)

@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"lite-nas/shared/messaging"
 )
 
 const maxEmbeddingWorkerLine = 48 << 20
@@ -42,6 +44,7 @@ type embeddingWorker struct {
 	nextID   uint64
 	stop     chan struct{}
 	stopOnce sync.Once
+	rpc      messaging.Client
 }
 
 // startEmbeddingWorker starts and warms the selected model before serving APIs.
@@ -131,6 +134,38 @@ func (worker *embeddingWorker) publish(ctx context.Context, result embeddingResu
 
 // embed submits one request through the worker's bounded input/output queues.
 func (worker *embeddingWorker) embed(ctx context.Context, model string, texts []string, size int) ([][]float32, error) {
+	if worker.rpc != nil {
+		worker.mu.Lock()
+		defer worker.mu.Unlock()
+		const maxRPCTexts = 512
+		vectors := make([][]float32, 0, len(texts))
+		for start := 0; start < len(texts); start += maxRPCTexts {
+			end := start + maxRPCTexts
+			if end > len(texts) {
+				end = len(texts)
+			}
+			request := struct {
+				Texts []string `json:"texts"`
+				Model string   `json:"model"`
+			}{Texts: texts[start:end], Model: model}
+			var response struct {
+				Vectors []string `json:"vectors"`
+			}
+			if err := requestModelService(ctx, worker.rpc, "moments.vectors.rpc.embed", request, &response, 300*time.Second); err != nil {
+				return nil, fmt.Errorf("vector model RPC failed: %w", err)
+			}
+			encoded, err := json.Marshal(response)
+			if err != nil {
+				return nil, err
+			}
+			batch, err := decodeEmbeddingReply(encoded, end-start, size)
+			if err != nil {
+				return nil, err
+			}
+			vectors = append(vectors, batch...)
+		}
+		return vectors, nil
+	}
 	request, err := json.Marshal(struct {
 		Texts []string `json:"texts"`
 		Model string   `json:"model"`
@@ -210,6 +245,9 @@ func (worker *embeddingWorker) readLine(ctx context.Context, timeout time.Durati
 
 // close stops the resident worker during service shutdown.
 func (worker *embeddingWorker) close() {
+	if worker.rpc != nil {
+		return
+	}
 	worker.stopOnce.Do(func() { close(worker.stop) })
 	_ = worker.input.Close()
 	_ = worker.command.Wait()

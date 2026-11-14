@@ -91,6 +91,10 @@ stream_service_binary=""
 web_gateway_binary=""
 moments_binary=""
 moments_assets=""
+moments_model_images=""
+moments_captions_image_tag=""
+moments_vectors_image_tag=""
+moments_base_image_tag=""
 admin_panel_assets=""
 file_explorer_assets=""
 resources_monitor_binary=""
@@ -148,6 +152,7 @@ Options:
   --web-gateway-binary PATH       Install an existing web-gateway binary.
   --moments-binary PATH           Install an existing Moments binary.
   --moments-assets PATH           Install existing Moments Vite build output.
+  --moments-model-images PATH     Install the target architecture's compressed model image archive.
   --admin-panel-assets PATH       Install existing admin-panel Vite build output.
   --file-explorer-assets PATH     Install existing File Explorer Vite build output.
   --resources-monitor-binary PATH Install an existing resources-monitor binary.
@@ -396,6 +401,14 @@ while [ "$#" -gt 0 ]; do
 		moments_assets="$2"
 		shift 2
 		;;
+	--moments-model-images)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for $1"
+			exit 2
+		fi
+		moments_model_images="$2"
+		shift 2
+		;;
 	--admin-panel-assets)
 		if [ -z "${2:-}" ]; then
 			log.error "Missing value for --admin-panel-assets"
@@ -597,7 +610,7 @@ deploy.securityMonitor.requireTools
 deploy.hostManager.requireTools
 
 tmp_dir=""
-if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_binary" ] || [ -z "$moments_assets" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
+if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
 	tmp_dir="$(mktemp -d)"
 	trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -740,6 +753,16 @@ if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$syst
 		"$ENTRYPOINT_DIR/build-moments.sh" --output-dir="$tmp_dir/moments-assets"
 		moments_assets="$tmp_dir/moments-assets"
 	fi
+	if [ -z "$moments_model_images" ]; then
+		model_images_dir="$tmp_dir/moments-model-images"
+		package_version="${LITE_NAS_PACKAGE_VERSION:-$(packageVersion.localAlpha)}"
+		"$ENTRYPOINT_DIR/build-moments-model-images.sh" --package-arch="$(go env GOARCH)" --version="$package_version" --output-dir="$model_images_dir"
+		moments_model_images="$model_images_dir/moments-model-images-$(go env GOARCH).tar.zst"
+	fi
+	package_version="${LITE_NAS_PACKAGE_VERSION:-${package_version:-$(packageVersion.localAlpha)}}"
+	moments_captions_image_tag="$(moments.imageTag "$package_version" captions)"
+	moments_vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
+	moments_base_image_tag="$(moments.imageTag "$package_version" models-base)"
 
 	if [ -z "$admin_panel_assets" ]; then
 		"$ENTRYPOINT_DIR/build-admin-panel.sh" --output-dir="$tmp_dir/admin-panel-assets"
@@ -919,7 +942,8 @@ deploy.webGateway.deploy "$web_gateway_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying Moments service and frontend"
-deploy.moments.deploy "$moments_binary" "$moments_assets" "$should_start"
+deploy.moments.deploy "$moments_binary" "$moments_assets" "$should_start" \
+	"$moments_model_images" "$moments_captions_image_tag" "$moments_vectors_image_tag" "$moments_base_image_tag"
 log.popTask
 
 log.pushTask "Deploying system-logging-manager-cli app"
@@ -1019,3 +1043,4 @@ deploy.normalizeEtcPermissions /etc
 log.popTask
 
 log.info "LiteNAS local deployment completed."
+"$ENTRYPOINT_DIR/cleanup-local-builds.sh"

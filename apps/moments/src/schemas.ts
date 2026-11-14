@@ -53,6 +53,9 @@ export const aiModelStatusSchema = z.object({
   configured: z.boolean(),
   lastError: z.string().optional(),
   reloadSupported: z.boolean(),
+  upgradeSupported: z.boolean().default(false),
+  upgradeStatus: z.enum(["idle", "upgrading", "failed"]).default("idle"),
+  upgradeError: z.string().optional(),
 });
 
 /** Validated response containing every configured Moments model worker. */

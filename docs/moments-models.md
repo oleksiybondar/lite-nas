@@ -1,11 +1,11 @@
 # Moments local models
 
 Moments uses two optional local models. BLIP generates captions for still images;
-The configured E5 or EmbeddingGemma model ranks photo search results from text already attached to
-those images. Each model runs in a separate persistent Python worker. Moments
-warms BLIP first, waits until it is ready, then warms the configured embedding
-model. Both workers keep their weights resident until shutdown. Missing
-dependencies or weights do not prevent Moments from serving galleries.
+the configured E5 or EmbeddingGemma model ranks photo search results from text
+already attached to those images. The Go Moments API coordinates two Python
+services over NATS request/reply. Captions and vectors run in separate, long-lived
+containers, each built from its own architecture-specific Ubuntu 26.04 image.
+Missing model weights do not prevent Moments from serving galleries.
 
 | Model                                               | Used when                                       | Input                                                | Saved result                                          |
 | --------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
@@ -15,8 +15,25 @@ dependencies or weights do not prevent Moments from serving galleries.
 
 ## Installation and offline use
 
-The local Moments deployment attempts to prepare both Python environments and
-download pinned, checksum-checked model files. The BLIP files are installed at
+The Debian package contains one compressed Docker archive for its target
+architecture (`amd64` or `arm64`). It includes the shared Python/ONNX base and
+the separately tagged captions and vectors child images. Post-install loads
+them locally, so model services do not pull images at runtime. The shared image
+archive is compressed with zstd's maximum level (`--ultra -22`) to reduce the
+Debian package size. Child images contain only their service additions and no
+weights. Containers run as an
+unprivileged user, with a read-only root filesystem, separate AppArmor profiles,
+and read-only mounts for their own weights and NATS credentials. Both read the same
+`/etc/lite-nas/moments.conf`; their TLS identities and NATS subject permissions
+are separate. The images are tagged `lite-nas/moments-models-base:<package-version>`,
+`lite-nas/moments-captions:<package-version>`,
+and `lite-nas/moments-vectors:<package-version>` on the build host and keep those
+tags when loaded on the target. Debian version
+characters that Docker tags do not accept (`~`, `+`, and `:`) become `-`; the
+package records each resulting tag for its systemd unit.
+
+One-shot commands in the versioned images download and verify pinned model
+files into the existing host locations. The BLIP files are installed at
 `/usr/local/lib/lite-nas/moments/blip-model`; E5's ONNX model is installed at
 `/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma's Q4 ONNX model and
 tokenizer are installed at
@@ -24,22 +41,38 @@ tokenizer are installed at
 published by ONNX Community from [Google DeepMind's EmbeddingGemma
 weights](https://huggingface.co/google/embeddinggemma-300m). It is quantized for
 CPU inference and occupies about 220 MB with its tokenizer. The model is
-provided under [Google's Gemma terms](https://ai.google.dev/gemma/terms). The
-Python environments are separate
-`caption-venv` and `embedding-venv` directories under the same parent. Model
-files are owned by root and readable by the Moments service group. A later
+provided under [Google's Gemma terms](https://ai.google.dev/gemma/terms). Model
+files are owned by root and readable only by their corresponding model service
+group. A later
 deployment reuses verified files. BLIP can also relocate an older verified copy
 from `/var/lib/lite-nas/moments/blip-model`; a cross-filesystem relocation needs
 one local copy.
 
-The service sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`. Both workers
-load only local files at runtime and have no network access in their AppArmor
-child profiles. Downloads happen during model setup, not during a caption scan
-or search. Model installation is optional: without BLIP, caption jobs fail and
-existing captions remain; without the selected embedding model, search continues with text
-matching.
+The production ZFS dataset mounted at `/usr/local/lib/lite-nas/moments` remains
+the source of truth for all weights. The captions container mounts only BLIP
+weights read-only. The vectors container can write only to its two ONNX model
+directories so it can stage upstream updates; the systemd unit and AppArmor
+profile keep those write permissions inside its model paths. Weights are never
+copied into an image.
 
-The configured worker scripts are in `/etc/lite-nas/moments.conf`:
+An administrator can request an embedding upgrade from the AI models page. The
+Moments API sends `moments.vectors.rpc.upgrade` over NATS. The vectors service
+resolves the public model repository's latest `main` revision to an immutable
+commit, downloads only allowlisted files into a version directory, and checks
+file types and sizes, tokenizer loading, ONNX Runtime session creation, and
+real normalized-vector inference. It changes the `active` symlink only after
+those checks pass. The service continues using the old in-memory model during
+download and validation. BLIP does not expose this operation because it runs as
+a PyTorch model, not an ONNX model.
+
+The containers set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`; inference
+loads only local files. Downloads happen during model setup or an explicit
+administrator upgrade, not during a caption scan or search. Model installation
+is optional: without BLIP, caption jobs fail and existing captions remain;
+without the selected embedding model, search continues with text matching.
+
+The existing script settings still enable or disable the corresponding model
+service in `/etc/lite-nas/moments.conf`:
 
 ```ini
 caption_script=/usr/share/lite-nas/moments/caption_image.py
@@ -95,14 +128,14 @@ enabled. If captioning is disabled or unconfigured, completed media scans can
 schedule vector generation directly. If another gallery job is active, the
 hourly background pass retries the work.
 
-BLIP reads a source through File Service into bounded process memory and sends
-it to Python through its input pipe; captions return through the output pipe.
-Embedding requests use bounded Go input and output channels to serialize work
-through the resident embedding process. The compressed source is capped at 64 MiB, the
-input line at 96 MiB, and decoded images at 100 million pixels. Python reduces
-the image to a 1024-pixel thumbnail before inference. The BLIP worker loads its
-weights once when Moments starts and stays alive until shutdown. The caption
-job deadline is seven days.
+BLIP reads a source through File Service into bounded Moments memory, then sends
+it over NATS as ordered 8 MiB chunks. The NATS server's 16 MiB message limit is
+unchanged; base64 encoding keeps each request below that limit. The Python
+service accepts one in-flight upload, caps the full source at 64 MiB, and drops
+incomplete uploads after five minutes. The completed image is decoded with a
+100 million pixel limit and reduced to a 1024-pixel thumbnail before inference.
+Embedding RPCs carry at most 512 texts each; Python runs those in model batches
+of 16. The caption job deadline is seven days.
 
 ## Semantic search
 
@@ -128,24 +161,20 @@ transliteration matching: `демо` finds `Demo` even if the model is unavailab
 
 ## Resource and storage limits
 
-The systemd unit limits the combined Go service and model worker to
-`MemoryHigh=2800M`, `MemoryMax=3000M`, and `MemorySwapMax=0`. Deployment
-sets a service-wide `CPUQuota` to 200%, allowing the service and its model
-workers to use up to two CPUs of combined capacity. Exceeding the quota
-throttles the service until capacity is available; it does not terminate it.
-This quota includes the API and its BLIP and embedding child processes.
-The model workers share one lock, preventing BLIP and the selected embedding model from
-running inference together.
-Moments already has a private, size-limited 64 MiB tmpfs at `/tmp`. Model
-weights are read from protected storage, and image bytes pass through memory
-and a pipe; neither is staged in `/tmp`. SQLite stores derived captions,
-vectors, job state, and the fixed caption source list on persistent storage.
+The Moments API remains a systemd service. Each model container has a 2.5 GiB
+memory limit, a one-CPU limit, no added capabilities, a read-only root
+filesystem, and a 128 MiB private `/tmp`. The shared Moments model lock
+serializes caption and vector inference. Model weights remain at their existing
+host paths; captions mounts them read-only, while vectors can write only inside
+its two model directories for validated upgrades. Caption bytes travel through
+memory and NATS, not disk. SQLite stores derived captions, vectors, job state,
+and the fixed caption source list on persistent storage.
 
 For a failed job, inspect its scan status and the Moments service journal:
 
 ```sh
-systemctl status lite-nas-moments
-journalctl -u lite-nas-moments -b
+systemctl status lite-nas-moments lite-nas-moments-captions lite-nas-moments-vectors
+journalctl -u lite-nas-moments-captions -u lite-nas-moments-vectors -b
 ```
 
 An unavailable BLIP worker produces a failed caption job while existing

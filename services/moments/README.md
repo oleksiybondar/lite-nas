@@ -130,21 +130,21 @@ The scan uses File Service's loopback HTTP API with the initiating user's
 Bearer token because that existing adapter already enforces caller-specific
 ACL checks; service identity alone never grants source access.
 
-Optional image captions use the local BLIP base model. The worker prompts BLIP
+Optional image captions use the local BLIP base model. The caption service prompts BLIP
 to describe the main visible subject, including an animal when it can recognize
 one. Identification is best effort; a forced caption scan is needed to
-regenerate captions already stored for a file. The Debian package depends on
-Pillow, PyTorch, and Python venv so APT installs them before package
-configuration. Debian and local deployment try to install a
-pinned `transformers` 4.x environment and download the pinned model once to
-`/usr/local/lib/lite-nas/moments/blip-model`. The model and virtual environment
-are root-owned and read-only to Moments. The Python worker runs in a separate
-AppArmor child profile without network or Moments database access. The systemd
-service keeps `NoNewPrivileges=yes`; model child profiles are stacked with the
-parent profile so the kernel permits a strictly narrowing transition. The unit
-limits the combined Go service and model workers to 3.2 GB of memory and
-200% CPU, and disables swap for that unit. The quota allows up to two CPUs of
-combined capacity; exceeding it throttles the service rather than terminating it.
+regenerate captions already stored for a file. Debian and local deployment use
+the versioned captions image to download and checksum the pinned BLIP model at
+`/usr/local/lib/lite-nas/moments/blip-model`. The model remains root-owned and
+read-only to the caption container. Caption and vector images extend a shared
+Ubuntu 26.04 Python/ONNX base. One architecture-specific compressed archive
+containing the base and both versioned service images is loaded during
+post-install. Each service image contains its Python code and one-shot model
+setup tools; all weights remain on the host dataset. Each service runs as a
+non-root container with a dedicated AppArmor profile, read-only root
+filesystem, and separate NATS client identity. The Go API keeps its existing
+systemd service and database access. Each container has a 2.5 GB memory limit
+and one-CPU limit.
 A setup failure does not stop
 Moments deployment. Repeated deploys reuse a completed download; only caption
 scans load the model offline without writing model files. On upgrade, a model already in
@@ -155,33 +155,36 @@ cross-filesystem storage requires one local copy. A missing, altered, or newer
 model needs network access and sufficient free space. When dependencies
 or weights are unavailable, new files have no caption; existing captions are
 retained. Set
-`caption_script=` to disable the worker. Captions are stored once per file path,
+`caption_script=` to disable the service. Captions are stored once per file path,
 shared across linked galleries, and searchable through `q`. Image bytes pass
-from File Service to the local worker in memory and are not stored in the
-Moments database.
+from File Service through Moments memory and NATS in ordered 8 MiB chunks; the
+16 MiB NATS message ceiling stays unchanged. The caption service accepts one
+upload at a time and discards incomplete uploads after five minutes. Images
+are not stored in the Moments database or staged on disk.
 
 Caption jobs keep a resume flag and their fixed source list in SQLite. Counters
 are checkpointed after ten images or thirty minutes, whichever comes first,
 and once when a job ends.
-After a restart, the worker may repeat images processed since the last
-checkpoint. Each generated caption is still saved immediately. The service's
-private `/tmp` is already a 64 MiB bounded tmpfs; image bytes use a pipe and
-the model is loaded from read-only storage, so neither is staged there.
+After a restart, the service may repeat images processed since the last
+checkpoint. Each generated caption is still saved immediately. Image bytes are
+transferred in memory and caption model weights are mounted read-only.
 
 Optional semantic search defaults to `intfloat/multilingual-e5-small` for lower
 memory use on Raspberry Pi. Set `embedding_model=embeddinggemma` in
 `/etc/lite-nas/moments.conf` to use Google's EmbeddingGemma 300M Q4 instead.
-Both pinned ONNX models are installed and verified during deployment, but each
-search starts only the configured model. E5 is stored under
+The versioned vectors image installs and verifies both pinned ONNX models during
+deployment, then checks real local inference in the container. Search loads only
+the configured model. E5 is stored under
 `/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma is stored under
 `/usr/local/lib/lite-nas/moments/embeddinggemma-model`. EmbeddingGemma's export
-comes from ONNX Community and its original weights use Google's Gemma terms. A
-separate Python environment uses a pinned pip ONNX Runtime version so the
-runtime remains consistent across distribution builds. Both model directories
-are readable by root and the Moments service group only. The embedding worker
-has its own AppArmor child profile without
-network, database, or original-media access. Both model workers start on demand
-and exit after their job. An initial semantic query embeds visible files whose
+comes from ONNX Community and its original weights use Google's Gemma terms.
+The vectors image pins its ONNX Runtime version so the runtime remains
+consistent across distribution builds. The vectors container can write only
+inside its own model directories to download and validate the latest upstream
+ONNX revision after an administrator request. Each candidate is loaded and
+smoke-tested before an atomic active-revision switch. Vector requests use NATS
+RPC in bounded batches; the vector service has no database or original-media
+mount. Each model service keeps its selected weights resident. An initial semantic query embeds visible files whose
 caption or tags have changed and visible galleries whose name, description, or
 manual tags have changed. Later queries reuse their model-specific vectors
 (384 dimensions for E5, 768 for EmbeddingGemma). Switching models refreshes
@@ -191,10 +194,10 @@ removed when their gallery is deleted. E5 uses query and passage prefixes;
 EmbeddingGemma uses search-query and retrieval-document prefixes. Both models
 perform local cross-language semantic matching; neither translates queries or
 rewrites captions.
-Search continues with text matching if the embedding environment is unavailable,
+Search continues with text matching if the vector service is unavailable,
 busy, or fails. Set `embedding_script=` to disable it. Model weights are not
-Debian archive packages, so the `.deb` recommends available Python runtimes;
-model setup remains optional and fail-safe.
+Debian archive packages, so deployment still downloads the model files to the
+host paths above. Model setup remains optional and fail-safe.
 
 ## Full rescan
 

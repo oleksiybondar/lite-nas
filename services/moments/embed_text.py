@@ -11,22 +11,44 @@ import os
 import pathlib
 import sys
 
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 MODEL_ROOT = pathlib.Path("/usr/local/lib/lite-nas/moments")
 MAX_TEXTS = 10001
 MAX_TEXT_BYTES = 2048
 EMBEDDING_SIZE = 768
 
 
-def load_model(model: str):
+def model_directory(model: str, model_dir: pathlib.Path | None = None) -> pathlib.Path:
+    """Resolve the active verified revision inside one host-backed model directory."""
+    if model not in ("e5", "embeddinggemma"):
+        raise ValueError("invalid embedding model")
+    directory = model_dir or MODEL_ROOT / ("e5-model" if model == "e5" else "embeddinggemma-model")
+    active = directory / "active"
+    if active.is_symlink():
+        resolved = active.resolve(strict=True)
+        versions = (directory / ".versions").resolve(strict=True)
+        if resolved.parent != versions or not resolved.is_dir():
+            raise ValueError("active model revision is outside its versions directory")
+        return resolved
+    return directory
+
+
+def load_model(model: str, model_dir: pathlib.Path | None = None):
     """Load the configured tokenizer and ONNX session once for a resident worker."""
     from transformers import AutoTokenizer
+
     # Import Transformers first: loading ONNX Runtime first registers ONNX's
     # protobuf descriptors twice with this pinned dependency set and aborts.
     import onnxruntime as ort
 
-    model_dir = MODEL_ROOT / ("e5-model/onnx" if model == "e5" else "embeddinggemma-model")
-    model_file = model_dir / ("model.onnx" if model == "e5" else "onnx/model_q4.onnx")
-    tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True, trust_remote_code=False)
+    resolved_dir = model_directory(model, model_dir)
+    if model == "e5":
+        resolved_dir = resolved_dir / "onnx"
+    model_file = resolved_dir / ("model.onnx" if model == "e5" else "onnx/model_q4.onnx")
+    tokenizer = AutoTokenizer.from_pretrained(
+        resolved_dir, local_files_only=True, trust_remote_code=False
+    )
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
@@ -42,6 +64,7 @@ def load_model(model: str):
 def embed(texts: list[str], model: str = "e5", loaded=None) -> list[str]:
     """Return normalized float32 vectors encoded as base64 in input order."""
     import numpy as np
+
     tokenizer, session, input_names = loaded or load_model(model)
     vectors: list[str] = []
     for start in range(0, len(texts), 16):
@@ -54,11 +77,7 @@ def embed(texts: list[str], model: str = "e5", loaded=None) -> list[str]:
         )
         inputs = {name: value for name, value in encoded.items() if name in input_names}
         # The pinned E5 ONNX export requires segment IDs, but its tokenizer omits them.
-        if (
-            model == "e5"
-            and "token_type_ids" in input_names
-            and "token_type_ids" not in inputs
-        ):
+        if model == "e5" and "token_type_ids" in input_names and "token_type_ids" not in inputs:
             inputs["token_type_ids"] = np.zeros_like(encoded["input_ids"])
         outputs = session.run(None, inputs)
         if model == "e5":
@@ -95,9 +114,7 @@ def main() -> None:
     if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_TEXTS:
         raise ValueError("invalid text count")
     if any(
-        not isinstance(text, str)
-        or not text
-        or len(text.encode("utf-8")) > MAX_TEXT_BYTES
+        not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES
         for text in texts
     ):
         raise ValueError("invalid text")
@@ -112,9 +129,7 @@ def validate_request(request: dict, model: str) -> list[str]:
     if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_TEXTS:
         raise ValueError("invalid text count")
     if any(
-        not isinstance(text, str)
-        or not text
-        or len(text.encode("utf-8")) > MAX_TEXT_BYTES
+        not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES
         for text in texts
     ):
         raise ValueError("invalid text")
@@ -132,7 +147,9 @@ def serve(model: str) -> None:
             request = json.loads(line)
             vectors = embed(validate_request(request, model), model, loaded)
             response = {"vectors": vectors}
-        except Exception as error:  # Keep a bad input or inference failure from desynchronizing the stream.
+        except (
+            Exception
+        ) as error:  # Keep a bad input or inference failure from desynchronizing the stream.
             print(f"embedding request failed: {type(error).__name__}: {error}", file=sys.stderr)
             response = {"error": "embedding request failed"}
         print(json.dumps(response, separators=(",", ":")), flush=True)

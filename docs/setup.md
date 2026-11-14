@@ -419,8 +419,12 @@ sudo apt install ./lite-nas_<version>_arm64.deb
 ```
 
 The package declares runtime dependencies including `zfsutils-linux`,
-`nats-server`, and the Python Pillow, PyTorch, and venv packages used to set up
-BLIP captions. `dpkg -i` unpacks the package but does not resolve dependencies.
+`nats-server`, `docker.io`, and `zstd`. Moments' caption and vector model
+services run from versioned, compressed Docker images bundled in the package;
+Python model runtimes are installed inside those images. Deployment also
+removes known legacy Moments virtualenvs and schedules safe cleanup of old
+Python system packages when APT confirms they are unused. `dpkg -i` unpacks the
+package but does not resolve dependencies.
 
 Lint a built package with:
 

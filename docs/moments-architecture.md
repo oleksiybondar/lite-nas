@@ -23,8 +23,11 @@ uploaded covers, and on-demand media rescans.
 - The Moments metadata API owns gallery identities, shares, collection
   references, scan-derived tags, pagination, and optional cover data. The
   [backend API guide](../services/moments/README.md) documents its contract.
-- Optional local BLIP and Google EmbeddingGemma workers generate captions and
-  rank image search.
+- The Go Moments API calls separate Python caption and vector services over
+  NATS request/reply. Each runs from a child of one shared Ubuntu 26.04 Python
+  and ONNX base image; host model files remain at their existing paths and are
+  mounted read-only. The Debian package embeds one compressed archive with the
+  base and both versioned child images.
   The [local model guide](moments-models.md) covers their installation,
   authorization, restart behavior, and resource limits.
 

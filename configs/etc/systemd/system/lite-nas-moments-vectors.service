@@ -1,0 +1,37 @@
+[Unit]
+Description=LiteNAS Moments vector model service
+After=docker.service nats-server.service lite-nas-before-startup.service
+Wants=docker.service nats-server.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/lite-nas/moments-vectors.env
+ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
+ExecStart=/usr/bin/docker run --rm --name lite-nas-moments-vectors --init --network host --read-only --cap-drop=ALL --security-opt=no-new-privileges --security-opt=apparmor=lite-nas-moments-vectors --pids-limit=64 --memory=2500m --memory-swap=2500m --cpus=1.0 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --group-add=${MODEL_GROUP_ID} --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro --volume /etc/lite-nas/certificates/transport/lite-nas-moments-vectors:/etc/lite-nas/certificates/transport/lite-nas-moments-vectors:ro --volume /usr/local/lib/lite-nas/moments/e5-model:/usr/local/lib/lite-nas/moments/e5-model:rw --volume /usr/local/lib/lite-nas/moments/embeddinggemma-model:/usr/local/lib/lite-nas/moments/embeddinggemma-model:rw ${MODEL_IMAGE} vectors
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments-vectors
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-moments-vectors
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=300s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

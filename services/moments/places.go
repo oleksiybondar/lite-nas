@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
+
+	"lite-nas/shared/messaging"
 )
 
 // cityPlace is one GeoNames populated place and its searchable alternate names.
@@ -36,6 +38,7 @@ type cityIndex struct {
 	embeddingWorker *embeddingWorker
 	embeddingError  string
 	modelContext    context.Context
+	messaging       messaging.Client
 }
 
 // loadCityIndex reads the packaged GeoNames extract once at service startup.

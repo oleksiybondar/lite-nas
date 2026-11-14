@@ -11,6 +11,8 @@ import io
 import json
 import os
 import sys
+
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 import warnings
 
 # BLIP sees a 1024-pixel thumbnail; bound the original decode for 4 GB hosts.
@@ -31,6 +33,15 @@ def decode_image(encoded: str):
     if not isinstance(encoded, str) or len(encoded) > MAX_REQUEST_BYTES:
         raise ValueError("invalid image input")
     data = base64.b64decode(encoded, validate=True)
+    return decode_image_bytes(data)
+
+
+def decode_image_bytes(data: bytes):
+    """Decode one already-reassembled bounded source image for inference."""
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    warnings.simplefilter("error", Image.DecompressionBombWarning)
     if not data or len(data) > MAX_IMAGE_BYTES:
         raise ValueError("image exceeds byte limit")
     with Image.open(io.BytesIO(data), formats=SUPPORTED_FORMATS) as source:

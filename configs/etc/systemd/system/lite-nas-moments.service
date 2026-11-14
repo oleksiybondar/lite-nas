@@ -1,7 +1,8 @@
 [Unit]
 Description=LiteNAS Moments service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+After=network-online.target nats-server.service lite-nas-before-startup.service lite-nas-moments-captions.service lite-nas-moments-vectors.service
 Wants=network-online.target
+Wants=lite-nas-moments-captions.service lite-nas-moments-vectors.service
 Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
@@ -13,14 +14,6 @@ ExecStart=/usr/libexec/lite-nas/moments
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
-Environment=PATH=/usr/local/lib/lite-nas/moments/caption-venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=LITE_NAS_BLIP_MODEL_DIR=/usr/local/lib/lite-nas/moments/blip-model
-Environment=HF_HUB_OFFLINE=1
-Environment=TRANSFORMERS_OFFLINE=1
-Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=PYTHONNOUSERSITE=1
-Environment=TOKENIZERS_PARALLELISM=false
-Environment=OMP_NUM_THREADS=2
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes

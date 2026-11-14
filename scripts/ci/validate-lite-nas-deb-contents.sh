@@ -119,9 +119,8 @@ assert_cmd "package depends on AppArmor" assert_depends_contains "apparmor"
 assert_cmd "package depends on OS ffmpeg" assert_depends_contains "ffmpeg"
 assert_cmd "package depends on HEIC decoder tools" assert_depends_contains "libheif-examples"
 assert_cmd "package depends on HEIC HEVC plugin" assert_depends_contains "libheif-plugin-libde265"
-assert_cmd "package depends on Pillow for BLIP captions" assert_depends_contains "python3-pil"
-assert_cmd "package depends on PyTorch for BLIP captions" assert_depends_contains "python3-torch"
-assert_cmd "package depends on Python venv for BLIP setup" assert_depends_contains "python3-venv"
+assert_cmd "package does not install a host PyTorch runtime for model containers" assert_depends_not_contains "python3-torch"
+assert_cmd "package does not install a host ONNX runtime for model containers" assert_depends_not_contains "python3-onnxruntime"
 assert_cmd "package depends on aide" assert_depends_contains "aide"
 assert_cmd "package depends on ClamAV" assert_depends_contains "clamav"
 assert_cmd "package depends on USBGuard" assert_depends_contains "usbguard"
@@ -212,6 +211,10 @@ assert_cmd "file-service binary packaged" assert_executable usr/libexec/lite-nas
 assert_cmd "stream-service binary packaged" assert_executable usr/libexec/lite-nas/stream-service
 assert_cmd "web-gateway binary packaged" assert_executable usr/libexec/lite-nas/web-gateway
 assert_cmd "Moments binary packaged" assert_executable usr/libexec/lite-nas/moments
+assert_cmd "Moments base and child image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
+assert_cmd "Moments captions image tag packaged" assert_file usr/libexec/lite-nas/moments-captions-image-tag
+assert_cmd "Moments vectors image tag packaged" assert_file usr/libexec/lite-nas/moments-vectors-image-tag
+assert_cmd "Moments base image tag packaged" assert_file usr/libexec/lite-nas/moments-models-base-image-tag
 assert_cmd "backup-restore binary packaged" assert_executable usr/libexec/lite-nas/backup-restore
 assert_cmd "backup-restore CLI packaged" assert_executable usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore CLI command linked" assert_symlink_target usr/bin/backup-restore-cli /usr/libexec/lite-nas/backup-restore-cli
@@ -221,12 +224,6 @@ assert_cmd "backup-restore CLI profile packaged" assert_file "$packaged_config_r
 assert_cmd "Moments frontend packaged" assert_file usr/libexec/lite-nas/moments-assets/index.html
 assert_cmd "Moments offline city data packaged" assert_file usr/share/lite-nas/moments/cities1000.zip
 assert_cmd "Moments city data attribution packaged" assert_file usr/share/lite-nas/moments/GEONAMES-ATTRIBUTION.md
-assert_cmd "Moments optional caption worker packaged" assert_file usr/share/lite-nas/moments/caption_image.py
-assert_cmd "Moments caption model installer packaged" assert_file usr/share/lite-nas/moments/install_caption_model.py
-assert_cmd "Moments embedding worker packaged" assert_file usr/share/lite-nas/moments/embed_text.py
-assert_cmd "Moments embedding model installer packaged" assert_file usr/share/lite-nas/moments/install_embedding_model.py
-assert_cmd "Moments E5 model installer packaged" assert_file usr/share/lite-nas/moments/install_e5_model.py
-
 assert_cmd "package runtime deploy entrypoint packaged" assert_executable usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh
 assert_cmd "file-writer deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-writer.sh
 assert_cmd "file-service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-service.sh
@@ -341,6 +338,8 @@ assert_cmd "Moments embedded Nginx mount packaged" assert_file "$packaged_config
 assert_cmd "admin Nginx site includes Moments mount" assert_file_contains "$packaged_config_root/nginx/sites-available/lite-nas-web-gateway.conf" 'include /etc/nginx/snippets/lite-nas-moments-embedded.conf;'
 assert_cmd "Moments AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments"
 assert_cmd "Moments unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments.service"
+assert_cmd "Moments caption service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-captions.service"
+assert_cmd "Moments vector service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-vectors.service"
 assert_cmd "file-service.conf packaged" assert_file "$packaged_config_root/lite-nas/file-service.conf"
 assert_cmd "stream-service.conf packaged" assert_file "$packaged_config_root/lite-nas/stream-service.conf"
 assert_cmd "stream-service uses dedicated NATS certificate" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'lite-nas-stream-service/client.crt'

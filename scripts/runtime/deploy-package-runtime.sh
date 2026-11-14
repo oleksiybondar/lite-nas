@@ -91,6 +91,9 @@ MSG
 
 deploy_runtime_files_without_start() {
 	local load_writer_profile="$1"
+	local captions_image_tag=""
+	local vectors_image_tag=""
+	local base_image_tag=""
 	deploy.authService.deploy "$PACKAGE_ROOT/auth-service" 0
 	deploy.rbacService.deploy "$PACKAGE_ROOT/rbac-service" 0
 	deploy.systemLoggingManager.deploy "$PACKAGE_ROOT/system-logging-manager" 0
@@ -114,7 +117,11 @@ deploy_runtime_files_without_start() {
 	deploy.fileService.deploy "$PACKAGE_ROOT/file-service" 0
 	deploy.streamService.deploy "$PACKAGE_ROOT/stream-service" 0
 	deploy.webGateway.deploy "$PACKAGE_ROOT/web-gateway" 0
-	deploy.moments.deploy "$PACKAGE_ROOT/moments" "$PACKAGE_ROOT/moments-assets" 0
+	captions_image_tag="$(cat "$PACKAGE_ROOT/moments-captions-image-tag")"
+	vectors_image_tag="$(cat "$PACKAGE_ROOT/moments-vectors-image-tag")"
+	base_image_tag="$(cat "$PACKAGE_ROOT/moments-models-base-image-tag")"
+	deploy.moments.deploy "$PACKAGE_ROOT/moments" "$PACKAGE_ROOT/moments-assets" 0 \
+		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$captions_image_tag" "$vectors_image_tag" "$base_image_tag"
 	deploy.backupRestore.deploy "$PACKAGE_ROOT/backup-restore" 0
 	deploy.installExecutable "$PACKAGE_ROOT/backup-restore-cli" /usr/libexec/lite-nas/backup-restore-cli root root
 	ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli

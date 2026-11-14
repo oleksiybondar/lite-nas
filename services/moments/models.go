@@ -19,15 +19,18 @@ import (
 
 // aiModelStatus reports runtime facts about one configured Moments model.
 type aiModelStatus struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Status          string `json:"status"`
-	Version         string `json:"version,omitempty"`
-	Variant         string `json:"variant,omitempty"`
-	Processes       int    `json:"processes"`
-	Configured      bool   `json:"configured"`
-	LastError       string `json:"lastError,omitempty"`
-	ReloadSupported bool   `json:"reloadSupported"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	Version          string `json:"version,omitempty"`
+	Variant          string `json:"variant,omitempty"`
+	Processes        int    `json:"processes"`
+	Configured       bool   `json:"configured"`
+	LastError        string `json:"lastError,omitempty"`
+	ReloadSupported  bool   `json:"reloadSupported"`
+	UpgradeSupported bool   `json:"upgradeSupported"`
+	UpgradeStatus    string `json:"upgradeStatus"`
+	UpgradeError     string `json:"upgradeError,omitempty"`
 }
 
 // aiModelsController owns administrator-only model inspection and reload APIs.
@@ -60,6 +63,15 @@ type aiModelReloadOutput struct {
 	}
 }
 
+type aiModelUpgradeInput struct {
+	Authorization string `header:"Authorization"`
+	AccessToken   string `cookie:"lite-nas-at"`
+	ModelID       string `path:"modelId" minLength:"9" maxLength:"9" pattern:"^embedding$"`
+	Body          struct{}
+}
+
+type aiModelUpgradeOutput = aiModelReloadOutput
+
 // authorize requires a verified administrator role for model controls.
 func (c aiModelsController) authorize(input *aiModelsInput) error {
 	session, err := c.auth.Me(time.Now(), accessToken(input.Authorization, input.AccessToken))
@@ -78,7 +90,7 @@ func (c aiModelsController) list(ctx context.Context, input *aiModelsInput) (*ai
 		return nil, err
 	}
 	output := &aiModelsOutput{}
-	output.Body.Models = c.places.modelStatuses()
+	output.Body.Models = c.places.modelStatuses(ctx)
 	return output, nil
 }
 
@@ -96,13 +108,105 @@ func (c aiModelsController) reload(ctx context.Context, input *aiModelReloadInpu
 	return output, nil
 }
 
+// upgrade fetches and validates the latest compatible ONNX revision for one configured vector model.
+func (c aiModelsController) upgrade(ctx context.Context, input *aiModelUpgradeInput) (*aiModelUpgradeOutput, error) {
+	if err := c.authorize(&aiModelsInput{Authorization: input.Authorization, AccessToken: input.AccessToken}); err != nil {
+		return nil, err
+	}
+	status, err := c.places.upgradeModel(ctx, input.ModelID)
+	if err != nil {
+		return nil, huma.Error503ServiceUnavailable(err.Error())
+	}
+	output := &aiModelUpgradeOutput{}
+	output.Body.Model = status
+	return output, nil
+}
+
 // modelStatuses snapshots both configured workers while inference and lifecycle changes are paused.
-func (places *cityIndex) modelStatuses() []aiModelStatus {
+func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 	places.captionMu.Lock()
 	defer places.captionMu.Unlock()
 	places.modelMu.Lock()
 	defer places.modelMu.Unlock()
+	if places.messaging != nil {
+		return []aiModelStatus{
+			places.remoteModelStatus(ctx, "blip", "BLIP image captions", "moments.captions.rpc.status", places.captionScript != "", ""),
+			places.remoteModelStatus(ctx, "embedding", "Text embeddings", "moments.vectors.rpc.status", places.embeddingScript != "", places.embeddingModel),
+		}
+	}
 	return []aiModelStatus{places.captionStatus(), places.embeddingStatus()}
+}
+
+// remoteModelStatus maps a model-service health reply into the existing admin API status.
+func (places *cityIndex) remoteModelStatus(ctx context.Context, id, name, subject string, configured bool, variant string) aiModelStatus {
+	status := aiModelStatus{ID: id, Name: name, Variant: variant, Configured: configured, ReloadSupported: configured, UpgradeSupported: configured && id == "embedding"}
+	if !configured {
+		status.Status = "disabled"
+		return status
+	}
+	var response struct {
+		Ready            bool   `json:"ready"`
+		Configured       bool   `json:"configured"`
+		Version          string `json:"version"`
+		Variant          string `json:"variant"`
+		Processes        int    `json:"processes"`
+		UpgradeSupported bool   `json:"upgrade_supported"`
+		UpgradeStatus    string `json:"upgrade_status"`
+		UpgradeError     string `json:"upgrade_error"`
+	}
+	if err := requestModelService(ctx, places.messaging, subject, struct{}{}, &response, 5*time.Second); err != nil {
+		status.Status = "failed"
+		status.LastError = err.Error()
+		return status
+	}
+	status.Version = response.Version
+	if response.Variant != "" {
+		status.Variant = response.Variant
+	}
+	status.Processes = response.Processes
+	status.UpgradeSupported = response.UpgradeSupported && id == "embedding"
+	status.UpgradeStatus = response.UpgradeStatus
+	status.UpgradeError = response.UpgradeError
+	if response.Ready && response.Configured {
+		status.Status = "running"
+		return status
+	}
+	status.Status = "failed"
+	status.LastError = "model service is not ready"
+	return status
+}
+
+// upgradeModel asks the configured vectors service to download, validate, and activate its latest ONNX model.
+func (places *cityIndex) upgradeModel(ctx context.Context, id string) (aiModelStatus, error) {
+	if places.messaging == nil {
+		return aiModelStatus{}, errors.New("upstream model upgrades require the vectors service")
+	}
+	if id != "embedding" {
+		return aiModelStatus{}, errors.New("only ONNX embedding models support upstream upgrades")
+	}
+	if places.embeddingScript == "" {
+		return aiModelStatus{}, errors.New("embedding model is disabled")
+	}
+	var response struct {
+		Accepted      bool   `json:"accepted"`
+		Version       string `json:"version"`
+		Variant       string `json:"variant"`
+		UpgradeStatus string `json:"upgrade_status"`
+	}
+	if err := requestModelService(ctx, places.messaging, "moments.vectors.rpc.upgrade", struct{}{}, &response, 5*time.Second); err != nil {
+		return aiModelStatus{ID: id, Name: "Text embeddings", Variant: places.embeddingModel, Configured: true, Status: "failed", LastError: err.Error(), ReloadSupported: true, UpgradeSupported: true}, err
+	}
+	if !response.Accepted {
+		return aiModelStatus{}, errors.New("vectors service did not accept the model upgrade request")
+	}
+	status := places.remoteModelStatus(ctx, id, "Text embeddings", "moments.vectors.rpc.status", true, places.embeddingModel)
+	if response.Version != "" {
+		status.Version = response.Version
+	}
+	if response.Variant != "" {
+		status.Variant = response.Variant
+	}
+	return status, nil
 }
 
 // captionStatus reports BLIP's process, configured state, and pinned revision.
@@ -178,6 +282,42 @@ func markerRevision(path string) string {
 
 // reloadModel restarts a configured worker after current inference finishes.
 func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelStatus, error) {
+	if places.messaging != nil {
+		var subject string
+		var name, variant string
+		var configured bool
+		switch id {
+		case "blip":
+			places.captionMu.Lock()
+			defer places.captionMu.Unlock()
+			subject, name, configured = "moments.captions.rpc.reload", "BLIP image captions", places.captionScript != ""
+		case "embedding":
+			places.captionMu.Lock()
+			defer places.captionMu.Unlock()
+			if places.embeddingWorker != nil {
+				places.embeddingWorker.mu.Lock()
+				defer places.embeddingWorker.mu.Unlock()
+			}
+			subject, name, variant, configured = "moments.vectors.rpc.reload", "Text embeddings", places.embeddingModel, places.embeddingScript != ""
+		default:
+			return aiModelStatus{}, errors.New("unknown model")
+		}
+		if !configured {
+			return aiModelStatus{}, errors.New("model service is disabled")
+		}
+		var response struct {
+			Ready bool `json:"ready"`
+		}
+		if err := requestModelService(ctx, places.messaging, subject, struct{}{}, &response, 300*time.Second); err != nil {
+			status := aiModelStatus{ID: id, Name: name, Variant: variant, Configured: true, Status: "failed", LastError: err.Error(), ReloadSupported: true}
+			return status, err
+		}
+		statusSubject := "moments.vectors.rpc.status"
+		if id == "blip" {
+			statusSubject = "moments.captions.rpc.status"
+		}
+		return places.remoteModelStatus(ctx, id, name, statusSubject, true, variant), nil
+	}
 	places.captionMu.Lock()
 	defer places.captionMu.Unlock()
 	places.modelMu.Lock()

@@ -61,11 +61,13 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 		return nil, errors.New("semantic model unavailable")
 	}
 	model := c.scans.places
-	if _, err := os.Stat(model.embeddingScript); err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(embeddingPython); err != nil {
-		return nil, err
+	if model.embeddingWorker == nil || model.embeddingWorker.rpc == nil {
+		if _, err := os.Stat(model.embeddingScript); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(embeddingPython); err != nil {
+			return nil, err
+		}
 	}
 	if err := acquireSemanticModel(ctx, model); err != nil {
 		return nil, err
@@ -229,11 +231,13 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 		return nil, errors.New("semantic model unavailable")
 	}
 	model := c.scans.places
-	if _, err := os.Stat(model.embeddingScript); err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(embeddingPython); err != nil {
-		return nil, err
+	if model.embeddingWorker == nil || model.embeddingWorker.rpc == nil {
+		if _, err := os.Stat(model.embeddingScript); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(embeddingPython); err != nil {
+			return nil, err
+		}
 	}
 	if err := acquireSemanticModel(ctx, model); err != nil {
 		return nil, err

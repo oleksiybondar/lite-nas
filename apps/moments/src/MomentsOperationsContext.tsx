@@ -1,6 +1,12 @@
 import type { Dispatch, PropsWithChildren, ReactElement, SetStateAction } from "react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { clearMomentsQueue, loadAIModels, loadMomentsQueue, reloadAIModel } from "./api";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  clearMomentsQueue,
+  loadAIModels,
+  loadMomentsQueue,
+  reloadAIModel,
+  upgradeAIModel,
+} from "./api";
 import type { AIModelStatus, MomentsQueue } from "./schemas";
 
 interface MomentsOperationsValue {
@@ -10,9 +16,12 @@ interface MomentsOperationsValue {
   queueLoadingFailed: boolean;
   actionFailed: boolean;
   reloading: string | null;
+  upgrading: string | null;
+  upgradeFailed: boolean;
   cleared: number | null;
   refresh: () => Promise<void>;
   reload: (id: "blip" | "embedding") => Promise<void>;
+  upgrade: () => Promise<void>;
   clearQueue: () => Promise<void>;
 }
 
@@ -51,9 +60,19 @@ function useOperationsActions(actions: {
   setModels: Dispatch<SetStateAction<AIModelStatus[]>>;
   setActionFailed: Dispatch<SetStateAction<boolean>>;
   setReloading: Dispatch<SetStateAction<string | null>>;
+  setUpgrading: Dispatch<SetStateAction<string | null>>;
+  setUpgradeFailed: Dispatch<SetStateAction<boolean>>;
   setCleared: Dispatch<SetStateAction<number | null>>;
-}): Pick<MomentsOperationsValue, "reload" | "clearQueue"> {
-  const { refresh, setModels, setActionFailed, setReloading, setCleared } = actions;
+}): Pick<MomentsOperationsValue, "reload" | "upgrade" | "clearQueue"> {
+  const {
+    refresh,
+    setModels,
+    setActionFailed,
+    setReloading,
+    setUpgrading,
+    setUpgradeFailed,
+    setCleared,
+  } = actions;
   const reload = useCallback(
     async (id: "blip" | "embedding"): Promise<void> => {
       setReloading(id);
@@ -70,6 +89,19 @@ function useOperationsActions(actions: {
     },
     [refresh, setModels, setActionFailed, setReloading],
   );
+  const upgrade = useCallback(async (): Promise<void> => {
+    setUpgrading("embedding");
+    setUpgradeFailed(false);
+    try {
+      const updated = await upgradeAIModel("embedding");
+      setModels((current) => current.map((model) => (model.id === updated.id ? updated : model)));
+    } catch {
+      setUpgradeFailed(true);
+      await refresh();
+    } finally {
+      setUpgrading(null);
+    }
+  }, [refresh, setModels, setUpgradeFailed, setUpgrading]);
   const clearQueue = useCallback(async (): Promise<void> => {
     setActionFailed(false);
     setCleared(null);
@@ -80,50 +112,25 @@ function useOperationsActions(actions: {
       setActionFailed(true);
     }
   }, [refresh, setActionFailed, setCleared]);
-  return { reload, clearQueue };
+  return { reload, upgrade, clearQueue };
 }
 
-/** Memoizes the provider snapshot so consumers update only when an exposed value changes. */
-function useOperationsValue(
-  state: Omit<MomentsOperationsValue, "refresh" | "reload" | "clearQueue">,
-  actions: Pick<MomentsOperationsValue, "refresh" | "reload" | "clearQueue">,
+/** Combines current operations state with the provider actions. */
+function operationsValue(
+  state: Omit<MomentsOperationsValue, "refresh" | "reload" | "upgrade" | "clearQueue">,
+  actions: Pick<MomentsOperationsValue, "refresh" | "reload" | "upgrade" | "clearQueue">,
 ): MomentsOperationsValue {
-  const {
-    models,
-    queue,
-    modelsLoadingFailed,
-    queueLoadingFailed,
-    actionFailed,
-    reloading,
-    cleared,
-  } = state;
-  const { refresh, reload, clearQueue } = actions;
-  return useMemo(
-    () => ({
-      models,
-      queue,
-      modelsLoadingFailed,
-      queueLoadingFailed,
-      actionFailed,
-      reloading,
-      cleared,
-      refresh,
-      reload,
-      clearQueue,
-    }),
-    [
-      models,
-      queue,
-      modelsLoadingFailed,
-      queueLoadingFailed,
-      actionFailed,
-      reloading,
-      cleared,
-      refresh,
-      reload,
-      clearQueue,
-    ],
-  );
+  return { ...state, ...actions };
+}
+
+/** Refreshes the selected operations panel immediately and on a fixed cadence. */
+function useOperationsRefresh(enabled: boolean, refresh: () => Promise<void>): void {
+  useEffect(() => {
+    if (!enabled) return;
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 30_000);
+    return () => window.clearInterval(interval);
+  }, [enabled, refresh]);
 }
 
 /** Owns authenticated model and queue requests, refresh cadence, and action feedback. */
@@ -138,6 +145,8 @@ export function MomentsOperationsProvider({
   const [queueLoadingFailed, setQueueLoadingFailed] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   const [reloading, setReloading] = useState<string | null>(null);
+  const [upgrading, setUpgrading] = useState<string | null>(null);
+  const [upgradeFailed, setUpgradeFailed] = useState(false);
   const [cleared, setCleared] = useState<number | null>(null);
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -154,18 +163,25 @@ export function MomentsOperationsProvider({
     setModels,
     setActionFailed,
     setReloading,
+    setUpgrading,
+    setUpgradeFailed,
     setCleared,
   });
 
-  useEffect(() => {
-    if (!enabled) return;
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 30_000);
-    return () => window.clearInterval(interval);
-  }, [enabled, refresh]);
+  useOperationsRefresh(enabled, refresh);
 
-  const value = useOperationsValue(
-    { models, queue, modelsLoadingFailed, queueLoadingFailed, actionFailed, reloading, cleared },
+  const value = operationsValue(
+    {
+      models,
+      queue,
+      modelsLoadingFailed,
+      queueLoadingFailed,
+      actionFailed,
+      reloading,
+      upgrading,
+      upgradeFailed,
+      cleared,
+    },
     { refresh, ...actions },
   );
   return (

@@ -104,6 +104,17 @@ export const reloadAIModel = async (modelId: "blip" | "embedding") => {
   return aiModelStatusSchema.parse((await response.json()).model);
 };
 
+/** Requests the configured ONNX embedding service to upgrade from its public upstream revision. */
+export const upgradeAIModel = async (modelId: "embedding") => {
+  const response = await request(momentsApiPath(`/api/ai-models/${modelId}/upgrade`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI model upgrade failed (${response.status}).`);
+  return aiModelStatusSchema.parse((await response.json()).model);
+};
+
 /** Reads the administrator-only Moments background queue snapshot. */
 export const loadMomentsQueue = async () => {
   const response = await request(momentsApiPath("/api/moments/queue"));

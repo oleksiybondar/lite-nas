@@ -1,0 +1,10 @@
+**
+!models/
+!models/base-requirements.txt
+!caption_image.py
+!embed_text.py
+!model_nats_service.py
+!install_caption_model.py
+!install_embedding_model.py
+!install_e5_model.py
+!smoke_embedding_model.py

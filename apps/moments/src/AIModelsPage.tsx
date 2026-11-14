@@ -18,8 +18,11 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
     models,
     modelsLoadingFailed: loadFailed,
     actionFailed: reloadFailed,
+    upgradeFailed,
     reloading,
+    upgrading,
     reload,
+    upgrade,
   } = useMomentsOperations();
 
   return (
@@ -40,10 +43,18 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
           isAdministrator={isAdministrator}
           loadFailed={loadFailed}
           reloadFailed={reloadFailed}
+          upgradeFailed={upgradeFailed}
         />
         {isAdministrator &&
           models.map((model) => (
-            <ModelCard key={model.id} model={model} reloading={reloading} reload={reload} />
+            <ModelCard
+              key={model.id}
+              model={model}
+              reloading={reloading}
+              upgrading={upgrading}
+              reload={reload}
+              upgrade={upgrade}
+            />
           ))}
       </Stack>
     </Box>
@@ -55,10 +66,12 @@ function ModelPageAlerts({
   isAdministrator,
   loadFailed,
   reloadFailed,
+  upgradeFailed,
 }: {
   isAdministrator: boolean;
   loadFailed: boolean;
   reloadFailed: boolean;
+  upgradeFailed: boolean;
 }): ReactElement | null {
   const { getLabel } = useLanguage();
   if (!isAdministrator)
@@ -67,6 +80,9 @@ function ModelPageAlerts({
     <>
       {loadFailed && <Alert severity="error">{getLabel("moments.aiModels.loadFailed")}</Alert>}
       {reloadFailed && <Alert severity="error">{getLabel("moments.aiModels.reloadFailed")}</Alert>}
+      {upgradeFailed && (
+        <Alert severity="error">{getLabel("moments.aiModels.upgradeFailed")}</Alert>
+      )}
     </>
   );
 }
@@ -75,18 +91,37 @@ function ModelPageAlerts({
 function ModelCard({
   model,
   reloading,
+  upgrading,
   reload,
+  upgrade,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   reloading: string | null;
+  upgrading: string | null;
   reload: (id: "blip" | "embedding") => Promise<void>;
+  upgrade: () => Promise<void>;
 }): ReactElement {
   return (
     <Card key={model.id} data-test-class="ai-model-card" data-test-name={model.id}>
       <CardContent>
         <Stack alignItems={{ sm: "center" }} direction={{ sm: "row", xs: "column" }} gap={2}>
           <ModelDetails model={model} />
-          <ModelReloadButton model={model} reloading={reloading} reload={reload} />
+          <Stack direction="row" gap={1}>
+            <ModelReloadButton
+              model={model}
+              reloading={reloading}
+              upgrading={upgrading}
+              reload={reload}
+            />
+            {model.upgradeSupported && (
+              <ModelUpgradeButton
+                model={model}
+                upgrading={upgrading}
+                reloading={reloading}
+                upgrade={upgrade}
+              />
+            )}
+          </Stack>
         </Stack>
       </CardContent>
     </Card>
@@ -124,6 +159,11 @@ function ModelDetails({
           {getLabel("moments.aiModels.lastError")}: {model.lastError}
         </Typography>
       )}
+      {model.upgradeError && (
+        <Typography color="error" sx={{ mt: 1, overflowWrap: "anywhere" }} variant="body2">
+          {getLabel("moments.aiModels.upgradeFailed")}: {model.upgradeError}
+        </Typography>
+      )}
     </Box>
   );
 }
@@ -145,10 +185,12 @@ function ModelStatusChip({
 function ModelReloadButton({
   model,
   reloading,
+  upgrading,
   reload,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   reloading: string | null;
+  upgrading: string | null;
   reload: (id: "blip" | "embedding") => Promise<void>;
 }): ReactElement {
   const { getLabel } = useLanguage();
@@ -157,12 +199,40 @@ function ModelReloadButton({
     <Button
       data-test-class="ai-model-reload-button"
       data-test-name={model.id}
-      disabled={!model.reloadSupported || reloading !== null}
+      disabled={!model.reloadSupported || reloading !== null || upgrading !== null}
       onClick={() => void reload(model.id)}
       startIcon={<AutorenewRoundedIcon />}
       variant="outlined"
     >
       {getLabel(`moments.aiModels.${reloading === model.id ? "reloading" : action}`)}
+    </Button>
+  );
+}
+
+/** Requests an upstream revision update for an ONNX model and reports its progress. */
+function ModelUpgradeButton({
+  model,
+  upgrading,
+  reloading,
+  upgrade,
+}: {
+  model: ReturnType<typeof useMomentsOperations>["models"][number];
+  upgrading: string | null;
+  reloading: string | null;
+  upgrade: () => Promise<void>;
+}): ReactElement {
+  const { getLabel } = useLanguage();
+  const isUpgrading = upgrading === model.id || model.upgradeStatus === "upgrading";
+  return (
+    <Button
+      data-test-class="ai-model-upgrade-button"
+      data-test-name={model.id}
+      disabled={!model.upgradeSupported || isUpgrading || upgrading !== null || reloading !== null}
+      onClick={() => void upgrade()}
+      startIcon={<AutorenewRoundedIcon />}
+      variant="contained"
+    >
+      {getLabel(isUpgrading ? "moments.aiModels.upgrading" : "moments.aiModels.upgrade")}
     </Button>
   );
 }

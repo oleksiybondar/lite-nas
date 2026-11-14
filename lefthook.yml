@@ -34,6 +34,10 @@ pre-commit:
       glob: ".github/workflows/*.{yml,yaml}"
       run: scripts/hooks/actionlint.sh {staged_files}
 
+    docker-analysis:
+      glob: "docker/**/Dockerfile"
+      run: scripts/ci/docker-analysis.sh dockerfiles {staged_files}
+
     black:
       glob: "tests/**/*.py"
       run: .venv/bin/black --line-length 100 --target-version py311 {staged_files}

@@ -218,24 +218,15 @@ func run(ctx context.Context, path string) error {
 	}
 	places.online = newReverseGeocoder(store, cfg.GeocoderURL)
 	places.modelContext = ctx
+	places.messaging = infra.Client
 	places.captionScript = cfg.CaptionScript
 	places.embeddingScript = cfg.EmbeddingScript
 	places.embeddingModel = cfg.EmbeddingModel
 	if cfg.CaptionScript != "" {
-		if worker := startCaptionWorker(ctx, places); worker != nil {
-			defer worker.close()
-		} else {
-			_, _ = fmt.Fprintln(os.Stderr, "moments: BLIP model prewarm unavailable; caption scans will retry on demand")
-		}
+		places.captionWorker = &captionWorker{places: places, rpc: infra.Client}
 	}
 	if cfg.EmbeddingScript != "" {
-		if worker, workerErr := startEmbeddingWorker(ctx, places); workerErr == nil {
-			places.embeddingWorker = worker
-			defer worker.close()
-		} else {
-			places.embeddingError = workerErr.Error()
-			_, _ = fmt.Fprintf(os.Stderr, "moments: embedding model prewarm unavailable; semantic searches will retry on demand: %v\n", workerErr)
-		}
+		places.embeddingWorker = &embeddingWorker{rpc: infra.Client}
 	}
 	files := newFileServiceClient(cfg.FileServiceURL)
 	auth := browserauth.NewAuthService(infra.Client, verifier, "moments")
@@ -338,6 +329,7 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 		modelRoutes := taggedAPI(api, "ai-models")
 		huma.Get(modelRoutes, "/api/ai-models", models.list)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/reload", models.reload)
+		huma.Post(modelRoutes, "/api/ai-models/{modelId}/upgrade", models.upgrade)
 	}
 	if scans != nil {
 		mountQueueHTTPRoutes(api, auth, scans)

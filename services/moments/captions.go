@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"lite-nas/shared/messaging"
 )
 
 const (
@@ -30,6 +32,31 @@ type captionWorker struct {
 	places        *cityIndex
 	failed        bool
 	grantRejected bool
+	rpc           messaging.Client
+}
+
+const captionChunkBytes = 8 * 1024 * 1024
+
+type captionUploadStart struct {
+	Size int `json:"size"`
+}
+
+type captionUploadStarted struct {
+	UploadID string `json:"upload_id"`
+}
+
+type captionUploadChunk struct {
+	UploadID string `json:"upload_id"`
+	Sequence int    `json:"sequence"`
+	Data     string `json:"data"`
+}
+
+type captionUploadComplete struct {
+	UploadID string `json:"upload_id"`
+}
+
+type captionResult struct {
+	Caption string `json:"caption"`
 }
 
 // startCaptionWorker uses only a provisioned local script and cached model weights.
@@ -110,6 +137,10 @@ func (worker *captionWorker) captionWithGrant(ctx context.Context, files fileSer
 
 // captionWithRequest streams one authorized image into the local model.
 func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileServiceClient, token, path string, grant bool) *string {
+	if worker.places.messaging != nil {
+		worker.places.captionMu.Lock()
+		defer worker.places.captionMu.Unlock()
+	}
 	var response *http.Response
 	var err error
 	for {
@@ -144,6 +175,9 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxCaptionImageBytes+1))
 	if err != nil || len(data) == 0 || len(data) > maxCaptionImageBytes {
 		return nil
+	}
+	if worker.places.messaging != nil {
+		return captionViaNATS(ctx, worker.places.messaging, data)
 	}
 	request, err := json.Marshal(struct {
 		Image string `json:"image"`
@@ -189,6 +223,58 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 		return nil
 	}
 	return &caption
+}
+
+// captionViaNATS sends a source image in bounded request/reply chunks to the dedicated caption service.
+func captionViaNATS(ctx context.Context, client messaging.Client, image []byte) *string {
+	var upload captionUploadStarted
+	if err := requestModelService(ctx, client, "moments.captions.rpc.begin", captionUploadStart{Size: len(image)}, &upload, 20*time.Second); err != nil || upload.UploadID == "" {
+		return nil
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			var ignored struct {
+				Aborted bool `json:"aborted"`
+			}
+			_ = requestModelService(context.Background(), client, "moments.captions.rpc.abort", captionUploadComplete{UploadID: upload.UploadID}, &ignored, 5*time.Second)
+		}
+	}()
+	for start, sequence := 0, 0; start < len(image); sequence++ {
+		end := start + captionChunkBytes
+		if end > len(image) {
+			end = len(image)
+		}
+		request := captionUploadChunk{
+			UploadID: upload.UploadID,
+			Sequence: sequence,
+			Data:     base64.StdEncoding.EncodeToString(image[start:end]),
+		}
+		var accepted struct {
+			Accepted int `json:"accepted"`
+		}
+		if err := requestModelService(ctx, client, "moments.captions.rpc.chunk", request, &accepted, 30*time.Second); err != nil || accepted.Accepted != sequence {
+			return nil
+		}
+		start = end
+	}
+	var result captionResult
+	if err := requestModelService(ctx, client, "moments.captions.rpc.complete", captionUploadComplete{UploadID: upload.UploadID}, &result, 180*time.Second); err != nil {
+		return nil
+	}
+	complete = true
+	caption := strings.TrimSpace(result.Caption)
+	if caption == "" || len(caption) > 512 {
+		return nil
+	}
+	return &caption
+}
+
+// requestModelService applies one operation deadline while preserving shorter caller cancellation.
+func requestModelService(ctx context.Context, client messaging.Client, subject string, request, response any, timeout time.Duration) error {
+	deadlineCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return client.Request(deadlineCtx, subject, request, response)
 }
 
 // readLine bounds one local worker reply; its single producer sends to a one-slot
