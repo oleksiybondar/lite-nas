@@ -210,11 +210,14 @@ the still as `LIVE_PHOTO` and records its motion path; it never rewrites either
 original. Full scans remain on demand. A completed upload made in Moments starts
 a single-file metadata update; refreshing `/ls/` does not start one.
 
-By default, scans run sequentially. With `allow_parallel_background_tasks=true`,
-up to two jobs can run at once, still limited to one per gallery. A scan accepts at most
+By default, queued scans run sequentially. With `allow_parallel_background_tasks=true`,
+up to two jobs can run at once, limited to one per gallery and one active job per
+model: one BLIP caption job and one embedding vector job. Different model jobs
+can run together. Semantic search remains available during vector scans; each
+embedding request takes a turn between vector batches. A scan accepts at most
 10,000 files. Media scans have a 20-minute deadline and caption scans have a
-seven-day deadline. Before queueing, Moments verifies the source folder with the
-triggering user or service token and exchanges that identity for an Auth Service
+seven-day deadline. Before queueing, Moments verifies the source folder with
+the triggering user or service token and exchanges that identity for an Auth Service
 path grant scoped to the discovered files. Media metadata and caption image reads
 use the same grant. The grant, ordered file list, triggering actor, and caption
 force setting are stored in SQLite, so queued media and caption jobs can resume
@@ -248,11 +251,13 @@ picker's initial directory and does not change File Service authorization. An
 album source must differ from this starting directory.
 
 The `[storage] allow_parallel_background_tasks` setting defaults to `false`,
-so media, caption, and vector jobs execute sequentially. When enabled, up to two
-jobs may run at once, but jobs for the same gallery remain serialized. Media
-and caption jobs verify their source list with the initiating user or service
-token before queueing, then use a durable exact-path grant for File Service
-metadata and image reads.
+so queued media, caption, and vector jobs execute sequentially. When enabled, up to two
+jobs may run at once, with at most one caption job and one vector job active; jobs
+for the same gallery remain serialized. BLIP and embedding inference use separate
+model locks. Semantic search can run during vectorization and takes the embedding
+model between vector batches. Media and caption jobs verify their source list
+with the initiating user or service token before queueing, then use a durable
+exact-path grant for File Service metadata and image reads.
 
 SQLite foreign keys, WAL, and a busy timeout are enabled. The
 schema is created idempotently on startup. Deleting a gallery removes its

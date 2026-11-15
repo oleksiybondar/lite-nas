@@ -68,23 +68,20 @@ archive_path="$output_dir/moments-model-images-$package_arch.tar.zst"
 temporary_tar="$(mktemp "$output_dir/moments-model-images-$package_arch.XXXXXX.tar")"
 trap 'rm -f -- "$temporary_tar"' EXIT
 
-docker buildx build \
+docker build \
 	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-base/Dockerfile" \
 	--platform "linux/$docker_arch" \
 	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
 	--tag "$base_image_tag" \
 	--tag "$staging_base_image_tag" \
-	--load \
 	"$LITE_NAS_REPO_ROOT/services/moments"
 
 for model_service in captions vectors; do
-	docker buildx build \
+	docker build \
 		--file "$LITE_NAS_REPO_ROOT/docker/moments-$model_service/Dockerfile" \
-		--build-context "moments-base:1.0.0=docker-image://$staging_base_image_tag" \
 		--platform "linux/$docker_arch" \
 		--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
 		--tag "$(moments.imageTag "$package_version" "$model_service")" \
-		--load \
 		"$LITE_NAS_REPO_ROOT/services/moments"
 done
 
@@ -94,5 +91,5 @@ if [ "${LITE_NAS_DOCKER_SECURITY_SCAN:-0}" = "1" ]; then
 fi
 
 docker image save --output "$temporary_tar" "$base_image_tag" "$captions_image_tag" "$vectors_image_tag"
-zstd --quiet --threads=0 --ultra -22 --force --output="$archive_path" "$temporary_tar"
+zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"
 log.info "Built base, captions, and vectors images and wrote $archive_path"

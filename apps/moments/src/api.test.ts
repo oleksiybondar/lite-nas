@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  loadAIModels,
   loadGallerySettings,
   loadMe,
   loadMomentsConfig,
@@ -16,6 +17,49 @@ afterEach(() => vi.unstubAllGlobals());
 test("embedded Moments uses its dedicated API mount", () => {
   vi.stubGlobal("window", { location: { pathname: "/apps/moments/" } });
   expect(momentsApiPath("/api/galleries")).toBe("/apps/moments/api/galleries");
+});
+
+test("AI model status accepts empty upstream upgrade status as idle", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          $schema: "https://moments.localhost/schemas/AiModelsOutputBody.json",
+          models: [
+            {
+              id: "blip",
+              name: "BLIP image captions",
+              status: "running",
+              version: "dd2023642d900606c2e56725a1d422485e2a0392",
+              processes: 1,
+              configured: true,
+              reloadSupported: true,
+              upgradeSupported: false,
+              upgradeStatus: "",
+            },
+            {
+              id: "embedding",
+              name: "Text embeddings",
+              status: "running",
+              version: "ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3",
+              variant: "e5",
+              processes: 1,
+              configured: true,
+              reloadSupported: true,
+              upgradeSupported: true,
+              upgradeStatus: "",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ),
+  );
+  await expect(loadAIModels()).resolves.toMatchObject([
+    { id: "blip", upgradeStatus: "idle" },
+    { id: "embedding", upgradeStatus: "idle" },
+  ]);
 });
 
 test("Moments picker configuration accepts a clean absolute working directory", async () => {

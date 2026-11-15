@@ -80,11 +80,6 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		finish("FAILED", "embedding model unavailable")
 		return
 	}
-	if err := acquireSemanticModel(ctx, m.places); err != nil {
-		finish("FAILED", "embedding model busy")
-		return
-	}
-	defer m.places.captionMu.Unlock()
 	modelID, size, _, prefix := embeddingSettings(m.places.embeddingModel)
 	processed, succeeded, failed := 0, 0, 0
 	saveProgress := func() {

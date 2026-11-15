@@ -8,3 +8,4 @@
 !install_embedding_model.py
 !install_e5_model.py
 !smoke_embedding_model.py
+!upgrade_embedding_model.py

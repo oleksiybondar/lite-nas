@@ -73,10 +73,23 @@ func (m *scanManager) popQueuedTask() (queuedTask, bool) {
 		if _, running := m.active[task.job.GalleryID]; running {
 			continue
 		}
+		if (task.job.Kind == "CAPTION" || task.job.Kind == "VECTOR") && m.hasActiveModelJobLocked(task.job.Kind) {
+			continue
+		}
 		m.queue = append(m.queue[:index], m.queue[index+1:]...)
 		return task, true
 	}
 	return queuedTask{}, false
+}
+
+// hasActiveModelJobLocked reports whether a scan of the same model kind is already active.
+func (m *scanManager) hasActiveModelJobLocked(kind string) bool {
+	for _, scan := range m.active {
+		if scan.kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *scanManager) signalQueue() {

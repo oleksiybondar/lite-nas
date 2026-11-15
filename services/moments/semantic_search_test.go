@@ -24,13 +24,13 @@ func TestGallerySemanticCandidatesIncludesManualMetadata(t *testing.T) {
 // TestSemanticModelWaitsForPriorQuery keeps a quick edit from falling back to zero results.
 func TestSemanticModelWaitsForPriorQuery(t *testing.T) {
 	model := &cityIndex{}
-	model.captionMu.Lock()
-	time.AfterFunc(75*time.Millisecond, model.captionMu.Unlock)
+	model.embeddingMu.Lock()
+	time.AfterFunc(75*time.Millisecond, model.embeddingMu.Unlock)
 	err := acquireSemanticModel(t.Context(), model)
 	if err != nil {
 		t.Fatalf("wait for prior model: %v", err)
 	}
-	model.captionMu.Unlock()
+	model.embeddingMu.Unlock()
 }
 
 // TestUkrainianPhraseUsesGalleryMetadata verifies the exact query reaches manual fields.

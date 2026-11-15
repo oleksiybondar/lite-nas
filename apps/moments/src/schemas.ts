@@ -54,7 +54,9 @@ export const aiModelStatusSchema = z.object({
   lastError: z.string().optional(),
   reloadSupported: z.boolean(),
   upgradeSupported: z.boolean().default(false),
-  upgradeStatus: z.enum(["idle", "upgrading", "failed"]).default("idle"),
+  upgradeStatus: z
+    .preprocess((value) => (value === "" ? "idle" : value), z.enum(["idle", "upgrading", "failed"]))
+    .default("idle"),
   upgradeError: z.string().optional(),
 });
 

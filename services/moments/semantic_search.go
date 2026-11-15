@@ -69,10 +69,6 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 			return nil, err
 		}
 	}
-	if err := acquireSemanticModel(ctx, model); err != nil {
-		return nil, err
-	}
-	defer model.captionMu.Unlock()
 	candidates, err := c.gallerySemanticCandidates(ctx, user, input)
 	if err != nil || len(candidates) == 0 {
 		return nil, err
@@ -239,10 +235,6 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 			return nil, err
 		}
 	}
-	if err := acquireSemanticModel(ctx, model); err != nil {
-		return nil, err
-	}
-	defer model.captionMu.Unlock()
 	candidates, err := c.semanticCandidates(ctx, user, input)
 	if err != nil || len(candidates) == 0 {
 		return nil, err
@@ -293,13 +285,17 @@ func semanticQueryVector(ctx context.Context, model *cityIndex, query string, ca
 // runConfiguredEmbeddingModel prefers the resident worker and keeps the
 // one-shot path available when optional model startup failed.
 func runConfiguredEmbeddingModel(ctx context.Context, model *cityIndex, size int, texts []string) ([][]float32, error) {
+	if err := acquireSemanticModel(ctx, model); err != nil {
+		return nil, err
+	}
+	defer model.embeddingMu.Unlock()
 	if model.embeddingWorker != nil {
 		return model.embeddingWorker.embed(ctx, model.embeddingModel, texts, size)
 	}
 	return runEmbeddingModel(ctx, model.embeddingScript, model.embeddingModel, size, texts)
 }
 
-// acquireSemanticModel briefly waits for an older search to release the shared model.
+// acquireSemanticModel serializes one inference request without holding the model across a scan.
 func acquireSemanticModel(ctx context.Context, model *cityIndex) error {
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -309,7 +305,7 @@ func acquireSemanticModel(ctx context.Context, model *cityIndex) error {
 		if err := deadline.Err(); err != nil {
 			return err
 		}
-		if model.captionMu.TryLock() {
+		if model.embeddingMu.TryLock() {
 			return nil
 		}
 		select {

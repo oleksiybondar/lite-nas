@@ -8,10 +8,14 @@ profile lite-nas-moments-vectors flags=(attach_disconnected,mediate_deleted) {
   include <abstractions/openssl>
   include <abstractions/ssl_certs>
 
+  /opt/lite-nas/ r,
   /opt/lite-nas/** r,
   /opt/lite-nas-models/** r,
   /opt/lite-nas-models/**.so* mr,
   /opt/lite-nas-models/bin/python ix,
+  /usr/local/lib/python3*/dist-packages/ r,
+  /usr/local/lib/python3*/dist-packages/** r,
+  /usr/local/lib/python3*/dist-packages/**.so* mr,
   /usr/bin/python3{,.[0-9]*} ix,
   /usr/lib/**.so* mr,
   /usr/lib/python3*/** r,

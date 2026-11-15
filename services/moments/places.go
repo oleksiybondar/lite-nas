@@ -30,6 +30,7 @@ type cityIndex struct {
 	online          *reverseGeocoder
 	captionScript   string
 	captionMu       sync.Mutex
+	embeddingMu     sync.Mutex
 	modelMu         sync.Mutex
 	captionWorker   *captionWorker
 	captionError    string

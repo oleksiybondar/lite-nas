@@ -1,4 +1,4 @@
-FROM moments-base:1.0.0
+FROM lite-nas/moments-models-base:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments captions" \

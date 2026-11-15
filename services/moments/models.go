@@ -126,6 +126,8 @@ func (c aiModelsController) upgrade(ctx context.Context, input *aiModelUpgradeIn
 func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 	places.captionMu.Lock()
 	defer places.captionMu.Unlock()
+	places.embeddingMu.Lock()
+	defer places.embeddingMu.Unlock()
 	places.modelMu.Lock()
 	defer places.modelMu.Unlock()
 	if places.messaging != nil {
@@ -292,8 +294,8 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 			defer places.captionMu.Unlock()
 			subject, name, configured = "moments.captions.rpc.reload", "BLIP image captions", places.captionScript != ""
 		case "embedding":
-			places.captionMu.Lock()
-			defer places.captionMu.Unlock()
+			places.embeddingMu.Lock()
+			defer places.embeddingMu.Unlock()
 			if places.embeddingWorker != nil {
 				places.embeddingWorker.mu.Lock()
 				defer places.embeddingWorker.mu.Unlock()
@@ -318,8 +320,13 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 		}
 		return places.remoteModelStatus(ctx, id, name, statusSubject, true, variant), nil
 	}
-	places.captionMu.Lock()
-	defer places.captionMu.Unlock()
+	if id == "blip" {
+		places.captionMu.Lock()
+		defer places.captionMu.Unlock()
+	} else {
+		places.embeddingMu.Lock()
+		defer places.embeddingMu.Unlock()
+	}
 	places.modelMu.Lock()
 	defer places.modelMu.Unlock()
 	if places.modelContext != nil {

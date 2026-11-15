@@ -127,6 +127,11 @@ ensure_directories() {
 	done
 }
 
+root_ca_has_signing_key_usage() {
+	local ca_certificate="$1"
+	openssl x509 -in "$ca_certificate" -noout -ext keyUsage 2>/dev/null | grep -Fq "Certificate Sign"
+}
+
 client_certificate_matches_identity() {
 	local certificate_user="$1"
 	local certificate_file="$litenas_transport_certificates_dir/${certificate_user}/client.crt"
@@ -166,6 +171,10 @@ required_certificates_are_current() {
 			return 1
 		fi
 	done
+	if ! root_ca_has_signing_key_usage "$nats_certificate_dir/root-ca.crt"; then
+		log.info "NATS root CA is missing the keyCertSign key usage extension."
+		return 1
+	fi
 
 	for certificate_user in "${certificate_users[@]}"; do
 		if ! client_certificate_matches_identity "$certificate_user"; then
@@ -179,22 +188,51 @@ required_certificates_are_current() {
 create_root_ca_if_missing() {
 	local ca_key="$nats_certificate_dir/root-ca.key"
 	local ca_certificate="$nats_certificate_dir/root-ca.crt"
+	local temporary_certificate
 
 	if [ -f "$ca_key" ] && [ -f "$ca_certificate" ]; then
-		log.info "Root CA already exists; keeping existing CA."
-		return
+		if root_ca_has_signing_key_usage "$ca_certificate"; then
+			log.info "Root CA already exists with required key usage; keeping existing CA."
+			return
+		fi
+		log.info "Repairing root CA certificate extensions with the existing CA key."
+	else
+		log.info "Creating NATS root CA certificate."
 	fi
 
-	log.info "Creating NATS root CA certificate."
-	command.quietStderrUnlessFailure openssl req \
-		-x509 \
-		-newkey rsa:4096 \
-		-sha256 \
-		-days "$root_ca_days" \
-		-nodes \
-		-keyout "$ca_key" \
-		-out "$ca_certificate" \
-		-subj "/CN=LiteNAS NATS Root CA"
+	temporary_certificate="$(mktemp "$nats_certificate_dir/root-ca.crt.XXXXXX")"
+	if [ -f "$ca_key" ]; then
+		if ! command.quietStderrUnlessFailure openssl req \
+			-x509 \
+			-new \
+			-key "$ca_key" \
+			-sha256 \
+			-days "$root_ca_days" \
+			-out "$temporary_certificate" \
+			-subj "/CN=LiteNAS NATS Root CA" \
+			-addext "basicConstraints=critical,CA:TRUE" \
+			-addext "keyUsage=critical,keyCertSign,cRLSign"; then
+			rm -f -- "$temporary_certificate"
+			return 1
+		fi
+	else
+		if ! command.quietStderrUnlessFailure openssl req \
+			-x509 \
+			-newkey rsa:4096 \
+			-sha256 \
+			-days "$root_ca_days" \
+			-nodes \
+			-keyout "$ca_key" \
+			-out "$temporary_certificate" \
+			-subj "/CN=LiteNAS NATS Root CA" \
+			-addext "basicConstraints=critical,CA:TRUE" \
+			-addext "keyUsage=critical,keyCertSign,cRLSign"; then
+			rm -f -- "$temporary_certificate"
+			return 1
+		fi
+	fi
+
+	mv -f -- "$temporary_certificate" "$ca_certificate"
 }
 
 publish_client_ca_certificate() {

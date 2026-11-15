@@ -30,3 +30,8 @@ fi
 
 log.requireCommand npm "Install Node.js/npm and retry."
 LITE_NAS_MOMENTS_OUT_DIR="$output_dir" npm --prefix "$LITE_NAS_REPO_ROOT/apps/moments" run build
+
+# The root host and embedded admin route need different static bases. Keep both
+# entry pages so deep-link assets resolve before the browser's preload scanner runs.
+sed 's|<base href="/">|<base href="/apps/moments/">|' \
+	"$output_dir/index.html" >"$output_dir/index.embedded.html"
