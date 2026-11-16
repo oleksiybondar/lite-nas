@@ -90,6 +90,12 @@ if [ "${LITE_NAS_DOCKER_SECURITY_SCAN:-0}" = "1" ]; then
 		"$base_image_tag" "$captions_image_tag" "$vectors_image_tag"
 fi
 
-docker image save --output "$temporary_tar" "$base_image_tag" "$captions_image_tag" "$vectors_image_tag"
+docker image save --output "$temporary_tar" "$captions_image_tag" "$vectors_image_tag"
 zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"
-log.info "Built base, captions, and vectors images and wrote $archive_path"
+docker image rm \
+	"$base_image_tag" \
+	"$staging_base_image_tag" \
+	"$captions_image_tag" \
+	"$vectors_image_tag"
+log.info "Built captions and vectors images and wrote $archive_path"
+log.info "Removed the exported Moments Docker images from the local image store."

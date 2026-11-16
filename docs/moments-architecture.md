@@ -27,7 +27,7 @@ uploaded covers, and on-demand media rescans.
   NATS request/reply. Each runs from a child of one shared Ubuntu 26.04 Python
   and ONNX base image; host model files remain at their existing paths and are
   mounted read-only. The Debian package embeds one compressed archive with the
-  base and both versioned child images.
+  two versioned child images, including their inherited base layers.
   The [local model guide](moments-models.md) covers their installation,
   authorization, restart behavior, and resource limits.
 

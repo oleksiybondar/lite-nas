@@ -16,16 +16,21 @@ Missing model weights do not prevent Moments from serving galleries.
 ## Installation and offline use
 
 The Debian package contains one compressed Docker archive for its target
-architecture (`amd64` or `arm64`). It includes the shared Python/ONNX base and
-the separately tagged captions and vectors child images. Post-install loads
-them locally, so model services do not pull images at runtime. The shared image
+architecture (`amd64` or `arm64`). It includes the separately tagged captions
+and vectors child images. Docker includes their inherited shared Python/ONNX
+base layers in the archive; the base image is tagged separately only while
+building. Post-install loads the child images locally, so model services do not
+pull images at runtime. The shared image
 archive is compressed with zstd's maximum level (`--ultra -22`) to reduce the
-Debian package size. Child images contain only their service additions and no
-weights. Containers run as an
+Debian package size. On the target, zstd decompression uses one thread, keeping
+the decompressor below a 200% CPU ceiling; it also runs with idle I/O priority
+and low scheduling priority. The import completes before services can start.
+Child images contain only their service additions and no weights. Containers
+run as an
 unprivileged user, with a read-only root filesystem, separate AppArmor profiles,
 and read-only mounts for their own weights and NATS credentials. Both read the same
 `/etc/lite-nas/moments.conf`; their TLS identities and NATS subject permissions
-are separate. The images are tagged `lite-nas/moments-models-base:<package-version>`,
+are separate. The child images are tagged
 `lite-nas/moments-captions:<package-version>`,
 and `lite-nas/moments-vectors:<package-version>` on the build host and keep those
 tags when loaded on the target. Debian version

@@ -211,10 +211,9 @@ assert_cmd "file-service binary packaged" assert_executable usr/libexec/lite-nas
 assert_cmd "stream-service binary packaged" assert_executable usr/libexec/lite-nas/stream-service
 assert_cmd "web-gateway binary packaged" assert_executable usr/libexec/lite-nas/web-gateway
 assert_cmd "Moments binary packaged" assert_executable usr/libexec/lite-nas/moments
-assert_cmd "Moments base and child image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
+assert_cmd "Moments child image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
 assert_cmd "Moments captions image tag packaged" assert_file usr/libexec/lite-nas/moments-captions-image-tag
 assert_cmd "Moments vectors image tag packaged" assert_file usr/libexec/lite-nas/moments-vectors-image-tag
-assert_cmd "Moments base image tag packaged" assert_file usr/libexec/lite-nas/moments-models-base-image-tag
 assert_cmd "backup-restore binary packaged" assert_executable usr/libexec/lite-nas/backup-restore
 assert_cmd "backup-restore CLI packaged" assert_executable usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore CLI command linked" assert_symlink_target usr/bin/backup-restore-cli /usr/libexec/lite-nas/backup-restore-cli

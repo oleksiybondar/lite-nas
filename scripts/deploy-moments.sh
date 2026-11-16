@@ -73,7 +73,6 @@ fi
 package_version="${LITE_NAS_PACKAGE_VERSION:-${package_version:-$(packageVersion.localAlpha)}}"
 captions_image_tag="$(moments.imageTag "$package_version" captions)"
 vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
-base_image_tag="$(moments.imageTag "$package_version" models-base)"
 if [ ! -f "$binary_path" ] || [ ! -f "$assets_source/index.html" ] || [ ! -d "$assets_source/assets" ]; then
 	log.error "Missing Moments binary or frontend assets."
 	exit 1
@@ -84,5 +83,5 @@ if [ "$should_bootstrap" -eq 1 ]; then
 fi
 
 deploy.moments.deploy "$binary_path" "$assets_source" "$should_start" \
-	"$model_images_archive" "$captions_image_tag" "$vectors_image_tag" "$base_image_tag"
+	"$model_images_archive" "$captions_image_tag" "$vectors_image_tag"
 log.info "Moments deployment completed."

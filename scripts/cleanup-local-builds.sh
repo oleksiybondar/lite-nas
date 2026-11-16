@@ -10,8 +10,8 @@ if [ "$#" -gt 2 ]; then
 	log.error "Usage: scripts/cleanup-local-builds.sh [--preserve PATH]"
 	exit 64
 fi
-if [ "$#" -eq 1 ]; then
-	if [ "$1" != "--preserve" ] || [ -z "${2:-}" ]; then
+if [ "$#" -gt 0 ]; then
+	if [ "$#" -ne 2 ] || [ "$1" != "--preserve" ] || [ -z "$2" ]; then
 		log.error "Usage: scripts/cleanup-local-builds.sh [--preserve PATH]"
 		exit 64
 	fi
@@ -21,10 +21,12 @@ fi
 build_dir="$LITE_NAS_REPO_ROOT/.build"
 if [ -d "$build_dir" ]; then
 	if [ -n "$preserve_path" ]; then
-		find "$build_dir" -mindepth 1 \
-			! -path "$preserve_path" \
-			! -path "$preserve_path/*" \
-			-exec rm -rf -- {} +
+		while IFS= read -r -d '' path; do
+			case "$path" in
+			"$preserve_path" | "$preserve_path"/*) continue ;;
+			esac
+			rm -rf -- "$path"
+		done < <(find "$build_dir" -depth -mindepth 1 -print0)
 	else
 		rm -rf -- "$build_dir"
 	fi

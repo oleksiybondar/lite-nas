@@ -34,9 +34,9 @@ pre-commit:
       glob: ".github/workflows/*.{yml,yaml}"
       run: scripts/hooks/actionlint.sh {staged_files}
 
-    docker-analysis:
+    hadolint:
       glob: "docker/**/Dockerfile"
-      run: scripts/ci/docker-analysis.sh dockerfiles {staged_files}
+      run: .bin/hadolint {staged_files}
 
     black:
       glob: "tests/**/*.py"

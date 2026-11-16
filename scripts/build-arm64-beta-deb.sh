@@ -62,6 +62,7 @@ if [ "${output_dir#/}" = "$output_dir" ]; then
 fi
 
 artifact_dir="$LITE_NAS_REPO_ROOT/.build/all/linux-arm64"
+build.cleanLocalArtifactsOnce
 "$SCRIPT_DIR/build-all.sh" --output-dir="$artifact_dir"
 "$SCRIPT_DIR/package/build-lite-nas-deb-from-source.sh" \
 	--source-layout=build-all \

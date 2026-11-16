@@ -101,7 +101,7 @@ Options:
   --backup-restore-cli-binary=PATH   Use an existing backup-restore-cli binary.
   --moments-binary=PATH              Use an existing Moments binary.
   --moments-assets=PATH              Use an existing Moments Vite build output.
-  --moments-model-images=PATH        Use the architecture-specific compressed base and model images archive.
+  --moments-model-images=PATH        Use the architecture-specific compressed captions and vectors images archive.
   --resources-monitor-binary=PATH    Use an existing resources-monitor binary.
   --litenas-integrity-binary=PATH    Use an existing litenas-integrity binary.
   --mount-monitor-binary=PATH  Use an existing mount-monitor binary.
@@ -357,6 +357,7 @@ fi
 package.requireBuildCommands
 log.requireCommand realpath "Install coreutils and retry."
 package_arch="$(package.resolveArchitecture)"
+build.cleanLocalArtifactsOnce
 
 if [ -z "$auth_service_binary_path" ]; then
 	auth_service_binary_path="$output_dir/${package_name}-${package_arch}/auth-service"
@@ -861,8 +862,7 @@ install -D -m 0644 "$moments_model_images_path" \
 	"$package_root/usr/libexec/lite-nas/moments-model-images.tar.zst"
 printf '%s\n' "$(moments.imageTag "$package_version" captions)" >"$package_root/usr/libexec/lite-nas/moments-captions-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" vectors)" >"$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
-printf '%s\n' "$(moments.imageTag "$package_version" models-base)" >"$package_root/usr/libexec/lite-nas/moments-models-base-image-tag"
-chmod 0644 "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag" "$package_root/usr/libexec/lite-nas/moments-models-base-image-tag"
+chmod 0644 "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
 install -D -m 0755 "$resources_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor"
 install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"
@@ -959,4 +959,3 @@ if [ "$should_bump_local_build_counter" -eq 1 ]; then
 fi
 
 log.info "Built Debian package: $deb_path"
-"$SCRIPT_DIR/../cleanup-local-builds.sh" --preserve "$deb_path"

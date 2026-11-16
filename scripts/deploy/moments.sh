@@ -13,14 +13,10 @@ deploy.moments.deploy() {
 	local binary_path="$1"
 	local assets_source="$2"
 	local should_start="${3:-1}"
-	local target_arch image_dir model_images_archive
-	target_arch="$(go env GOARCH)"
-	image_dir="$LITE_NAS_REPO_ROOT/.build/moments-model-images/linux-$target_arch"
-	model_images_archive="${4:-$image_dir/moments-model-images-$target_arch.tar.zst}"
+	local model_images_archive="${4:-}"
 	local package_version="${LITE_NAS_PACKAGE_VERSION:-$(packageVersion.localAlpha)}"
 	local captions_image_tag="${5:-$(moments.imageTag "$package_version" captions)}"
 	local vectors_image_tag="${6:-$(moments.imageTag "$package_version" vectors)}"
-	local base_image_tag="${7:-$(moments.imageTag "$package_version" models-base)}"
 	log.requireCommand setfacl "Install acl and retry the Moments deployment."
 	binary_path="$(realpath -- "$binary_path")"
 	assets_source="$(realpath -- "$assets_source")"
@@ -75,7 +71,6 @@ deploy.moments.deploy() {
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != "1" ]; then
 		local -a migration_args=(
 			install --service moments --archive "$model_images_archive"
-			--image-tag "$base_image_tag"
 			--image-tag "$captions_image_tag"
 			--image-tag "$vectors_image_tag"
 			--stop-unit lite-nas-moments.service

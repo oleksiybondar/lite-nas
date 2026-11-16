@@ -94,7 +94,6 @@ moments_assets=""
 moments_model_images=""
 moments_captions_image_tag=""
 moments_vectors_image_tag=""
-moments_base_image_tag=""
 admin_panel_assets=""
 file_explorer_assets=""
 resources_monitor_binary=""
@@ -609,6 +608,7 @@ deploy.liteNASIntegrity.requireTools
 deploy.securityMonitor.requireTools
 deploy.hostManager.requireTools
 
+build.cleanLocalArtifactsOnce
 tmp_dir=""
 if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
 	tmp_dir="$(mktemp -d)"
@@ -762,7 +762,6 @@ if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$syst
 	package_version="${LITE_NAS_PACKAGE_VERSION:-${package_version:-$(packageVersion.localAlpha)}}"
 	moments_captions_image_tag="$(moments.imageTag "$package_version" captions)"
 	moments_vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
-	moments_base_image_tag="$(moments.imageTag "$package_version" models-base)"
 
 	if [ -z "$admin_panel_assets" ]; then
 		"$ENTRYPOINT_DIR/build-admin-panel.sh" --output-dir="$tmp_dir/admin-panel-assets"
@@ -943,7 +942,7 @@ log.popTask
 
 log.pushTask "Deploying Moments service and frontend"
 deploy.moments.deploy "$moments_binary" "$moments_assets" "$should_start" \
-	"$moments_model_images" "$moments_captions_image_tag" "$moments_vectors_image_tag" "$moments_base_image_tag"
+	"$moments_model_images" "$moments_captions_image_tag" "$moments_vectors_image_tag"
 log.popTask
 
 log.pushTask "Deploying system-logging-manager-cli app"
@@ -1043,4 +1042,3 @@ deploy.normalizeEtcPermissions /etc
 log.popTask
 
 log.info "LiteNAS local deployment completed."
-"$ENTRYPOINT_DIR/cleanup-local-builds.sh"

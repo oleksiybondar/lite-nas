@@ -100,6 +100,9 @@ ci-artifacts)
 	;;
 esac
 
+source_root="$(realpath -m -- "$source_root")"
+build.cleanLocalArtifactsOnce "$source_root"
+
 resolve_binary_path() {
 	local component_dir="$1"
 	local binary_name="$2"

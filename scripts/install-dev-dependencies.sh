@@ -13,6 +13,7 @@ ANTLR_VERSION="4.13.2"
 ANTLR_JAR_DIR="$REPO_ROOT/.bin/antlr4"
 ANTLR_JAR_FILE="$ANTLR_JAR_DIR/antlr-$ANTLR_VERSION-complete.jar"
 ANTLR_JAR_URL="https://www.antlr.org/download/antlr-$ANTLR_VERSION-complete.jar"
+HADOLINT_VERSION="2.15.1"
 
 sudo.guard.requireRoot "scripts/install-dev-dependencies.sh"
 
@@ -48,6 +49,37 @@ install_go_tool_if_missing() {
 	run_as_user go install "$package_spec"
 }
 
+install_hadolint() {
+	local asset url temporary_file
+	if [ -x "$GOBIN/hadolint" ] && "$GOBIN/hadolint" --version | grep -Fq "$HADOLINT_VERSION"; then
+		log.info "Keeping existing local Hadolint $HADOLINT_VERSION."
+		return 0
+	fi
+
+	case "$(uname -s)/$(uname -m)" in
+	Linux/x86_64) asset="hadolint-linux-x86_64" ;;
+	Linux/aarch64 | Linux/arm64) asset="hadolint-linux-arm64" ;;
+	Darwin/x86_64) asset="hadolint-macos-x86_64" ;;
+	Darwin/arm64) asset="hadolint-macos-arm64" ;;
+	*)
+		log.error "Hadolint $HADOLINT_VERSION has no configured binary for $(uname -s)/$(uname -m)."
+		return 1
+		;;
+	esac
+
+	ensure_user_writable_directory "$GOBIN"
+	temporary_file="$(run_as_user mktemp "$GOBIN/hadolint.XXXXXX")"
+	url="https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/$asset"
+	if ! run_as_user curl -fsSL "$url" -o "$temporary_file"; then
+		run_as_user rm -f -- "$temporary_file"
+		log.error "Could not download Hadolint $HADOLINT_VERSION."
+		return 1
+	fi
+	run_as_user chmod 0755 "$temporary_file"
+	run_as_user mv -f -- "$temporary_file" "$GOBIN/hadolint"
+	"$GOBIN/hadolint" --version | grep -Fq "$HADOLINT_VERSION"
+}
+
 install_apt_packages() {
 	if ! command -v apt-get >/dev/null 2>&1; then
 		cat <<'MSG' >&2
@@ -55,7 +87,7 @@ Missing required base tooling, and apt-get is not available.
 
 Install Node.js, npm, Go, shellcheck, shfmt, Java runtime, curl, and Debian packaging tools manually, then re-run this script.
 On macOS, use Homebrew:
-  brew install node go shellcheck shfmt actionlint
+  brew install hadolint node go shellcheck shfmt actionlint
 MSG
 		exit 1
 	fi
@@ -126,6 +158,10 @@ install_go_tool_if_missing "goimports" "golang.org/x/tools/cmd/goimports@latest"
 install_go_tool_if_missing "golangci-lint" "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest"
 install_go_tool_if_missing "actionlint" "github.com/rhysd/actionlint/cmd/actionlint@latest"
 install_go_tool_if_missing "shfmt" "mvdan.cc/sh/v3/cmd/shfmt@latest"
+log.popTask
+
+log.pushTask "Installing local Hadolint"
+install_hadolint
 log.popTask
 
 log.pushTask "Installing Python developer tools"

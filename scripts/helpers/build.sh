@@ -32,6 +32,22 @@ build.prepareOutputPath() {
 		"$binary_name"
 }
 
+# Clean repository-local outputs once before a top-level build or deployment.
+# Nested build and package scripts inherit the marker and leave in-progress
+# artifacts untouched.
+build.cleanLocalArtifactsOnce() {
+	local preserve_path="${1:-}"
+	if [ "${LITE_NAS_CLEANED_REPO_ROOT:-}" = "$LITE_NAS_REPO_ROOT" ]; then
+		return 0
+	fi
+	if [ -n "$preserve_path" ]; then
+		"$LITE_NAS_REPO_ROOT/scripts/cleanup-local-builds.sh" --preserve "$preserve_path"
+	else
+		"$LITE_NAS_REPO_ROOT/scripts/cleanup-local-builds.sh"
+	fi
+	export LITE_NAS_CLEANED_REPO_ROOT="$LITE_NAS_REPO_ROOT"
+}
+
 build.prepareGoCache() {
 	local default_cache_root="${XDG_CACHE_HOME:-$LITE_NAS_REPO_ROOT/.cache}/lite-nas"
 

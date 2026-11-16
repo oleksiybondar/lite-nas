@@ -110,6 +110,27 @@ cleanup_dependencies() {
 	done
 }
 
+load_images() {
+	local archive=""
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		--archive)
+			[ "$#" -ge 2 ] || fail "Missing value for --archive"
+			archive="$2"
+			shift 2
+			;;
+		*) fail "Unknown image-load option: $1" ;;
+		esac
+	done
+	[ -n "$archive" ] || fail "A compressed --archive is required."
+	[ -f "$archive" ] || fail "Docker image archive is missing: $archive" 1
+	archive="$(realpath -- "$archive")"
+	log.requireCommand zstd "Install zstd and retry."
+	set -o pipefail
+	nice -n 19 ionice -c 3 zstd --decompress --single-thread --stdout --quiet -- "$archive" |
+		nice -n 19 ionice -c 3 docker image load
+}
+
 install_images() {
 	local service=""
 	local archive=""
@@ -172,8 +193,9 @@ install_images() {
 	else
 		docker info >/dev/null
 	fi
-	set -o pipefail
-	zstd --decompress --stdout --quiet -- "$archive" | docker image load
+	# zstd's single-thread mode bounds decompression to one CPU core; keep the
+	# import synchronous so dependent services start only after Docker finishes.
+	load_images --archive "$archive"
 	docker image inspect "${images[@]}" >/dev/null
 	for old_path in "${legacy_paths[@]}"; do
 		if [ -e "$old_path" ] || [ -L "$old_path" ]; then

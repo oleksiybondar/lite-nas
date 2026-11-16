@@ -44,6 +44,7 @@ if [ -z "$output_dir" ]; then
 	output_dir="$LITE_NAS_REPO_ROOT/.build/all/linux-${target_arch}"
 fi
 
+build.cleanLocalArtifactsOnce
 mkdir -p "$output_dir"
 
 log.pushTask "Building deployable binaries for linux/${target_arch}"
