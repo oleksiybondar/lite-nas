@@ -14,11 +14,13 @@ import (
 // galleryTag describes either one gallery-level user tag or an aggregate scan tag.
 // Count is the number of tagged media for AUTO tags and one for USER tags.
 type galleryTag struct {
-	ID       string `json:"id"`
-	Type     string `json:"type" enum:"AUTO,USER"`
-	Category string `json:"category"`
-	Value    string `json:"value"`
-	Count    int    `json:"count"`
+	ID             string `json:"id"`
+	Type           string `json:"type" enum:"AUTO,USER"`
+	Category       string `json:"category"`
+	Value          string `json:"value"`
+	OriginalValue  string `json:"originalValue,omitempty"`
+	SourceLanguage string `json:"sourceLanguage,omitempty"`
+	Count          int    `json:"count"`
 }
 
 // userTagBody is the editable gallery-level tag returned by the CRUD routes.
@@ -188,6 +190,7 @@ func (c galleryController) createUserTag(ctx context.Context, input *createUserT
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return nil, huma.Error409Conflict("user tag already exists")
 	}
+	c.queueTranslationAfterEdit(input.ID, user)
 	return &userTagOutput{Body: tag}, nil
 }
 
@@ -228,6 +231,7 @@ func (c galleryController) patchUserTag(ctx context.Context, input *patchUserTag
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return nil, huma.Error409Conflict("user tag already exists")
 	}
+	c.queueTranslationAfterEdit(input.ID, user)
 	return &userTagOutput{Body: tag}, nil
 }
 

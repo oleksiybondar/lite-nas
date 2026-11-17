@@ -122,7 +122,7 @@ func (c aiModelsController) upgrade(ctx context.Context, input *aiModelUpgradeIn
 	return output, nil
 }
 
-// modelStatuses snapshots both configured workers while inference and lifecycle changes are paused.
+// modelStatuses snapshots configured workers while inference and lifecycle changes are paused.
 func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 	places.captionMu.Lock()
 	defer places.captionMu.Unlock()
@@ -134,6 +134,7 @@ func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 		return []aiModelStatus{
 			places.remoteModelStatus(ctx, "blip", "BLIP image captions", "moments.captions.rpc.status", places.captionScript != "", ""),
 			places.remoteModelStatus(ctx, "embedding", "Text embeddings", "moments.vectors.rpc.status", places.embeddingScript != "", places.embeddingModel),
+			places.remoteModelStatus(ctx, "translate", "OPUS translations", "moments.translate.rpc.status", true, "opus-mt"),
 		}
 	}
 	return []aiModelStatus{places.captionStatus(), places.embeddingStatus()}
@@ -141,7 +142,7 @@ func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 
 // remoteModelStatus maps a model-service health reply into the existing admin API status.
 func (places *cityIndex) remoteModelStatus(ctx context.Context, id, name, subject string, configured bool, variant string) aiModelStatus {
-	status := aiModelStatus{ID: id, Name: name, Variant: variant, Configured: configured, ReloadSupported: configured, UpgradeSupported: configured && id == "embedding"}
+	status := aiModelStatus{ID: id, Name: name, Variant: variant, Configured: configured, ReloadSupported: configured && id != "translate", UpgradeSupported: configured && id == "embedding"}
 	if !configured {
 		status.Status = "disabled"
 		return status

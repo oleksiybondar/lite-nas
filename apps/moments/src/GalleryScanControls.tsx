@@ -18,6 +18,7 @@ import {
   latestGalleryScan,
   startCaptionScan,
   startGalleryScan,
+  startTranslationScan,
   startVectorScan,
 } from "./moments-data";
 import type { GalleryScan } from "./schemas";
@@ -43,6 +44,11 @@ const scanTextKeys = {
     description: "moments.scan.descriptionVectors",
     start: "moments.scan.generateVectors",
   },
+  TRANSLATION: {
+    title: "moments.scan.translations",
+    description: "moments.scan.descriptionTranslations",
+    start: "moments.scan.generateTranslations",
+  },
 } as const;
 
 /** Starts the selected gallery job through its validated API action. */
@@ -53,6 +59,7 @@ const startSelectedScan = (
 ): Promise<GalleryScan> => {
   if (kind === "CAPTION") return startCaptionScan(galleryId, force);
   if (kind === "VECTOR") return startVectorScan(galleryId);
+  if (kind === "TRANSLATION") return startTranslationScan(galleryId, force);
   return startGalleryScan(galleryId);
 };
 
@@ -142,10 +149,12 @@ function GalleryScanControlsContent({
       <Typography variant="body2" color="text.secondary">
         {getLabel(scanTextKeys[kind].description)}
       </Typography>
-      {kind === "CAPTION" && (
+      {(kind === "CAPTION" || kind === "TRANSLATION") && (
         <FormControlLabel
           control={<Switch checked={force} onChange={(event) => setForce(event.target.checked)} />}
-          label={getLabel("moments.scan.regenerate")}
+          label={getLabel(
+            kind === "TRANSLATION" ? "moments.scan.forceTranslations" : "moments.scan.regenerate",
+          )}
         />
       )}
       <BackgroundTaskActions
@@ -157,20 +166,27 @@ function GalleryScanControlsContent({
         onCancel={() => void cancel()}
       />
       <BackgroundTaskProgress active={active} label={label} value={progress}>
-        {scan && (
-          <Typography role="status" variant="body2">
-            {getLabel(`moments.scan.status.${scan.status.toLowerCase()}`)} · {scan.processedItems}
-            {scan.totalItems === null ? "" : ` / ${scan.totalItems}`}{" "}
-            {getLabel("moments.scan.processed")} · {scan.successfulItems}{" "}
-            {getLabel("moments.scan.successful")} · {scan.failedItems}{" "}
-            {getLabel("moments.scan.failed")}
-          </Typography>
-        )}
+        {scan && <ScanProgressSummary scan={scan} />}
       </BackgroundTaskProgress>
       {scan?.errorSummary && <Alert severity="warning">{scan.errorSummary}</Alert>}
       {scan && kind === "MEDIA" && <ScanMetadataStatus scan={scan} />}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
+  );
+}
+
+/** Presents the processed and failed item counts for one scan. */
+function ScanProgressSummary({ scan }: { scan: GalleryScan }): ReactElement {
+  const { getLabel } = useLanguage();
+  return (
+    <Typography role="status" variant="body2">
+      {getLabel(`moments.scan.status.${scan.status.toLowerCase()}`)} · {scan.processedItems}
+      {scan.totalItems === null ? "" : ` / ${scan.totalItems}`} {getLabel("moments.scan.processed")}
+      {" · "}
+      {scan.successfulItems} {getLabel("moments.scan.successful")}
+      {" · "}
+      {scan.failedItems} {getLabel("moments.scan.failed")}
+    </Typography>
   );
 }
 

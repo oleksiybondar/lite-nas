@@ -1,9 +1,11 @@
 import { StandardDialog } from "@lite-nas/dialogs";
 import { FileSelectionDialog, FolderSelectionDialog } from "@lite-nas/file-browser";
 import { useLanguage } from "@lite-nas/language";
+import LanguageIcon from "@mui/icons-material/Language";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import InputAdornment from "@mui/material/InputAdornment";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -14,6 +16,7 @@ import { request } from "./api";
 import { useFriends } from "./FriendsContext";
 import { type GalleryLayoutMode, galleryLayoutModeSchema } from "./GalleryLayout";
 import { GalleryScanControls } from "./GalleryScanControls";
+import { GalleryTranslations } from "./GalleryTranslations";
 import type { GalleryItem } from "./gallery-model";
 import {
   addUserTag,
@@ -51,8 +54,10 @@ export function GalleryEditorDialog({
   const { getLabel } = useLanguage();
   const { loadAllFriends } = useFriends();
   const [kind, setKind] = useState<"ALBUM" | "COLLECTION">(gallery?.type ?? "ALBUM");
-  const [name, setName] = useState(gallery?.name ?? "");
-  const [description, setDescription] = useState(gallery?.description ?? "");
+  const [name, setName] = useState(gallery?.originalName ?? gallery?.name ?? "");
+  const [description, setDescription] = useState(
+    gallery?.originalDescription ?? gallery?.description ?? "",
+  );
   const [visibility, setVisibility] = useState<"PRIVATE" | "PUBLIC">(
     gallery?.visibility ?? "PUBLIC",
   );
@@ -87,8 +92,8 @@ export function GalleryEditorDialog({
     if (initializedFor.current === key) return;
     initializedFor.current = key;
     setKind(gallery?.type ?? "ALBUM");
-    setName(gallery?.name ?? "");
-    setDescription(gallery?.description ?? "");
+    setName(gallery?.originalName ?? gallery?.name ?? "");
+    setDescription(gallery?.originalDescription ?? gallery?.description ?? "");
     setVisibility(gallery?.visibility ?? "PUBLIC");
     setLayout(gallery?.wallRenderStrategy ?? "mosaic");
     setDirectory(gallery?.uploadDirectory ?? workingDir);
@@ -248,11 +253,41 @@ export function GalleryEditorDialog({
           )}
           <TextField
             label={getLabel("moments.editor.name")}
+            InputProps={
+              gallery?.nameLanguage
+                ? {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <LanguageIcon
+                          titleAccess={getLabel(
+                            `moments.translation.language.${gallery.nameLanguage}`,
+                          )}
+                        />
+                      </InputAdornment>
+                    ),
+                  }
+                : undefined
+            }
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
           <TextField
             label={getLabel("moments.editor.description")}
+            InputProps={
+              gallery?.descriptionLanguage
+                ? {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <LanguageIcon
+                          titleAccess={getLabel(
+                            `moments.translation.language.${gallery.descriptionLanguage}`,
+                          )}
+                        />
+                      </InputAdornment>
+                    ),
+                  }
+                : undefined
+            }
             multiline
             minRows={3}
             value={description}
@@ -391,6 +426,15 @@ export function GalleryEditorDialog({
               galleryId={gallery.id}
               open={open}
               kind="VECTOR"
+            />
+          )}
+          {gallery && <GalleryTranslations galleryId={gallery.id} open={open} />}
+          {gallery && (
+            <GalleryScanControls
+              key={`${gallery.id}-translation`}
+              galleryId={gallery.id}
+              open={open}
+              kind="TRANSLATION"
             />
           )}
           {error && <Alert severity="error">{error}</Alert>}

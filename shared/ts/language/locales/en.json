@@ -769,7 +769,8 @@
       "lastError": "Last error",
       "blip": "BLIP image captions",
       "embedding": "Text embeddings",
-      "adminOnly": "This page is available to administrators only."
+      "adminOnly": "This page is available to administrators only.",
+      "translate": "OPUS translations"
     },
     "feed": {
       "searchSubmit": "Search",
@@ -941,7 +942,11 @@
         "partial": "Partially completed",
         "failed": "Failed",
         "cancelled": "Cancelled"
-      }
+      },
+      "translations": "Translations",
+      "descriptionTranslations": "Translate the gallery name, description, user tags, and image captions. Manual corrections are preserved.",
+      "generateTranslations": "Translate gallery text and captions",
+      "forceTranslations": "Force translate model values"
     },
     "viewer": {
       "download": "Download original file",
@@ -1126,6 +1131,24 @@
       "loadFailed": "Could not load background tasks.",
       "actionFailed": "Could not update the task queue.",
       "cleared": "Cleared {count} pending tasks."
+    },
+    "translation": {
+      "title": "Gallery translations",
+      "name": "Name",
+      "description": "Description",
+      "original": "Original",
+      "save": "Save",
+      "manual": "Manually edited",
+      "model": "Machine translated",
+      "needsReview": "Review after source change",
+      "failed": "Could not load or save translations.",
+      "language": {
+        "en": "English",
+        "uk": "Ukrainian",
+        "da": "Danish",
+        "unknown": "Unknown language"
+      },
+      "tag": "Tag"
     }
   },
   "dialogs": {

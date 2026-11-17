@@ -63,7 +63,7 @@ type scanIDInput struct {
 type scanListInput struct {
 	GalleryAuth
 	ID     string `path:"galleryId" format:"uuid"`
-	Kind   string `query:"kind" enum:"MEDIA,CAPTION,VECTOR"`
+	Kind   string `query:"kind" enum:"MEDIA,CAPTION,VECTOR,TRANSLATION"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100"`
 	Offset int    `query:"offset" minimum:"0" maximum:"100000"`
 }
@@ -96,21 +96,22 @@ type activeScan struct {
 
 // scanManager bounds concurrent work and owns user-token renewal.
 type scanManager struct {
-	store             *galleryStore
-	auth              browserauth.AuthService
-	files             fileServiceClient
-	grants            subjectLookup
-	mu                sync.Mutex
-	active            map[string]*activeScan
-	queue             []queuedTask
-	queueChanged      chan struct{}
-	seats             chan struct{}
-	places            *cityIndex
-	tokens            *servicetoken.Manager
-	automaticCaptions bool
-	automaticMedia    bool
-	automaticVectors  bool
-	allowParallel     bool
+	store                 *galleryStore
+	auth                  browserauth.AuthService
+	files                 fileServiceClient
+	grants                subjectLookup
+	mu                    sync.Mutex
+	active                map[string]*activeScan
+	queue                 []queuedTask
+	queueChanged          chan struct{}
+	seats                 chan struct{}
+	places                *cityIndex
+	tokens                *servicetoken.Manager
+	automaticCaptions     bool
+	automaticMedia        bool
+	automaticVectors      bool
+	automaticTranslations bool
+	allowParallel         bool
 }
 
 // newScanManager creates the bounded scan worker state.
@@ -129,6 +130,7 @@ func mountScanRoutes(api huma.API, c galleryController) {
 	huma.Post(api, "/api/galleries/{galleryId}/scans", c.startScan)
 	huma.Post(api, "/api/galleries/{galleryId}/caption-scans", c.startCaptionScan)
 	huma.Post(api, "/api/galleries/{galleryId}/vector-scans", c.startVectorScan)
+	huma.Post(api, "/api/galleries/{galleryId}/translations/translate", c.startTranslationScan)
 	huma.Get(api, "/api/galleries/{galleryId}/scans", c.listScans)
 	huma.Get(api, "/api/scans/{scanId}", c.getScan)
 	huma.Delete(api, "/api/scans/{scanId}", c.cancelScan)
@@ -189,7 +191,7 @@ const scanColumns = `id,gallery_id,requested_by,kind,triggered_by,force,source_v
 
 // lookupScan enforces same-user polling and hides other users' job IDs.
 func (c galleryController) lookupScan(ctx context.Context, id, user string) (scanJob, error) {
-	job, owner, err := scanFromRow(c.store.db.QueryRowContext(ctx, `SELECT `+scanColumns+` FROM media_scan_jobs WHERE id=? UNION ALL SELECT `+scanColumns+` FROM vector_scan_jobs WHERE id=?`, id, id))
+	job, owner, err := scanFromRow(c.store.db.QueryRowContext(ctx, `SELECT `+scanColumns+` FROM media_scan_jobs WHERE id=? UNION ALL SELECT `+scanColumns+` FROM vector_scan_jobs WHERE id=? UNION ALL SELECT `+scanColumns+` FROM translation_scan_jobs WHERE id=?`, id, id, id))
 	if errors.Is(err, sql.ErrNoRows) || owner != user {
 		return scanJob{}, huma.Error404NotFound("scan not found")
 	}
@@ -249,7 +251,7 @@ func (c galleryController) listScans(ctx context.Context, input *scanListInput) 
 	if limit == 0 {
 		limit = 50
 	}
-	rows, err := c.store.db.QueryContext(ctx, `SELECT `+scanColumns+` FROM (SELECT `+scanColumns+` FROM media_scan_jobs UNION ALL SELECT `+scanColumns+` FROM vector_scan_jobs) WHERE gallery_id=? AND requested_by=? AND (?='' OR kind=?) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, input.ID, user, input.Kind, input.Kind, limit, input.Offset)
+	rows, err := c.store.db.QueryContext(ctx, `SELECT `+scanColumns+` FROM (SELECT `+scanColumns+` FROM media_scan_jobs UNION ALL SELECT `+scanColumns+` FROM vector_scan_jobs UNION ALL SELECT `+scanColumns+` FROM translation_scan_jobs) WHERE gallery_id=? AND requested_by=? AND (?='' OR kind=?) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, input.ID, user, input.Kind, input.Kind, limit, input.Offset)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("scan history failed")
 	}
@@ -449,7 +451,7 @@ func (m *scanManager) cancel(galleryID, jobID string) {
 			task := m.queue[index]
 			m.queue = append(m.queue[:index], m.queue[index+1:]...)
 			m.failQueuedTask(task.job, "cancelled before execution")
-			if task.job.Kind != "VECTOR" {
+			if task.job.Kind != "VECTOR" && task.job.Kind != "TRANSLATION" {
 				go m.cleanJobGrant(task.job.ID)
 			}
 			return
@@ -591,6 +593,8 @@ func (m *scanManager) release(job scanJob) {
 	statusTable := "media_scan_jobs"
 	if job.Kind == "VECTOR" {
 		statusTable = "vector_scan_jobs"
+	} else if job.Kind == "TRANSLATION" {
+		statusTable = "translation_scan_jobs"
 	}
 	if err := m.store.db.QueryRow(`SELECT status FROM `+statusTable+` WHERE id=?`, job.ID).Scan(&status); err != nil {
 		slog.Warn("completed Moments scan status unavailable", "job_id", job.ID, "error", err)
@@ -621,6 +625,11 @@ func (m *scanManager) release(job scanJob) {
 	if job.Kind == "CAPTION" && status == "COMPLETED" && (!automatic || followVector) && m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
 		if _, err := m.startVector(job.GalleryID, m.jobOwner(job.ID), m.jobTrigger(job.ID)); err != nil {
 			slog.Warn("caption vectors could not be scheduled", "gallery_id", job.GalleryID, "error", err)
+		}
+	}
+	if job.Kind == "CAPTION" && (status == "COMPLETED" || status == "PARTIAL") && m.automaticTranslations {
+		if _, err := m.startTranslation(job.GalleryID, m.jobOwner(job.ID), "service", false); err != nil {
+			slog.Warn("caption translations deferred to periodic scan", "gallery_id", job.GalleryID, "error", err)
 		}
 	}
 }

@@ -17,8 +17,8 @@ usage() {
 	cat <<'MSG'
 Usage: scripts/build-moments-model-images.sh [--package-arch=amd64|arm64] [--version=VERSION] [--output-dir=PATH]
 
-Builds the Ubuntu 26.04 shared Python/ONNX base, then its captions and vectors
-children for one target architecture. Exports all three tagged images in one
+Builds shared Python/ONNX and PyTorch bases, then the captions, vectors, and
+translate service images for one target architecture. Exports only service images in one
 compressed archive with shared layers stored once.
 MSG
 }
@@ -60,10 +60,11 @@ if [ -z "$package_version" ]; then
 fi
 mkdir -p "$output_dir"
 docker_arch="$package_arch"
-base_image_tag="$(moments.imageTag "$package_version" models-base)"
-staging_base_image_tag="lite-nas/moments-models-base:1.0.0"
+base_image_tag="lite-nas/moments-models-base:1.0.0"
+pytorch_image_tag="lite-nas/moments-models-pytorch:1.0.0"
 captions_image_tag="$(moments.imageTag "$package_version" captions)"
 vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
+translate_image_tag="$(moments.imageTag "$package_version" translate)"
 archive_path="$output_dir/moments-model-images-$package_arch.tar.zst"
 temporary_tar="$(mktemp "$output_dir/moments-model-images-$package_arch.XXXXXX.tar")"
 trap 'rm -f -- "$temporary_tar"' EXIT
@@ -73,10 +74,16 @@ docker build \
 	--platform "linux/$docker_arch" \
 	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
 	--tag "$base_image_tag" \
-	--tag "$staging_base_image_tag" \
 	"$LITE_NAS_REPO_ROOT/services/moments"
 
-for model_service in captions vectors; do
+docker build \
+	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-pytorch/Dockerfile" \
+	--platform "linux/$docker_arch" \
+	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
+	--tag "$pytorch_image_tag" \
+	"$LITE_NAS_REPO_ROOT/services/moments"
+
+for model_service in captions vectors translate; do
 	docker build \
 		--file "$LITE_NAS_REPO_ROOT/docker/moments-$model_service/Dockerfile" \
 		--platform "linux/$docker_arch" \
@@ -87,15 +94,16 @@ done
 
 if [ "${LITE_NAS_DOCKER_SECURITY_SCAN:-0}" = "1" ]; then
 	"$LITE_NAS_REPO_ROOT/scripts/ci/docker-analysis.sh" images \
-		"$base_image_tag" "$captions_image_tag" "$vectors_image_tag"
+		"$base_image_tag" "$pytorch_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 fi
 
-docker image save --output "$temporary_tar" "$captions_image_tag" "$vectors_image_tag"
+# Keep intermediate base tags local only; the child images retain their layers.
+docker image rm "$base_image_tag" "$pytorch_image_tag"
+docker image save --output "$temporary_tar" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"
 docker image rm \
-	"$base_image_tag" \
-	"$staging_base_image_tag" \
 	"$captions_image_tag" \
-	"$vectors_image_tag"
-log.info "Built captions and vectors images and wrote $archive_path"
+	"$vectors_image_tag" \
+	"$translate_image_tag"
+log.info "Built captions, vectors, and translate images and wrote $archive_path"
 log.info "Removed the exported Moments Docker images from the local image store."

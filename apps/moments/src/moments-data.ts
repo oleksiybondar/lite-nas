@@ -1,4 +1,5 @@
 import { directoryListingSchema, fileServicePath, hostPathSchema } from "@lite-nas/file-browser";
+import { type Language, languageSchema, loadLocalLanguage } from "@lite-nas/language";
 import { z } from "zod";
 import { momentsApiPath, request } from "./api";
 import {
@@ -11,13 +12,17 @@ import {
   friendsSchema,
   type GalleryRecord,
   type GalleryScan,
+  type GalleryTranslations,
   galleryListSchema,
   galleryScanKindSchema,
   galleryScanSchema,
   galleryScansSchema,
   gallerySchema,
   gallerySearchSchema,
+  galleryTranslationsSchema,
   shareUsernameSchema,
+  type TagTranslations,
+  tagTranslationsSchema,
   updateGallerySchema,
   userTagInputSchema,
   userTagsSchema,
@@ -31,6 +36,90 @@ export async function listFriends(): Promise<z.infer<typeof friendsSchema>["item
     items.push(...(await listFriendsPage(page, 500, "")).items);
   }
   return friendsSchema.parse({ items }).items;
+}
+
+/** Queues the offline translation pass with the same force policy as caption scans. */
+export async function startTranslationScan(
+  galleryId: string,
+  force: boolean,
+): Promise<GalleryScan> {
+  return galleryScanSchema.parse(
+    await readJson(
+      momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/translations/translate`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force: z.boolean().parse(force) }),
+      },
+    ),
+  );
+}
+
+/** Loads source languages and saved manual or model gallery text. */
+export async function loadGalleryTranslations(galleryId: string): Promise<GalleryTranslations> {
+  return galleryTranslationsSchema.parse(
+    await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/translations`)),
+  );
+}
+
+/** Saves one or both human-corrected fields in a target language. */
+export async function saveGalleryTranslation(
+  galleryId: string,
+  language: Language,
+  values: { name?: string; description?: string },
+): Promise<GalleryTranslations> {
+  const parsed = z
+    .object({
+      name: z.string().min(1).max(160).optional(),
+      description: z.string().max(4000).optional(),
+    })
+    .refine((value) => value.name !== undefined || value.description !== undefined)
+    .parse(values);
+  return galleryTranslationsSchema.parse(
+    await readJson(
+      momentsApiPath(
+        `/api/galleries/${z.uuid().parse(galleryId)}/translations/${languageSchema.parse(language)}`,
+      ),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      },
+    ),
+  );
+}
+
+/** Loads all stored language values for one gallery-owned tag. */
+export async function loadTagTranslations(
+  galleryId: string,
+  tagId: string,
+): Promise<TagTranslations> {
+  return tagTranslationsSchema.parse(
+    await readJson(
+      momentsApiPath(
+        `/api/galleries/${z.uuid().parse(galleryId)}/user-tags/${z.uuid().parse(tagId)}/translations`,
+      ),
+    ),
+  );
+}
+
+/** Saves a human-corrected tag translation. */
+export async function saveTagTranslation(
+  galleryId: string,
+  tagId: string,
+  language: Language,
+  value: string,
+): Promise<void> {
+  await readJson(
+    momentsApiPath(
+      `/api/galleries/${z.uuid().parse(galleryId)}/user-tags/${z.uuid().parse(tagId)}/translations/${languageSchema.parse(language)}`,
+    ),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: z.string().min(1).max(160).parse(value) }),
+    },
+  );
 }
 
 /** Returns one server-filtered page of saved contacts with validated pagination. */
@@ -108,10 +197,19 @@ export async function listGalleries(
   page: number,
   ownerId?: string,
   filters: z.input<typeof gallerySearchSchema> = {},
-  options: { mediaOffset?: number; signal?: AbortSignal; disableE5Vectors?: boolean } = {},
+  options: {
+    mediaOffset?: number;
+    signal?: AbortSignal;
+    disableE5Vectors?: boolean;
+    lang?: Language;
+  } = {},
 ): Promise<z.infer<typeof galleryListSchema>> {
   const parsedPage = z.number().int().positive().max(100000).parse(page);
-  const query = new URLSearchParams({ page: String(parsedPage), size: "50" });
+  const query = new URLSearchParams({
+    page: String(parsedPage),
+    size: "50",
+    lang: languageSchema.parse(options.lang ?? loadLocalLanguage()),
+  });
   if (ownerId) query.set("ownerId", z.string().min(1).max(160).parse(ownerId));
   if (options.mediaOffset !== undefined)
     query.set(
@@ -126,9 +224,14 @@ export async function listGalleries(
 }
 
 /** Loads one gallery after validating its identifier. */
-export async function getGallery(id: string): Promise<GalleryRecord> {
+export async function getGallery(
+  id: string,
+  lang: Language = loadLocalLanguage(),
+): Promise<GalleryRecord> {
   return gallerySchema.parse(
-    await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(id)}`)),
+    await readJson(
+      `${momentsApiPath(`/api/galleries/${z.uuid().parse(id)}`)}?lang=${languageSchema.parse(lang)}`,
+    ),
   );
 }
 

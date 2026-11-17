@@ -16,6 +16,7 @@ const kindKeys: Record<GalleryScan["kind"], string> = {
   MEDIA: "moments.scan.media",
   CAPTION: "moments.scan.captions",
   VECTOR: "moments.scan.vectors",
+  TRANSLATION: "moments.scan.translations",
 };
 
 /** Gives the header button the first job's album, kind, and progress. */

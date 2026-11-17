@@ -1,5 +1,7 @@
 import { useLanguage } from "@lite-nas/language";
 import EditIcon from "@mui/icons-material/Edit";
+import LanguageIcon from "@mui/icons-material/Language";
+import Box from "@mui/material/Box";
 import Card from "@mui/material/Card";
 import CardActionArea from "@mui/material/CardActionArea";
 import CardContent from "@mui/material/CardContent";
@@ -87,9 +89,23 @@ export const GalleryFeedCard = ({
             "&:last-child": { pb: 2 },
           }}
         >
-          <Typography variant="h6" noWrap>
-            {gallery.name}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+            <Typography variant="h6" noWrap sx={{ minWidth: 0 }}>
+              {gallery.name}
+            </Typography>
+            {gallery.nameLanguage && (
+              <Tooltip
+                title={`${getLabel("moments.translation.original")}: ${getLabel(`moments.translation.language.${gallery.nameLanguage}`)}`}
+                arrow
+              >
+                <LanguageIcon
+                  color="action"
+                  fontSize="small"
+                  aria-label={getLabel(`moments.translation.language.${gallery.nameLanguage}`)}
+                />
+              </Tooltip>
+            )}
+          </Box>
           <Typography variant="body2" color="text.secondary">
             {typeLabel} · {visibility}
           </Typography>

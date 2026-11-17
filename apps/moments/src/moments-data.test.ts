@@ -7,6 +7,7 @@ import {
   createGallery,
   deleteGallery,
   galleryFiles,
+  getGallery,
   getGalleryScan,
   latestGalleryScan,
   listActiveGalleryScans,
@@ -213,7 +214,31 @@ test("gallery feed requests the owner's paged backend results", async () => {
   );
   vi.stubGlobal("fetch", fetchMock);
   await listGalleries(2, "alice");
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/galleries?page=2&size=50&ownerId=alice");
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/galleries?page=2&size=50&lang=en&ownerId=alice");
+});
+
+test("gallery feed sends the selected Ukrainian language", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        items: [],
+        metadata: { page: 1, size: 50, total_count: 0, total_pages: 0 },
+      }),
+      { status: 200 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  await listGalleries(1, undefined, {}, { lang: "uk" });
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/galleries?page=1&size=50&lang=uk");
+});
+
+test("gallery detail sends the selected Danish language", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify(gallery), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await getGallery(gallery.id, "da");
+  expect(fetchMock.mock.calls[0][0]).toBe(`/api/galleries/${gallery.id}?lang=da`);
 });
 
 test("gallery search validates linked galleries on an image match", async () => {
@@ -262,7 +287,9 @@ test("image results use their own pagination offset", async () => {
   );
   vi.stubGlobal("fetch", fetchMock);
   await listGalleries(1, undefined, { q: "dog" }, { mediaOffset: 50 });
-  expect(fetchMock.mock.calls[0][0]).toBe("/api/galleries?page=1&size=50&mediaOffset=50&q=dog");
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    "/api/galleries?page=1&size=50&lang=en&mediaOffset=50&q=dog",
+  );
 });
 
 test("gallery search sends supported filters to the backend", async () => {
@@ -278,7 +305,7 @@ test("gallery search sends supported filters to the backend", async () => {
   vi.stubGlobal("fetch", fetchMock);
   await listGalleries(1, undefined, { q: "beach", type: "ALBUM", visibility: "PUBLIC" });
   expect(fetchMock.mock.calls[0][0]).toBe(
-    "/api/galleries?page=1&size=50&q=beach&type=ALBUM&visibility=PUBLIC",
+    "/api/galleries?page=1&size=50&lang=en&q=beach&type=ALBUM&visibility=PUBLIC",
   );
 });
 
@@ -295,7 +322,7 @@ test("gallery search sends media choices as repeated query values", async () => 
   vi.stubGlobal("fetch", fetchMock);
   await listGalleries(1, undefined, { mediaType: ["IMAGE", "VIDEO"] });
   expect(fetchMock.mock.calls[0][0]).toBe(
-    "/api/galleries?page=1&size=50&mediaType=IMAGE&mediaType=VIDEO",
+    "/api/galleries?page=1&size=50&lang=en&mediaType=IMAGE&mediaType=VIDEO",
   );
 });
 

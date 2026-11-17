@@ -93,6 +93,7 @@ deploy_runtime_files_without_start() {
 	local load_writer_profile="$1"
 	local captions_image_tag=""
 	local vectors_image_tag=""
+	local translate_image_tag=""
 	deploy.authService.deploy "$PACKAGE_ROOT/auth-service" 0
 	deploy.rbacService.deploy "$PACKAGE_ROOT/rbac-service" 0
 	deploy.systemLoggingManager.deploy "$PACKAGE_ROOT/system-logging-manager" 0
@@ -118,8 +119,9 @@ deploy_runtime_files_without_start() {
 	deploy.webGateway.deploy "$PACKAGE_ROOT/web-gateway" 0
 	captions_image_tag="$(cat "$PACKAGE_ROOT/moments-captions-image-tag")"
 	vectors_image_tag="$(cat "$PACKAGE_ROOT/moments-vectors-image-tag")"
+	translate_image_tag="$(cat "$PACKAGE_ROOT/moments-translate-image-tag")"
 	deploy.moments.deploy "$PACKAGE_ROOT/moments" "$PACKAGE_ROOT/moments-assets" 0 \
-		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$captions_image_tag" "$vectors_image_tag"
+		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	deploy.backupRestore.deploy "$PACKAGE_ROOT/backup-restore" 0
 	deploy.installExecutable "$PACKAGE_ROOT/backup-restore-cli" /usr/libexec/lite-nas/backup-restore-cli root root
 	ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli
@@ -283,5 +285,10 @@ log.popTask
 
 # Re-exec once after the package has finished changing units and starting services.
 systemctl daemon-reexec
+
+deploy.moments.removeOldImages \
+	"$(cat "$PACKAGE_ROOT/moments-captions-image-tag")" \
+	"$(cat "$PACKAGE_ROOT/moments-vectors-image-tag")" \
+	"$(cat "$PACKAGE_ROOT/moments-translate-image-tag")"
 
 log.info "LiteNAS package runtime deployment completed."

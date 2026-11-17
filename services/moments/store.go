@@ -97,6 +97,57 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			UNIQUE(gallery_id,normalized_key)
 		)`,
 		`CREATE INDEX IF NOT EXISTS gallery_user_tags_gallery ON gallery_user_tags(gallery_id,value)`,
+		`CREATE TABLE IF NOT EXISTS gallery_text_languages (
+			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+			field TEXT NOT NULL CHECK(field IN ('name','description')),
+			language TEXT NOT NULL CHECK(language IN ('en','uk','da')),
+			source_hash TEXT NOT NULL,
+			PRIMARY KEY(gallery_id,field)
+		)`,
+		`CREATE TABLE IF NOT EXISTS gallery_text_translations (
+			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+			field TEXT NOT NULL CHECK(field IN ('name','description')),
+			language TEXT NOT NULL CHECK(language IN ('en','uk','da')),
+			value TEXT NOT NULL,
+			origin TEXT NOT NULL CHECK(origin IN ('MODEL','MANUAL')),
+			source_hash TEXT NOT NULL,
+			model_id TEXT,
+			needs_review INTEGER NOT NULL DEFAULT 0 CHECK(needs_review IN (0,1)),
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY(gallery_id,field,language)
+		)`,
+		`CREATE TABLE IF NOT EXISTS gallery_user_tag_languages (
+			tag_id TEXT PRIMARY KEY REFERENCES gallery_user_tags(id) ON DELETE CASCADE,
+			language TEXT NOT NULL CHECK(language IN ('en','uk','da')),
+			source_hash TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS gallery_user_tag_translations (
+			tag_id TEXT NOT NULL REFERENCES gallery_user_tags(id) ON DELETE CASCADE,
+			field TEXT NOT NULL DEFAULT 'value' CHECK(field='value'),
+			language TEXT NOT NULL CHECK(language IN ('en','uk','da')),
+			value TEXT NOT NULL,
+			origin TEXT NOT NULL CHECK(origin IN ('MODEL','MANUAL')),
+			source_hash TEXT NOT NULL,
+			model_id TEXT,
+			needs_review INTEGER NOT NULL DEFAULT 0 CHECK(needs_review IN (0,1)),
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY(tag_id,field,language)
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS gallery_name_translation_review AFTER UPDATE OF name ON galleries
+		 WHEN OLD.name<>NEW.name BEGIN
+		 UPDATE gallery_text_translations SET needs_review=1 WHERE gallery_id=NEW.id AND field='name' AND origin='MANUAL';
+		 DELETE FROM gallery_text_translations WHERE gallery_id=NEW.id AND field='name' AND origin='MODEL';
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS gallery_description_translation_review AFTER UPDATE OF description ON galleries
+		 WHEN OLD.description<>NEW.description BEGIN
+		 UPDATE gallery_text_translations SET needs_review=1 WHERE gallery_id=NEW.id AND field='description' AND origin='MANUAL';
+		 DELETE FROM gallery_text_translations WHERE gallery_id=NEW.id AND field='description' AND origin='MODEL';
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS gallery_tag_translation_review AFTER UPDATE OF value ON gallery_user_tags
+		 WHEN OLD.value<>NEW.value BEGIN
+		 UPDATE gallery_user_tag_translations SET needs_review=1 WHERE tag_id=NEW.id AND origin='MANUAL';
+		 DELETE FROM gallery_user_tag_translations WHERE tag_id=NEW.id AND origin='MODEL';
+		 END`,
 		`CREATE TABLE IF NOT EXISTS media_person_tags (
 			id TEXT PRIMARY KEY,
 			path TEXT NOT NULL REFERENCES media_files(path) ON DELETE CASCADE,
@@ -114,6 +165,20 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			model TEXT NOT NULL,
 			updated_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS media_caption_translations (
+			path TEXT NOT NULL REFERENCES media_captions(path) ON DELETE CASCADE,
+			language TEXT NOT NULL CHECK(language IN ('uk','da')),
+			caption TEXT NOT NULL,
+			search_key TEXT NOT NULL,
+			source_hash TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY(path,language)
+		)`,
+		`CREATE INDEX IF NOT EXISTS caption_translations_search ON media_caption_translations(search_key,path)`,
+		`CREATE TRIGGER IF NOT EXISTS caption_translation_invalidate AFTER UPDATE OF caption ON media_captions
+		 WHEN OLD.caption<>NEW.caption BEGIN
+		 DELETE FROM media_caption_translations WHERE path=NEW.path;
+		 END`,
 		`CREATE TABLE IF NOT EXISTS media_embeddings (
 			path TEXT PRIMARY KEY REFERENCES media_files(path) ON DELETE CASCADE,
 			model TEXT NOT NULL,
@@ -173,6 +238,26 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			error_summary TEXT
 		)`,
 		`CREATE INDEX IF NOT EXISTS vector_jobs_gallery ON vector_scan_jobs(gallery_id,created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS translation_scan_jobs (
+			id TEXT PRIMARY KEY,
+			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+			requested_by TEXT NOT NULL,
+			triggered_by TEXT NOT NULL,
+			kind TEXT NOT NULL DEFAULT 'TRANSLATION' CHECK(kind='TRANSLATION'),
+			force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1)),
+			source_version TEXT NOT NULL DEFAULT '',
+			follow_vector INTEGER NOT NULL DEFAULT 0 CHECK(follow_vector=0),
+			status TEXT NOT NULL,
+			total_items INTEGER,
+			processed_items INTEGER NOT NULL DEFAULT 0,
+			successful_items INTEGER NOT NULL DEFAULT 0,
+			failed_items INTEGER NOT NULL DEFAULT 0,
+			created_at TEXT NOT NULL,
+			started_at TEXT,
+			finished_at TEXT,
+			error_summary TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS translation_jobs_gallery ON translation_scan_jobs(gallery_id,created_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS caption_scan_paths (
 			job_id TEXT NOT NULL REFERENCES media_scan_jobs(id) ON DELETE CASCADE,
 			position INTEGER NOT NULL,

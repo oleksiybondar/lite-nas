@@ -47,6 +47,7 @@ type serviceConfig struct {
 	AutomaticCaptions            bool
 	AutomaticMedia               bool
 	AutomaticVectors             bool
+	AutomaticTranslations        bool
 	AllowParallelBackgroundTasks bool
 }
 
@@ -144,6 +145,14 @@ func loadConfig(path string) (serviceConfig, error) {
 		}
 		automaticVectors = value == "true"
 	}
+	automaticTranslations := true
+	if iniFile.Section("storage").HasKey("automatic_translations") {
+		value := iniFile.Section("storage").Key("automatic_translations").String()
+		if value != "true" && value != "false" {
+			return serviceConfig{}, errors.New("automatic_translations must be true or false")
+		}
+		automaticTranslations = value == "true"
+	}
 	allowParallelTasks := false
 	if iniFile.Section("storage").HasKey("allow_parallel_background_tasks") {
 		value := iniFile.Section("storage").Key("allow_parallel_background_tasks").String()
@@ -159,7 +168,7 @@ func loadConfig(path string) (serviceConfig, error) {
 	if err := validateListener(parsed.Host); err != nil {
 		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
 	}
-	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors, AllowParallelBackgroundTasks: allowParallelTasks}, nil
+	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors, AutomaticTranslations: automaticTranslations, AllowParallelBackgroundTasks: allowParallelTasks}, nil
 }
 
 // validateListener keeps the Moments API behind the local Nginx proxy.
@@ -234,6 +243,7 @@ func run(ctx context.Context, path string) error {
 	scans.automaticCaptions = cfg.AutomaticCaptions
 	scans.automaticMedia = cfg.AutomaticMedia
 	scans.automaticVectors = cfg.AutomaticVectors
+	scans.automaticTranslations = cfg.AutomaticTranslations
 	scans.allowParallel = cfg.AllowParallelBackgroundTasks
 	scans.grants = infra.Client
 	scans.tokens, err = servicetoken.NewManager(infra.Client, servicetoken.Options{Service: "lite-nas-moments"})
@@ -249,7 +259,7 @@ func run(ctx context.Context, path string) error {
 	if err := scans.resumeGrantJobs(ctx); err != nil {
 		return err
 	}
-	if cfg.AutomaticMedia || cfg.AutomaticCaptions || cfg.AutomaticVectors {
+	if cfg.AutomaticMedia || cfg.AutomaticCaptions || cfg.AutomaticVectors || cfg.AutomaticTranslations {
 		if err := scans.startAutomaticSearch(ctx); err != nil {
 			return err
 		}

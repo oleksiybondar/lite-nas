@@ -9,3 +9,6 @@
 !install_e5_model.py
 !smoke_embedding_model.py
 !upgrade_embedding_model.py
+!translate_text.py
+!translate_nats_service.py
+!install_translation_models.py

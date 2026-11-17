@@ -92,7 +92,11 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 			return nil, errors.New("gallery vectors are still being generated")
 		}
 	}
-	vector, err := semanticQueryVector(ctx, model, input.Q, queryVector)
+	query := input.Q
+	if input.englishQ != "" {
+		query = input.englishQ
+	}
+	vector, err := semanticQueryVector(ctx, model, query, queryVector)
 	if err != nil {
 		return nil, fmt.Errorf("semantic model failed: %w", err)
 	}
@@ -120,7 +124,9 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 // gallerySemanticCandidates applies the gallery list's visibility and filters before embedding metadata.
 func (c galleryController) gallerySemanticCandidates(ctx context.Context, user string, input *listGalleryInput, galleryID ...string) ([]gallerySemanticCandidate, error) {
 	query := `SELECT g.id,g.name,g.description,COALESCE((SELECT group_concat(value,'; ') FROM
-		(SELECT value FROM gallery_user_tags WHERE gallery_id=g.id ORDER BY value)), '')
+		(SELECT value FROM gallery_user_tags WHERE gallery_id=g.id ORDER BY value)), ''),
+		COALESCE((SELECT group_concat(value,'; ') FROM gallery_text_translations WHERE gallery_id=g.id),'') || '; ' ||
+		COALESCE((SELECT group_concat(tt.value,'; ') FROM gallery_user_tag_translations tt JOIN gallery_user_tags ut ON ut.id=tt.tag_id WHERE ut.gallery_id=g.id),'')
 		FROM galleries g WHERE (g.owner_id=? OR g.visibility='PUBLIC' OR EXISTS
 		(SELECT 1 FROM gallery_shares s WHERE s.gallery_id=g.id AND s.user_id=?))`
 	args := []any{user, user}
@@ -164,8 +170,8 @@ func (c galleryController) gallerySemanticCandidates(ctx context.Context, user s
 	candidates := []gallerySemanticCandidate{}
 	for rows.Next() {
 		var candidate gallerySemanticCandidate
-		var name, description, tags string
-		if err := rows.Scan(&candidate.id, &name, &description, &tags); err != nil {
+		var name, description, tags, translated string
+		if err := rows.Scan(&candidate.id, &name, &description, &tags, &translated); err != nil {
 			return nil, err
 		}
 		fullText := "name: " + name + "; tags: " + tags + "; description: " + description
@@ -174,7 +180,12 @@ func (c galleryController) gallerySemanticCandidates(ctx context.Context, user s
 			"; description: " + boundedEmbeddingText(description, 850)
 		key := searchKey(fullText)
 		candidate.lexical = matchesSearchTerms(key, searchKey(input.Q)) ||
-			matchesSearchTerms(key, ukrainianLatinKey(input.Q))
+			matchesSearchTerms(key, ukrainianLatinKey(input.Q)) ||
+			matchesSearchTerms(searchKey(translated), searchKey(input.Q))
+		if input.englishQ != "" {
+			candidate.lexical = candidate.lexical || matchesSearchTerms(key, searchKey(input.englishQ)) ||
+				matchesSearchTerms(searchKey(translated), searchKey(input.englishQ))
+		}
 		hash := sha256.Sum256([]byte(candidate.text))
 		candidate.hash = hex.EncodeToString(hash[:])
 		candidates = append(candidates, candidate)
@@ -258,7 +269,11 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 			return nil, errors.New("image vectors are still being generated")
 		}
 	}
-	vector, err := semanticQueryVector(ctx, model, input.Q, queryVector)
+	query := input.Q
+	if input.englishQ != "" {
+		query = input.englishQ
+	}
+	vector, err := semanticQueryVector(ctx, model, query, queryVector)
 	if err != nil {
 		return nil, fmt.Errorf("semantic model failed: %w", err)
 	}
@@ -341,7 +356,7 @@ func rankSemanticCandidates(candidates []semanticCandidate, query []float32) []s
 
 // semanticCandidates collects only files in galleries visible to the caller.
 func (c galleryController) semanticCandidates(ctx context.Context, user string, input *listGalleryInput, galleryID ...string) ([]semanticCandidate, error) {
-	query := `SELECT DISTINCT gm.path,COALESCE(mc.caption,'') FROM gallery_media gm JOIN galleries g ON g.id=gm.gallery_id
+	query := `SELECT DISTINCT gm.path,COALESCE(mc.caption,''),COALESCE((SELECT group_concat(ct.search_key,'; ') FROM media_caption_translations ct WHERE ct.path=gm.path),'') FROM gallery_media gm JOIN galleries g ON g.id=gm.gallery_id
 		LEFT JOIN media_captions mc ON mc.path=gm.path WHERE gm.media_type IN ('IMAGE','LIVE_PHOTO') AND
 		(g.owner_id=? OR g.visibility='PUBLIC' OR EXISTS (SELECT 1 FROM gallery_shares s WHERE s.gallery_id=g.id AND s.user_id=?))`
 	args := []any{user, user}
@@ -375,15 +390,17 @@ func (c galleryController) semanticCandidates(ctx context.Context, user string, 
 		return nil, err
 	}
 	candidates := []semanticCandidate{}
+	translatedKeys := []string{}
 	for rows.Next() {
 		var candidate semanticCandidate
-		var caption string
-		if err := rows.Scan(&candidate.path, &caption); err != nil {
+		var caption, translatedKey string
+		if err := rows.Scan(&candidate.path, &caption, &translatedKey); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		candidate.text = caption
 		candidates = append(candidates, candidate)
+		translatedKeys = append(translatedKeys, translatedKey)
 	}
 	err = rows.Err()
 	_ = rows.Close()
@@ -418,13 +435,12 @@ func (c galleryController) semanticCandidates(ctx context.Context, user string, 
 		if candidate.text == "" {
 			candidate.text = "image"
 		}
-		candidate.lexical = true
-		key := searchKey(candidate.text)
-		for _, term := range strings.Fields(searchKey(input.Q)) {
-			if !strings.Contains(key, term) {
-				candidate.lexical = false
-				break
-			}
+		queryKey := searchKey(input.Q)
+		candidate.lexical = matchesSearchTerms(searchKey(candidate.text), queryKey) || matchesSearchTerms(translatedKeys[index], queryKey)
+		if input.englishQ != "" {
+			englishKey := searchKey(input.englishQ)
+			candidate.lexical = candidate.lexical || matchesSearchTerms(searchKey(candidate.text), englishKey) ||
+				matchesSearchTerms(translatedKeys[index], englishKey)
 		}
 		hash := sha256.Sum256([]byte(candidate.text))
 		candidate.hash = hex.EncodeToString(hash[:])

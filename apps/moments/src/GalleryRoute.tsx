@@ -23,7 +23,7 @@ export function GalleryRoute({
   imageUiCooldownMs?: number;
   workingDir: string;
 }): ReactElement {
-  const { getLabel } = useLanguage();
+  const { getLabel, language } = useLanguage();
   const { id } = useParams();
   const navigate = useNavigate();
   const [gallery, setGallery] = useState<GalleryRecord | null>(null);
@@ -42,7 +42,7 @@ export function GalleryRoute({
     setGallery(null);
     setError(null);
     setLoading(true);
-    void getGallery(parsed.data)
+    void getGallery(parsed.data, language)
       .then((result) => {
         if (active) setGallery(result);
       })
@@ -55,7 +55,7 @@ export function GalleryRoute({
     return () => {
       active = false;
     };
-  }, [getLabel, id]);
+  }, [getLabel, id, language]);
 
   if (gallery)
     return (

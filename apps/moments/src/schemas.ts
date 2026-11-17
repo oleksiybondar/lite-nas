@@ -44,7 +44,7 @@ export const momentsConfigSchema = z.object({ workingDir: hostPathSchema });
 
 /** Runtime model worker facts returned by the administrator model API. */
 export const aiModelStatusSchema = z.object({
-  id: z.enum(["blip", "embedding"]),
+  id: z.enum(["blip", "embedding", "translate"]),
   name: z.string(),
   status: z.enum(["running", "failed", "disabled"]),
   version: z.string().optional(),
@@ -99,6 +99,10 @@ export const gallerySchema = z.object({
   type: z.enum(["ALBUM", "COLLECTION"]),
   name: z.string().min(1),
   description: z.string(),
+  originalName: z.string().optional(),
+  originalDescription: z.string().optional(),
+  nameLanguage: z.enum(["", "en", "uk", "da"]).optional(),
+  descriptionLanguage: z.enum(["", "en", "uk", "da"]).optional(),
   ownerId: z.string().min(1),
   visibility: z.enum(["PRIVATE", "PUBLIC"]),
   uploadDirectory: hostPathSchema.nullable(),
@@ -114,6 +118,8 @@ export const gallerySchema = z.object({
         type: z.enum(["AUTO", "USER"]),
         category: z.string(),
         value: z.string(),
+        originalValue: z.string().optional(),
+        sourceLanguage: z.enum(["en", "uk", "da"]).optional(),
         count: z.number().int().nonnegative(),
       }),
     )
@@ -128,7 +134,41 @@ export const galleryLocationNames = (gallery: GalleryRecord): string[] =>
   gallery.tags?.filter((tag) => tag.category === "LOCATION").map((tag) => tag.value) ?? [];
 
 /** Supported durable gallery scan jobs. */
-export const galleryScanKindSchema = z.enum(["MEDIA", "CAPTION", "VECTOR"]);
+export const galleryScanKindSchema = z.enum(["MEDIA", "CAPTION", "VECTOR", "TRANSLATION"]);
+
+/** Saved source and target text for a gallery field. */
+export const galleryTranslationsSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  nameLanguage: z.enum(["", "en", "uk", "da"]),
+  descriptionLanguage: z.enum(["", "en", "uk", "da"]),
+  translations: z.array(
+    z.object({
+      field: z.enum(["name", "description"]),
+      language: z.enum(["en", "uk", "da"]),
+      value: z.string(),
+      origin: z.enum(["MODEL", "MANUAL"]),
+      needsReview: z.boolean(),
+    }),
+  ),
+});
+export type GalleryTranslations = z.infer<typeof galleryTranslationsSchema>;
+
+/** Saved translations for one owner-authored gallery tag. */
+export const tagTranslationsSchema = z.object({
+  value: z.string(),
+  sourceLanguage: z.enum(["", "en", "uk", "da"]),
+  translations: z.array(
+    z.object({
+      field: z.literal("value"),
+      language: z.enum(["en", "uk", "da"]),
+      value: z.string(),
+      origin: z.enum(["MODEL", "MANUAL"]),
+      needsReview: z.boolean(),
+    }),
+  ),
+});
+export type TagTranslations = z.infer<typeof tagTranslationsSchema>;
 
 /** Durable owner-visible scan progress returned by Moments. */
 export const galleryScanSchema = z.object({

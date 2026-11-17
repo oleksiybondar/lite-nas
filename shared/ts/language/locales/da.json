@@ -769,7 +769,8 @@
       "lastError": "Seneste fejl",
       "blip": "BLIP-billedtekster",
       "embedding": "Tekstindlejringer",
-      "adminOnly": "Denne side er kun tilgængelig for administratorer."
+      "adminOnly": "Denne side er kun tilgængelig for administratorer.",
+      "translate": "OPUS-oversættelser"
     },
     "feed": {
       "searchSubmit": "Søg",
@@ -941,7 +942,11 @@
         "partial": "Delvist fuldført",
         "failed": "Mislykkedes",
         "cancelled": "Annulleret"
-      }
+      },
+      "translations": "Oversættelser",
+      "descriptionTranslations": "Oversæt galleriets navn, beskrivelse, egne tags og billedtekster. Manuelle rettelser bevares.",
+      "generateTranslations": "Oversæt galleritekst og billedtekster",
+      "forceTranslations": "Oversæt modelværdier igen"
     },
     "viewer": {
       "download": "Download originalfil",
@@ -1126,6 +1131,24 @@
       "loadFailed": "Baggrundsopgaver kunne ikke indlæses.",
       "actionFailed": "Opgavekøen kunne ikke opdateres.",
       "cleared": "{count} ventende opgaver ryddet."
+    },
+    "translation": {
+      "title": "Gallerioversættelser",
+      "name": "Navn",
+      "description": "Beskrivelse",
+      "original": "Original",
+      "save": "Gem",
+      "manual": "Rettet manuelt",
+      "model": "Maskinoversat",
+      "needsReview": "Gennemse efter ændring af originalen",
+      "failed": "Oversættelser kunne ikke indlæses eller gemmes.",
+      "language": {
+        "en": "Engelsk",
+        "uk": "Ukrainsk",
+        "da": "Dansk",
+        "unknown": "Ukendt sprog"
+      },
+      "tag": "Tag"
     }
   },
   "dialogs": {

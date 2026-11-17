@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, screen } from "@testing-library/react";
+import { useLanguage } from "@lite-nas/language";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { GalleryRoute } from "./GalleryRoute";
@@ -28,10 +29,21 @@ const gallery: GalleryRecord = {
   updatedAt: "2026-10-26T00:00:00Z",
 };
 
+/** Changes the active browser language through the same context as the selector. */
+function SwitchLanguage() {
+  const { setLanguage } = useLanguage();
+  return (
+    <button type="button" onClick={() => setLanguage("uk")}>
+      Use Ukrainian
+    </button>
+  );
+}
+
 /** Opens one browser route with the authenticated gallery loader. */
 function renderRoute(path: string): void {
   render(
     <MemoryRouter initialEntries={[path]}>
+      <SwitchLanguage />
       <Routes>
         <Route
           path="/galleries/:id"
@@ -45,6 +57,7 @@ function renderRoute(path: string): void {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.clear();
 });
 
 test("a direct gallery URL loads its saved gallery", async () => {
@@ -63,4 +76,15 @@ test("an inaccessible gallery URL shows an error", async () => {
   vi.mocked(getGallery).mockRejectedValue(new Error("forbidden"));
   renderRoute(`/galleries/${gallery.id}`);
   expect(await screen.findByText("Could not open this gallery.")).toBeTruthy();
+});
+
+test("switching language reloads an open gallery's saved translation", async () => {
+  vi.mocked(getGallery).mockImplementation(async (_id, language) => ({
+    ...gallery,
+    name: language === "uk" ? "Спільний альбом" : "Shared album",
+  }));
+  renderRoute(`/galleries/${gallery.id}`);
+  await screen.findByRole("heading", { name: "Shared album" });
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  expect(await screen.findByRole("heading", { name: "Спільний альбом" })).toBeTruthy();
 });

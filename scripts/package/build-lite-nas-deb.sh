@@ -101,7 +101,7 @@ Options:
   --backup-restore-cli-binary=PATH   Use an existing backup-restore-cli binary.
   --moments-binary=PATH              Use an existing Moments binary.
   --moments-assets=PATH              Use an existing Moments Vite build output.
-  --moments-model-images=PATH        Use the architecture-specific compressed captions and vectors images archive.
+  --moments-model-images=PATH        Use the architecture-specific compressed captions, vectors, and translate images archive.
   --resources-monitor-binary=PATH    Use an existing resources-monitor binary.
   --litenas-integrity-binary=PATH    Use an existing litenas-integrity binary.
   --mount-monitor-binary=PATH  Use an existing mount-monitor binary.
@@ -862,7 +862,8 @@ install -D -m 0644 "$moments_model_images_path" \
 	"$package_root/usr/libexec/lite-nas/moments-model-images.tar.zst"
 printf '%s\n' "$(moments.imageTag "$package_version" captions)" >"$package_root/usr/libexec/lite-nas/moments-captions-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" vectors)" >"$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
-chmod 0644 "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
+printf '%s\n' "$(moments.imageTag "$package_version" translate)" >"$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
+chmod 0644 "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag" "$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
 install -D -m 0755 "$resources_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor"
 install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"

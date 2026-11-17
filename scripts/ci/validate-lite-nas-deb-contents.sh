@@ -214,6 +214,7 @@ assert_cmd "Moments binary packaged" assert_executable usr/libexec/lite-nas/mome
 assert_cmd "Moments child image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
 assert_cmd "Moments captions image tag packaged" assert_file usr/libexec/lite-nas/moments-captions-image-tag
 assert_cmd "Moments vectors image tag packaged" assert_file usr/libexec/lite-nas/moments-vectors-image-tag
+assert_cmd "Moments translate image tag packaged" assert_file usr/libexec/lite-nas/moments-translate-image-tag
 assert_cmd "backup-restore binary packaged" assert_executable usr/libexec/lite-nas/backup-restore
 assert_cmd "backup-restore CLI packaged" assert_executable usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore CLI command linked" assert_symlink_target usr/bin/backup-restore-cli /usr/libexec/lite-nas/backup-restore-cli
@@ -336,9 +337,11 @@ assert_cmd "Moments Nginx host packaged" assert_file "$packaged_config_root/ngin
 assert_cmd "Moments embedded Nginx mount packaged" assert_file "$packaged_config_root/nginx/snippets/lite-nas-moments-embedded.conf"
 assert_cmd "admin Nginx site includes Moments mount" assert_file_contains "$packaged_config_root/nginx/sites-available/lite-nas-web-gateway.conf" 'include /etc/nginx/snippets/lite-nas-moments-embedded.conf;'
 assert_cmd "Moments AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments"
+assert_cmd "Moments translate AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments-translate-container"
 assert_cmd "Moments unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments.service"
 assert_cmd "Moments caption service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-captions.service"
 assert_cmd "Moments vector service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-vectors.service"
+assert_cmd "Moments translate service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-translate.service"
 assert_cmd "file-service.conf packaged" assert_file "$packaged_config_root/lite-nas/file-service.conf"
 assert_cmd "stream-service.conf packaged" assert_file "$packaged_config_root/lite-nas/stream-service.conf"
 assert_cmd "stream-service uses dedicated NATS certificate" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'lite-nas-stream-service/client.crt'

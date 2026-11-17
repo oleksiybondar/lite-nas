@@ -73,7 +73,7 @@ func (m *scanManager) popQueuedTask() (queuedTask, bool) {
 		if _, running := m.active[task.job.GalleryID]; running {
 			continue
 		}
-		if (task.job.Kind == "CAPTION" || task.job.Kind == "VECTOR") && m.hasActiveModelJobLocked(task.job.Kind) {
+		if (task.job.Kind == "CAPTION" || task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION") && m.hasActiveModelJobLocked(task.job.Kind) {
 			continue
 		}
 		m.queue = append(m.queue[:index], m.queue[index+1:]...)
@@ -104,7 +104,7 @@ func (m *scanManager) enqueueTask(task queuedTask) (scanJob, error) {
 	defer m.mu.Unlock()
 	if active := m.active[task.job.GalleryID]; active != nil {
 		if active.kind == task.job.Kind {
-			if task.job.Kind == "VECTOR" {
+			if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
 				m.deleteQueuedJob(task.job)
 			} else {
 				m.discardPreparedJob(task.job.ID)
@@ -122,12 +122,12 @@ func (m *scanManager) enqueueTask(task queuedTask) (scanJob, error) {
 				old := *queued
 				m.queue = append(m.queue[:index], m.queue[index+1:]...)
 				m.failQueuedTask(old.job, "overridden by a later user request")
-				if old.job.Kind != "VECTOR" {
+				if old.job.Kind != "VECTOR" && old.job.Kind != "TRANSLATION" {
 					go m.cleanJobGrant(old.job.ID)
 				}
 				break
 			}
-			if task.job.Kind == "VECTOR" {
+			if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
 				m.deleteQueuedJob(task.job)
 			} else {
 				m.discardPreparedJob(task.job.ID)
@@ -136,7 +136,7 @@ func (m *scanManager) enqueueTask(task queuedTask) (scanJob, error) {
 		}
 	}
 	if len(m.queue) >= 10000 {
-		if task.job.Kind == "VECTOR" {
+		if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
 			m.deleteQueuedJob(task.job)
 		} else {
 			m.discardPreparedJob(task.job.ID)
@@ -155,6 +155,8 @@ func (m *scanManager) deleteQueuedJob(job scanJob) {
 	table := "media_scan_jobs"
 	if job.Kind == "VECTOR" {
 		table = "vector_scan_jobs"
+	} else if job.Kind == "TRANSLATION" {
+		table = "translation_scan_jobs"
 	}
 	_, _ = m.store.db.Exec(`DELETE FROM `+table+` WHERE id=?`, job.ID)
 }
@@ -164,7 +166,7 @@ func (m *scanManager) executeQueuedTask(ctx context.Context, task queuedTask, re
 	if task.job.Kind == "CAPTION" {
 		timeout = captionJobLifetime
 	}
-	if task.job.Kind == "VECTOR" {
+	if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
 		timeout = 24 * time.Hour
 	}
 	var jobCtx context.Context
@@ -191,11 +193,15 @@ func (m *scanManager) executeQueuedTask(ctx context.Context, task queuedTask, re
 		m.runCaptionScan(jobCtx, task.job, task.user, task.job.Force, task.resume)
 	case "VECTOR":
 		m.runVectorScan(jobCtx, task.job, task.user)
+	case "TRANSLATION":
+		m.runTranslationScan(jobCtx, task.job, task.user)
 	}
 }
 
 func (m *scanManager) failQueuedTask(job scanJob, reason string) {
-	if job.Kind == "VECTOR" {
+	if job.Kind == "TRANSLATION" {
+		_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET status='FAILED',finished_at=?,error_summary=? WHERE id=?`, timestamp(), reason, job.ID)
+	} else if job.Kind == "VECTOR" {
 		_, _ = m.store.db.Exec(`UPDATE vector_scan_jobs SET status='FAILED',finished_at=?,error_summary=? WHERE id=?`, timestamp(), reason, job.ID)
 	} else {
 		m.finish(job.ID, "FAILED", reason)
@@ -283,7 +289,7 @@ func (m *scanManager) clearQueue() contract.QueueClearResponse {
 	m.mu.Unlock()
 	for _, task := range queued {
 		m.failQueuedTask(task.job, "cleared by administrator")
-		if task.job.Kind != "VECTOR" {
+		if task.job.Kind != "VECTOR" && task.job.Kind != "TRANSLATION" {
 			go m.cleanJobGrant(task.job.ID)
 		}
 	}
@@ -300,7 +306,7 @@ func (m *scanManager) publicQueueEntry(ctx context.Context, task queuedTask) (co
 
 func (m *scanManager) queueEntryForJob(ctx context.Context, id string) (contract.QueueEntry, error) {
 	var entry contract.QueueEntry
-	for _, table := range []string{"media_scan_jobs", "vector_scan_jobs"} {
+	for _, table := range []string{"media_scan_jobs", "vector_scan_jobs", "translation_scan_jobs"} {
 		err := m.store.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT j.id,j.gallery_id,g.name,j.kind,j.triggered_by,j.force,j.created_at FROM %s j JOIN galleries g ON g.id=j.gallery_id WHERE j.id=?`, table), id).Scan(&entry.ID, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt)
 		if err == nil {
 			return entry, nil

@@ -94,6 +94,7 @@ moments_assets=""
 moments_model_images=""
 moments_captions_image_tag=""
 moments_vectors_image_tag=""
+moments_translate_image_tag=""
 admin_panel_assets=""
 file_explorer_assets=""
 resources_monitor_binary=""
@@ -762,6 +763,7 @@ if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$syst
 	package_version="${LITE_NAS_PACKAGE_VERSION:-${package_version:-$(packageVersion.localAlpha)}}"
 	moments_captions_image_tag="$(moments.imageTag "$package_version" captions)"
 	moments_vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
+	moments_translate_image_tag="$(moments.imageTag "$package_version" translate)"
 
 	if [ -z "$admin_panel_assets" ]; then
 		"$ENTRYPOINT_DIR/build-admin-panel.sh" --output-dir="$tmp_dir/admin-panel-assets"
@@ -942,7 +944,7 @@ log.popTask
 
 log.pushTask "Deploying Moments service and frontend"
 deploy.moments.deploy "$moments_binary" "$moments_assets" "$should_start" \
-	"$moments_model_images" "$moments_captions_image_tag" "$moments_vectors_image_tag"
+	"$moments_model_images" "$moments_captions_image_tag" "$moments_vectors_image_tag" "$moments_translate_image_tag"
 log.popTask
 
 log.pushTask "Deploying system-logging-manager-cli app"

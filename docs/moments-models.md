@@ -1,9 +1,9 @@
 # Moments local models
 
-Moments uses two optional local models. BLIP generates captions for still images;
+Moments uses local caption, embedding, and translation models. BLIP generates captions for still images;
 the configured E5 or EmbeddingGemma model ranks photo search results from text
-already attached to those images. The Go Moments API coordinates two Python
-services over NATS request/reply. Captions and vectors run in separate, long-lived
+already attached to those images. The Go Moments API coordinates three Python
+services over NATS request/reply. Captions, vectors, and translation run in separate, long-lived
 containers, each built from its own architecture-specific Ubuntu 26.04 image.
 Missing model weights do not prevent Moments from serving galleries.
 
@@ -12,14 +12,31 @@ Missing model weights do not prevent Moments from serving galleries.
 | BLIP base (`Salesforce/blip-image-captioning-base`) | An owner starts a caption scan                  | One authorized still image at a time                 | A caption keyed by source path                        |
 | Multilingual E5 small (`intfloat/multilingual-e5-small`) | A visible gallery search needs semantic ranking | Search text and gallery or image metadata | A 384-value vector keyed by gallery or source path and text hash |
 | EmbeddingGemma 300M Q4 (`google/embeddinggemma-300m`) | A visible gallery search needs semantic ranking | Search text, gallery names, descriptions, user tags, image captions, source tags, and person names | A 768-value vector keyed by gallery or source path and text hash |
+| OPUS-MT (`Helsinki-NLP/opus-mt-{en,uk,da}` directions) | A gallery translation job runs | Gallery names, descriptions, owner tags, and BLIP captions | Editable gallery text and cached Ukrainian and Danish caption translations |
+
+The translate container uses four local OPUS direction models: Ukrainian to English,
+Danish to English, English to Ukrainian, and English to Danish. The original text
+remains unchanged. English is the pivot when the original is Ukrainian or Danish.
+BLIP captions originate in English; their Ukrainian and Danish translations are
+saved by source path. Search matches those translated captions, and photo results
+show the version for the selected UI language when it is available. A completed
+caption scan queues translation, and a changed BLIP caption invalidates its older
+translations before the next translation job runs.
+An owner can start `POST /api/galleries/{galleryId}/translations/translate` with
+`{"force":true}` to regenerate model values. Manual corrections are retained and
+marked for review when their source changes. The normal periodic Moments worker
+also queues missing or stale translations every three hours when
+`automatic_translations=true`.
 
 ## Installation and offline use
 
 The Debian package contains one compressed Docker archive for its target
-architecture (`amd64` or `arm64`). It includes the separately tagged captions
-and vectors child images. Docker includes their inherited shared Python/ONNX
-base layers in the archive; the base image is tagged separately only while
-building. Post-install loads the child images locally, so model services do not
+architecture (`amd64` or `arm64`). It includes the separately tagged captions,
+vectors, and translate service images. Vectors inherits the shared Python/ONNX
+base; captions and translate inherit a shared PyTorch layer on top of that base.
+The base and PyTorch images are build-only tags and are removed before export;
+their shared layers remain in the service image archive. Post-install loads the
+service images locally, so model services do not
 pull images at runtime. The shared image
 archive is compressed with zstd's maximum level (`--ultra -22`) to reduce the
 Debian package size. On the target, zstd decompression uses one thread, keeping
@@ -28,11 +45,12 @@ and low scheduling priority. The import completes before services can start.
 Child images contain only their service additions and no weights. Containers
 run as an
 unprivileged user, with a read-only root filesystem, separate AppArmor profiles,
-and read-only mounts for their own weights and NATS credentials. Both read the same
+and read-only mounts for their own weights and NATS credentials. All three read the same
 `/etc/lite-nas/moments.conf`; their TLS identities and NATS subject permissions
 are separate. The child images are tagged
 `lite-nas/moments-captions:<package-version>`,
-and `lite-nas/moments-vectors:<package-version>` on the build host and keep those
+`lite-nas/moments-vectors:<package-version>`, and
+`lite-nas/moments-translate:<package-version>` on the build host and keep those
 tags when loaded on the target. Debian version
 characters that Docker tags do not accept (`~`, `+`, and `:`) become `-`; the
 package records each resulting tag for its systemd unit.
@@ -42,7 +60,8 @@ files into the existing host locations. The BLIP files are installed at
 `/usr/local/lib/lite-nas/moments/blip-model`; E5's ONNX model is installed at
 `/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma's Q4 ONNX model and
 tokenizer are installed at
-`/usr/local/lib/lite-nas/moments/embeddinggemma-model`. The ONNX export is
+`/usr/local/lib/lite-nas/moments/embeddinggemma-model`. OPUS directions are installed under
+`/usr/local/lib/lite-nas/moments/opus-model/{en-uk,uk-en,en-da,da-en}`. The ONNX export is
 published by ONNX Community from [Google DeepMind's EmbeddingGemma
 weights](https://huggingface.co/google/embeddinggemma-300m). It is quantized for
 CPU inference and occupies about 220 MB with its tokenizer. The model is
@@ -54,8 +73,8 @@ from `/var/lib/lite-nas/moments/blip-model`; a cross-filesystem relocation needs
 one local copy.
 
 The production ZFS dataset mounted at `/usr/local/lib/lite-nas/moments` remains
-the source of truth for all weights. The captions container mounts only BLIP
-weights read-only. The vectors container can write only to its two ONNX model
+the source of truth for all weights. The captions and translate containers mount only their
+respective BLIP and OPUS weights read-only. The vectors container can write only to its two ONNX model
 directories so it can stage upstream updates; the systemd unit and AppArmor
 profile keep those write permissions inside its model paths. Weights are never
 copied into an image.

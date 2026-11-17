@@ -192,15 +192,17 @@ function ModelReloadButton({
   reloading: string | null;
   upgrading: string | null;
   reload: (id: "blip" | "embedding") => Promise<void>;
-}): ReactElement {
+}): ReactElement | null {
   const { getLabel } = useLanguage();
+  const modelId = model.id;
+  if (modelId === "translate") return null;
   const action = model.status === "failed" ? "start" : "reload";
   return (
     <Button
       data-test-class="ai-model-reload-button"
       data-test-name={model.id}
       disabled={!model.reloadSupported || reloading !== null || upgrading !== null}
-      onClick={() => void reload(model.id)}
+      onClick={() => void reload(modelId)}
       startIcon={<AutorenewRoundedIcon />}
       variant="outlined"
     >

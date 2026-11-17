@@ -1,4 +1,4 @@
-FROM lite-nas/moments-models-base:1.0.0
+FROM lite-nas/moments-models-pytorch:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments captions" \
@@ -8,8 +8,10 @@ ENV LITE_NAS_BLIP_MODEL_DIR=/usr/local/lib/lite-nas/moments/blip-model
 
 USER 0:0
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y python3-pil=12.1.1-2ubuntu1.5 python3-torch=2.9.1+dfsg-1~exp1ubuntu2 \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install --no-install-recommends -y python3-pil=12.1.1-2ubuntu1.5 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && /opt/lite-nas-models/bin/python -c 'import PIL, torch, transformers'
 
 COPY caption_image.py install_caption_model.py model_nats_service.py /opt/lite-nas/
 

@@ -59,7 +59,7 @@ export function GalleryFeed({
   searchSubmitCooldownMs: number;
   onOpen: (gallery: GalleryRecord) => void;
 }): ReactElement {
-  const { getLabel } = useLanguage();
+  const { getLabel, language } = useLanguage();
   const [items, setItems] = useState<GalleryRecord[]>([]);
   const [mediaMatches, setMediaMatches] = useState<MatchingMedia[]>([]);
   const [mediaTotal, setMediaTotal] = useState(0);
@@ -80,6 +80,16 @@ export function GalleryFeed({
   const [location, setLocation] = useState("");
   const sentinel = useRef<HTMLDivElement>(null);
   const requestVersion = useRef(0);
+  const previousLanguage = useRef(language);
+  useEffect(() => {
+    if (previousLanguage.current === language) return;
+    previousLanguage.current = language;
+    requestVersion.current += 1;
+    setPage(1);
+    setItems([]);
+    setMediaMatches([]);
+    setMediaTotal(0);
+  }, [language]);
   const resetFeed = (): void => {
     requestVersion.current += 1;
     setPage(1);
@@ -129,7 +139,7 @@ export function GalleryFeed({
         mediaType: mediaTypes.length > 0 ? mediaTypes : undefined,
         location: location.trim() || undefined,
       },
-      { signal: controller.signal, disableE5Vectors },
+      { signal: controller.signal, disableE5Vectors, lang: language },
     )
       .then((result) => {
         if (!active) return;
@@ -160,6 +170,7 @@ export function GalleryFeed({
     mediaTypes,
     location,
     disableE5Vectors,
+    language,
     getLabel,
   ]);
   useEffect(() => {
@@ -201,7 +212,7 @@ export function GalleryFeed({
           mediaType: mediaTypes.length > 0 ? mediaTypes : undefined,
           location: location.trim() || undefined,
         },
-        { mediaOffset: mediaMatches.length, disableE5Vectors },
+        { mediaOffset: mediaMatches.length, disableE5Vectors, lang: language },
       );
       if (version !== requestVersion.current) return;
       setMediaMatches((previous) => [...previous, ...(result.matchingMedia?.items ?? [])]);

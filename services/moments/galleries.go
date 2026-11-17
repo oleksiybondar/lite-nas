@@ -49,6 +49,10 @@ type galleryBody struct {
 	Type                string          `json:"type"`
 	Name                string          `json:"name"`
 	Description         string          `json:"description"`
+	OriginalName        string          `json:"originalName"`
+	OriginalDescription string          `json:"originalDescription"`
+	NameLanguage        string          `json:"nameLanguage"`
+	DescriptionLanguage string          `json:"descriptionLanguage"`
 	OwnerID             string          `json:"ownerId"`
 	Visibility          string          `json:"visibility"`
 	UploadDirectory     *string         `json:"uploadDirectory"`
@@ -99,15 +103,18 @@ type createGalleryInput struct {
 // galleryIDInput validates a gallery identifier and current-session credentials.
 type galleryIDInput struct {
 	GalleryAuth
-	ID string `path:"galleryId" format:"uuid"`
+	ID   string `path:"galleryId" format:"uuid"`
+	Lang string `query:"lang" enum:"en,uk,da"`
 }
 
 // listGalleryInput bounds search and pagination before querying SQLite.
 type listGalleryInput struct {
 	GalleryAuth
-	Page             int      `query:"page" default:"1" minimum:"1" maximum:"100000"`
-	Size             int      `query:"size" default:"50" minimum:"1" maximum:"500"`
-	Q                string   `query:"q" maxLength:"160"`
+	Lang             string `query:"lang" enum:"en,uk,da"`
+	Page             int    `query:"page" default:"1" minimum:"1" maximum:"100000"`
+	Size             int    `query:"size" default:"50" minimum:"1" maximum:"500"`
+	Q                string `query:"q" maxLength:"160"`
+	englishQ         string
 	DisableE5Vectors bool     `query:"disableE5Vectors"`
 	Type             []string `query:"type,explode"`
 	Visibility       []string `query:"visibility,explode"`
@@ -155,6 +162,7 @@ func mountGalleryRoutes(api huma.API, controller galleryController) {
 	mountThumbnailRoutes(api, controller)
 	mountResultRoutes(api, controller)
 	mountUserTagRoutes(api, controller)
+	mountTranslationRoutes(api, controller)
 	mountFriendRoutes(api, controller)
 }
 
@@ -247,6 +255,7 @@ func validateThumbnailGeneration(value json.RawMessage) error {
 func galleryView(g galleryRecord) galleryBody {
 	view := galleryBody{
 		ID: g.ID, Type: g.Type, Name: g.Name, Description: g.Description,
+		OriginalName: g.Name, OriginalDescription: g.Description,
 		OwnerID: g.OwnerID, Visibility: g.Visibility, WallStrategy: g.WallStrategy,
 		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
 	}
@@ -367,6 +376,7 @@ func (c galleryController) create(ctx context.Context, input *createGalleryInput
 	if err != nil {
 		return nil, huma.Error500InternalServerError("gallery creation failed")
 	}
+	c.queueTranslationAfterEdit(g.ID, owner)
 	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
 		if _, err := c.scans.startVector(g.ID, owner, owner); err != nil {
 			slog.Warn("new gallery vector job deferred to hourly scan", "gallery_id", g.ID, "error", err)
@@ -376,13 +386,18 @@ func (c galleryController) create(ctx context.Context, input *createGalleryInput
 }
 
 // galleryOutput attaches both tag sources to a gallery metadata response.
-func (c galleryController) galleryOutput(ctx context.Context, g galleryRecord) (*galleryOutput, error) {
+func (c galleryController) galleryOutput(ctx context.Context, g galleryRecord, language ...string) (*galleryOutput, error) {
 	tags, err := c.galleryTags(ctx, g.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("gallery tag lookup failed")
 	}
 	view := galleryView(g)
 	view.Tags = tags
+	if len(language) > 0 {
+		if err := c.localizeGallery(ctx, &view, language[0]); err != nil {
+			return nil, huma.Error500InternalServerError("gallery translation lookup failed")
+		}
+	}
 	return &galleryOutput{Body: view}, nil
 }
 
@@ -396,7 +411,7 @@ func (c galleryController) get(ctx context.Context, input *galleryIDInput) (*gal
 	if err != nil {
 		return nil, err
 	}
-	return c.galleryOutput(ctx, g)
+	return c.galleryOutput(ctx, g, input.Lang)
 }
 
 // list pages only galleries visible to the authenticated user.
@@ -425,6 +440,17 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			}
 			seen[value] = true
 		}
+	}
+	if input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.messaging != nil {
+		translationCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		language, detectErr := c.scans.detectTranslationLanguage(translationCtx, input.Q)
+		if detectErr == nil && language != "en" {
+			translated, translateErr := c.scans.translateMetadata(translationCtx, input.Q, language, "en")
+			if translateErr == nil && translated != "" && len(translated) <= 160 {
+				input.englishQ = translated
+			}
+		}
+		cancel()
 	}
 	page, size := input.Page, input.Size
 	if page == 0 {
@@ -467,12 +493,15 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	baseArgs := append([]any(nil), args...)
 	if input.Q != "" {
 		where += ` AND (instr(lower(g.name),lower(?))>0 OR instr(lower(g.description),lower(?))>0
+			OR EXISTS (SELECT 1 FROM gallery_text_translations gt WHERE gt.gallery_id=g.id AND instr(lower(gt.value),lower(?))>0)
 			OR EXISTS (SELECT 1 FROM gallery_user_tags ut WHERE ut.gallery_id=g.id AND instr(ut.normalized_key,?)>0)
+			OR EXISTS (SELECT 1 FROM gallery_user_tags ut JOIN gallery_user_tag_translations tt ON tt.tag_id=ut.id WHERE ut.gallery_id=g.id AND instr(lower(tt.value),lower(?))>0)
 			OR EXISTS (SELECT 1 FROM gallery_media gm JOIN media_file_tags mt ON mt.path=gm.path JOIN tags t ON t.id=mt.tag_id WHERE gm.gallery_id=g.id AND instr(t.search_key,?)>0)
 			OR EXISTS (SELECT 1 FROM gallery_media gm JOIN media_person_tags pt ON pt.path=gm.path WHERE gm.gallery_id=g.id AND instr(pt.search_key,?)>0)
-			OR EXISTS (SELECT 1 FROM gallery_media gm JOIN media_captions mc ON mc.path=gm.path WHERE gm.gallery_id=g.id AND instr(mc.search_key,?)>0)`
+			OR EXISTS (SELECT 1 FROM gallery_media gm JOIN media_captions mc ON mc.path=gm.path WHERE gm.gallery_id=g.id AND instr(mc.search_key,?)>0)
+			OR EXISTS (SELECT 1 FROM gallery_media gm JOIN media_caption_translations ct ON ct.path=gm.path WHERE gm.gallery_id=g.id AND instr(ct.search_key,?)>0)`
 		key := norm.NFC.String(strings.ToLower(input.Q))
-		args = append(args, input.Q, input.Q, key, searchKey(input.Q), searchKey(input.Q), searchKey(input.Q))
+		args = append(args, input.Q, input.Q, input.Q, key, input.Q, searchKey(input.Q), searchKey(input.Q), searchKey(input.Q), searchKey(input.Q))
 		latinKey := ukrainianLatinKey(input.Q)
 		if latinKey != searchKey(input.Q) {
 			where += ` OR instr(lower(g.name),?)>0 OR instr(lower(g.description),?)>0
@@ -538,6 +567,9 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			return nil, huma.Error500InternalServerError("gallery tag lookup failed")
 		}
 		output.Body.Items[index].Tags = tags
+		if err := c.localizeGallery(ctx, &output.Body.Items[index], input.Lang); err != nil {
+			return nil, huma.Error500InternalServerError("gallery translation lookup failed")
+		}
 	}
 	if err := c.searchMedia(ctx, user, input, &output.Body.MatchingMedia, &queryVector); err != nil {
 		return nil, err
@@ -621,6 +653,9 @@ func (c galleryController) patch(ctx context.Context, input *patchGalleryInput) 
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, huma.Error500InternalServerError("gallery update failed")
+	}
+	if input.Body.Name != nil || input.Body.Description != nil {
+		c.queueTranslationAfterEdit(g.ID, user)
 	}
 	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
 		if _, err := c.scans.startVector(g.ID, user, user); err != nil {

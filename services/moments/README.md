@@ -192,8 +192,11 @@ cached vectors on the next semantic search.
 Gallery vectors are stored separately from path-keyed image vectors and are
 removed when their gallery is deleted. E5 uses query and passage prefixes;
 EmbeddingGemma uses search-query and retrieval-document prefixes. Both models
-perform local cross-language semantic matching; neither translates queries or
-rewrites captions.
+perform local cross-language semantic matching. When the translation service is
+available, search detects Ukrainian or Danish queries and translates them to
+English for vector ranking while retaining the original query for text matches.
+An unavailable translation service leaves the original query in use. Search
+does not rewrite captions.
 Search continues with text matching if the vector service is unavailable,
 busy, or fails. Set `embedding_script=` to disable it. Model weights are not
 Debian archive packages, so deployment still downloads the model files to the

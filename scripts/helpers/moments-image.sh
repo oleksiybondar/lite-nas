@@ -7,7 +7,7 @@ moments.imageTag() {
 	local image_version="${package_version//[~+:]/-}"
 	case "$model_service" in
 	models-base) image_name=lite-nas/moments-models-base ;;
-	captions | vectors) image_name="lite-nas/moments-$model_service" ;;
+	captions | vectors | translate) image_name="lite-nas/moments-$model_service" ;;
 	*)
 		log.error "Unknown Moments model image: $model_service"
 		return 64

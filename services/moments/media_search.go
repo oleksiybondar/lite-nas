@@ -78,8 +78,9 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 			where += ` AND (EXISTS (SELECT 1 FROM media_file_tags mt JOIN tags t ON t.id=mt.tag_id
 			WHERE mt.path=gm.path AND instr(t.search_key,?)>0)
 			OR EXISTS (SELECT 1 FROM media_person_tags pt WHERE pt.path=gm.path AND instr(pt.search_key,?)>0)
-			OR EXISTS (SELECT 1 FROM media_captions mc WHERE mc.path=gm.path AND instr(mc.search_key,?)>0))`
-			args = append(args, key, key, key)
+			OR EXISTS (SELECT 1 FROM media_captions mc WHERE mc.path=gm.path AND instr(mc.search_key,?)>0)
+			OR EXISTS (SELECT 1 FROM media_caption_translations ct WHERE ct.path=gm.path AND instr(ct.search_key,?)>0))`
+			args = append(args, key, key, key, key)
 		}
 	}
 	if err := c.store.db.QueryRowContext(ctx, `SELECT count(DISTINCT gm.path)`+where, args...).Scan(&page.Total); err != nil {
@@ -150,6 +151,13 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 	_ = rows.Close()
 	for index := range page.Items {
 		item := &page.Items[index]
+		if item.Caption != nil && input.Lang != "" && input.Lang != "en" {
+			translated, err := c.localizedCaption(ctx, item.Path, *item.Caption, input.Lang)
+			if err != nil {
+				return huma.Error500InternalServerError("caption translation lookup failed")
+			}
+			item.Caption = &translated
+		}
 		item.LinkedGalleries = []linkedGallery{}
 		links, err := c.store.db.QueryContext(ctx, `SELECT g.id,g.name,g.type,g.owner_id FROM gallery_media gm
 			JOIN galleries g ON g.id=gm.gallery_id WHERE gm.path=? AND
@@ -171,6 +179,14 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 			return huma.Error500InternalServerError("media gallery links failed")
 		}
 		_ = links.Close()
+		for linkIndex := range item.LinkedGalleries {
+			link := &item.LinkedGalleries[linkIndex]
+			localized, _, err := c.localizedValue(ctx, link.ID, "name", link.Name, input.Lang)
+			if err != nil {
+				return huma.Error500InternalServerError("media gallery translation lookup failed")
+			}
+			link.Name = localized
+		}
 		tags, err := c.store.db.QueryContext(ctx, `SELECT category,value FROM (
 			SELECT t.category,t.value FROM media_file_tags mt JOIN tags t ON t.id=mt.tag_id WHERE mt.path=?
 			UNION ALL SELECT 'PERSON',value FROM media_person_tags WHERE path=?
@@ -193,4 +209,20 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 		_ = tags.Close()
 	}
 	return nil
+}
+
+// localizedCaption chooses a current model translation or keeps the English BLIP caption.
+func (c galleryController) localizedCaption(ctx context.Context, path, original, language string) (string, error) {
+	var value, hash string
+	err := c.store.db.QueryRowContext(ctx, `SELECT caption,source_hash FROM media_caption_translations WHERE path=? AND language=?`, path, language).Scan(&value, &hash)
+	if err == sql.ErrNoRows {
+		return original, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if hash != translationHash(original) {
+		return original, nil
+	}
+	return value, nil
 }

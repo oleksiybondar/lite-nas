@@ -17,6 +17,7 @@ deploy.moments.deploy() {
 	local package_version="${LITE_NAS_PACKAGE_VERSION:-$(packageVersion.localAlpha)}"
 	local captions_image_tag="${5:-$(moments.imageTag "$package_version" captions)}"
 	local vectors_image_tag="${6:-$(moments.imageTag "$package_version" vectors)}"
+	local translate_image_tag="${7:-$(moments.imageTag "$package_version" translate)}"
 	log.requireCommand setfacl "Install acl and retry the Moments deployment."
 	binary_path="$(realpath -- "$binary_path")"
 	assets_source="$(realpath -- "$assets_source")"
@@ -32,8 +33,10 @@ deploy.moments.deploy() {
 	deploy.ensureSystemGroup lite-nas-moments "Moments service group"
 	deploy.ensureSystemGroup lite-nas-moments-captions "Moments captions service group"
 	deploy.ensureSystemGroup lite-nas-moments-vectors "Moments vectors service group"
+	deploy.ensureSystemGroup lite-nas-moments-translate "Moments translation service group"
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-captions /etc/lite-nas/moments-captions.env "$captions_image_tag" || return 1
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-vectors /etc/lite-nas/moments-vectors.env "$vectors_image_tag" || return 1
+	deploy.moments.writeModelGroupEnvironment lite-nas-moments-translate /etc/lite-nas/moments-translate.env "$translate_image_tag" || return 1
 	if ! id lite-nas-moments >/dev/null 2>&1; then
 		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid lite-nas-moments --groups lite-nas lite-nas-moments
 	fi
@@ -45,7 +48,7 @@ deploy.moments.deploy() {
 	fi
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments.conf" /etc/lite-nas/moments.conf \
 		lite-nas-moments lite-nas
-	setfacl -m g:lite-nas-moments-captions:r,g:lite-nas-moments-vectors:r /etc/lite-nas/moments.conf
+	setfacl -m g:lite-nas-moments-captions:r,g:lite-nas-moments-vectors:r,g:lite-nas-moments-translate:r /etc/lite-nas/moments.conf
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments/thumbnails
 	install -d -m 0751 /var/log/lite-nas
@@ -55,6 +58,7 @@ deploy.moments.deploy() {
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-captions.service" /etc/systemd/system/lite-nas-moments-captions.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-vectors.service" /etc/systemd/system/lite-nas-moments-vectors.service
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-translate.service" /etc/systemd/system/lite-nas-moments-translate.service
 
 	install -d -m 0755 /usr/share/lite-nas/moments /usr/share/lite-nas/nginx
 	cp -R "$assets_source/." /usr/share/lite-nas/moments/
@@ -73,9 +77,11 @@ deploy.moments.deploy() {
 			install --service moments --archive "$model_images_archive"
 			--image-tag "$captions_image_tag"
 			--image-tag "$vectors_image_tag"
+			--image-tag "$translate_image_tag"
 			--stop-unit lite-nas-moments.service
 			--stop-unit lite-nas-moments-captions.service
 			--stop-unit lite-nas-moments-vectors.service
+			--stop-unit lite-nas-moments-translate.service
 			--legacy-path /usr/local/lib/lite-nas/moments/caption-venv
 			--legacy-path /usr/local/lib/lite-nas/moments/embedding-venv
 			--legacy-path /usr/share/lite-nas/moments/caption_image.py
@@ -97,6 +103,9 @@ deploy.moments.deploy() {
 		if ! deploy.moments.installEmbeddingModel "$vectors_image_tag"; then
 			log.warn "Semantic model setup failed; Moments will continue using text search."
 		fi
+		if ! deploy.moments.installTranslationModel "$translate_image_tag"; then
+			log.warn "Translation model setup failed; Moments will retain original metadata."
+		fi
 	fi
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nginx-certificates.sh" --if-missing
 	deploy.nginx.deploy 0
@@ -105,7 +114,42 @@ deploy.moments.deploy() {
 		deploy.nginx.validateConfig
 		deploy.moments.enableAndStart
 		deploy.nginx.enableAndStart
+		deploy.moments.removeOldImages "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	fi
+}
+
+# Remove obsolete Moments image tags after their replacement services have started.
+deploy.moments.removeOldImages() {
+	local captions_image_tag="$1"
+	local vectors_image_tag="$2"
+	local translate_image_tag="$3"
+	local image_references=""
+	local image_tag=""
+	if [[ ! "$captions_image_tag" =~ ^lite-nas/moments-captions:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
+		[[ ! "$vectors_image_tag" =~ ^lite-nas/moments-vectors:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
+		[[ ! "$translate_image_tag" =~ ^lite-nas/moments-translate:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+		log.warn "Skipping Moments Docker image cleanup because the active image tags are invalid."
+		return 0
+	fi
+	if ! docker image inspect "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag" >/dev/null; then
+		log.warn "Skipping Moments Docker image cleanup because an active image is missing."
+		return 0
+	fi
+	if ! image_references="$(docker image ls --format '{{.Repository}}:{{.Tag}}')"; then
+		log.warn "Could not list Docker images for Moments cleanup."
+		return 0
+	fi
+	while IFS= read -r image_tag; do
+		if [[ ! "$image_tag" =~ ^lite-nas/moments-(models-base|captions|vectors|translate):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+			continue
+		fi
+		case "$image_tag" in
+		"$captions_image_tag" | "$vectors_image_tag" | "$translate_image_tag") continue ;;
+		esac
+		if ! docker image rm -- "$image_tag"; then
+			log.warn "Could not remove obsolete Moments Docker image $image_tag."
+		fi
+	done <<<"$image_references"
 }
 
 # Store the host model-group ID for Docker's supplemental group mapping.
@@ -114,7 +158,7 @@ deploy.moments.writeModelGroupEnvironment() {
 	local environment_file="$2"
 	local model_image_tag="$3"
 	local group_id temporary_file
-	if [[ ! "$model_image_tag" =~ ^lite-nas/moments-(captions|vectors):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+	if [[ ! "$model_image_tag" =~ ^lite-nas/moments-(captions|vectors|translate):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
 		log.error "Invalid Moments Docker image tag."
 		return 64
 	fi
@@ -205,6 +249,17 @@ deploy.moments.installEmbeddingModel() {
 	done
 }
 
+# Install the four offline OPUS direction models for the translation container.
+deploy.moments.installTranslationModel() {
+	local image_tag="$1"
+	local model_dir=/usr/local/lib/lite-nas/moments/opus-model
+	install -d -m 0750 -o root -g lite-nas-moments-translate "$model_dir" || return 1
+	deploy.moments.runModelInstaller "$image_tag" /opt/lite-nas/install_translation_models.py "$model_dir" || return 1
+	chown -R root:lite-nas-moments-translate "$model_dir" || return 1
+	find "$model_dir" -type d -exec chmod 0750 {} + || return 1
+	find "$model_dir" -type f -exec chmod 0640 {} + || return 1
+}
+
 # Runs real inference in the vectors image without giving it network access.
 deploy.moments.smokeTestEmbedding() {
 	local image_tag="$1"
@@ -241,6 +296,7 @@ deploy.moments.enableAndStart() {
 		systemctl daemon-reload || return 1
 		deploy.enableAndRefreshService lite-nas-moments-captions.service || return 1
 		deploy.enableAndRefreshService lite-nas-moments-vectors.service || return 1
+		deploy.enableAndRefreshService lite-nas-moments-translate.service || return 1
 	fi
 	deploy.enableAndRefreshService lite-nas-moments.service
 }

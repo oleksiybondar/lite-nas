@@ -58,7 +58,7 @@ export function GalleryDetail({
   workingDir: string;
   onBack: () => void;
 }): ReactElement {
-  const { getLabel } = useLanguage();
+  const { getLabel, language } = useLanguage();
   const [gallery, setGallery] = useState(selected);
   const [paths, setPaths] = useState<string[]>([]);
   const [memberPaths, setMemberPaths] = useState<string[]>([]);
@@ -75,7 +75,7 @@ export function GalleryDetail({
     setError(null);
     // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: two source kinds and paged owned-collection lookup share one lifecycle.
     void (async () => {
-      const current = await getGallery(selected.id);
+      const current = await getGallery(selected.id, language);
       const [sourcePaths, references] = await Promise.all([
         galleryFiles(current, controller.signal),
         current.type === "COLLECTION" ? listReferences(current.id) : Promise.resolve([]),
@@ -84,7 +84,7 @@ export function GalleryDetail({
       let page = 1;
       let pages = 1;
       do {
-        const result = await listGalleries(page, userId);
+        const result = await listGalleries(page, userId, {}, { lang: language });
         owned.push(...result.items.filter((item) => item.type === "COLLECTION"));
         pages = result.metadata.total_pages;
         page += 1;
@@ -106,7 +106,7 @@ export function GalleryDetail({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [selected.id, userId, getLabel]);
+  }, [selected.id, userId, getLabel, language]);
 
   const actions = {
     collections,
@@ -156,7 +156,7 @@ export function GalleryDetail({
     }
     try {
       const [updated, nextPaths] = await Promise.all([
-        getGallery(gallery.id),
+        getGallery(gallery.id, language),
         galleryFiles(gallery, new AbortController().signal),
       ]);
       setGallery(updated);

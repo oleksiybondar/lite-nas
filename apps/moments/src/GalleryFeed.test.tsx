@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { languageStorageKey, useLanguage } from "@lite-nas/language";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GalleryFeed } from "./GalleryFeed";
@@ -100,7 +101,18 @@ const defaultSearchFeatureFlags = {
   searchSubmitCooldownMs: 0,
 };
 
+/** Changes the language used by the feed's gallery requests. */
+function SwitchLanguage() {
+  const { setLanguage } = useLanguage();
+  return (
+    <button type="button" onClick={() => setLanguage("uk")}>
+      Use Ukrainian
+    </button>
+  );
+}
+
 beforeEach(() => {
+  window.localStorage.setItem(languageStorageKey, "en");
   mockFirstPage([]);
 });
 
@@ -108,6 +120,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  window.localStorage.removeItem(languageStorageKey);
   window.history.replaceState({}, "", "/");
 });
 
@@ -126,6 +139,28 @@ test("gallery card locations stay on one line", async () => {
   renderHomeFeed();
   const summary = await screen.findByText(placeSummary);
   expect(summary.classList.contains("MuiTypography-noWrap")).toBe(true);
+});
+
+test("switching language reloads translated gallery names in the feed", async () => {
+  vi.mocked(listGalleries).mockImplementation(async (_page, _owner, _filters, options) => ({
+    items: [{ ...album, name: options?.lang === "uk" ? "Український альбом" : "First album" }],
+    metadata: { page: 1, size: 50, total_count: 1, total_pages: 1 },
+  }));
+  render(
+    <>
+      <SwitchLanguage />
+      <GalleryFeed
+        scope="home"
+        userId="alice"
+        workingDir="/home"
+        {...defaultSearchFeatureFlags}
+        onOpen={vi.fn()}
+      />
+    </>,
+  );
+  await screen.findByText("First album");
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  expect(await screen.findByText("Український альбом")).toBeTruthy();
 });
 
 test("gallery card hover reveals every location", async () => {
@@ -239,10 +274,11 @@ test("changing search cancels the previous model request", async () => {
 });
 
 test("search shows galleries before individual photos", async () => {
+  mockFirstPage([album]);
   renderHomeFeed();
   fireEvent.change(screen.getByLabelText("Search galleries"), { target: { value: "dog" } });
   const photos = await screen.findByRole("heading", { name: "Photos (0)" });
-  const galleries = screen.getByRole("heading", { name: "Albums and collections" });
+  const galleries = screen.getByRole("heading", { name: "Albums" });
   expect(galleries.compareDocumentPosition(photos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 

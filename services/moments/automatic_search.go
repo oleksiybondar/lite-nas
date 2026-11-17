@@ -91,6 +91,11 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 				return err
 			}
 		}
+		if m.automaticTranslations && m.places != nil && m.places.messaging != nil {
+			if _, err := m.startTranslation(item.id, item.owner, "service", false); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
