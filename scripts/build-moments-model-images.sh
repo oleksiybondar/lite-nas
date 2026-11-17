@@ -17,9 +17,9 @@ usage() {
 	cat <<'MSG'
 Usage: scripts/build-moments-model-images.sh [--package-arch=amd64|arm64] [--version=VERSION] [--output-dir=PATH]
 
-Builds shared Python/ONNX and PyTorch bases, then the captions, vectors, and
-translate service images for one target architecture. Exports only service images in one
-compressed archive with shared layers stored once.
+Builds internal Go and Python bases, then the Moments API, media processor,
+captions, vectors, and translate service images for one target architecture.
+Exports only service images in one compressed archive.
 MSG
 }
 
@@ -62,12 +62,40 @@ mkdir -p "$output_dir"
 docker_arch="$package_arch"
 base_image_tag="lite-nas/moments-models-base:1.0.0"
 pytorch_image_tag="lite-nas/moments-models-pytorch:1.0.0"
+go_base_image_tag="lite-nas/lite-nas-base:1.0.0"
+api_image_tag="$(moments.imageTag "$package_version" api)"
+processor_image_tag="$(moments.imageTag "$package_version" media-processor)"
 captions_image_tag="$(moments.imageTag "$package_version" captions)"
 vectors_image_tag="$(moments.imageTag "$package_version" vectors)"
 translate_image_tag="$(moments.imageTag "$package_version" translate)"
 archive_path="$output_dir/moments-model-images-$package_arch.tar.zst"
 temporary_tar="$(mktemp "$output_dir/moments-model-images-$package_arch.XXXXXX.tar")"
-trap 'rm -f -- "$temporary_tar"' EXIT
+go_context="$(mktemp -d "$output_dir/moments-go-context-$package_arch.XXXXXX")"
+trap 'rm -f -- "$temporary_tar"; rm -rf -- "$go_context"' EXIT
+
+GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-moments-binary.sh" --output="$go_context/moments"
+GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-moments-media-processor-binary.sh" --output="$go_context/moments-media-processor"
+
+docker build \
+	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
+	--platform "linux/$docker_arch" \
+	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
+	--tag "$go_base_image_tag" \
+	"$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
+
+for go_service in moments moments-media-processor; do
+	if [ "$go_service" = moments ]; then
+		go_image_tag="$api_image_tag"
+	else
+		go_image_tag="$processor_image_tag"
+	fi
+	docker build \
+		--file "$LITE_NAS_REPO_ROOT/docker/$go_service/Dockerfile" \
+		--platform "linux/$docker_arch" \
+		--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
+		--tag "$go_image_tag" \
+		"$go_context"
+done
 
 docker build \
 	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-base/Dockerfile" \
@@ -94,16 +122,20 @@ done
 
 if [ "${LITE_NAS_DOCKER_SECURITY_SCAN:-0}" = "1" ]; then
 	"$LITE_NAS_REPO_ROOT/scripts/ci/docker-analysis.sh" images \
+		"$go_base_image_tag" "$api_image_tag" "$processor_image_tag" \
 		"$base_image_tag" "$pytorch_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 fi
 
 # Keep intermediate base tags local only; the child images retain their layers.
-docker image rm "$base_image_tag" "$pytorch_image_tag"
-docker image save --output "$temporary_tar" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
+docker image rm "$go_base_image_tag" "$base_image_tag" "$pytorch_image_tag"
+docker image save --output "$temporary_tar" "$api_image_tag" "$processor_image_tag" \
+	"$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"
 docker image rm \
+	"$api_image_tag" \
+	"$processor_image_tag" \
 	"$captions_image_tag" \
 	"$vectors_image_tag" \
 	"$translate_image_tag"
-log.info "Built captions, vectors, and translate images and wrote $archive_path"
+log.info "Built Moments API, media processor, captions, vectors, and translate images and wrote $archive_path"
 log.info "Removed the exported Moments Docker images from the local image store."

@@ -210,8 +210,10 @@ assert_cmd "file-writer binary packaged" assert_executable usr/libexec/lite-nas/
 assert_cmd "file-service binary packaged" assert_executable usr/libexec/lite-nas/file-service
 assert_cmd "stream-service binary packaged" assert_executable usr/libexec/lite-nas/stream-service
 assert_cmd "web-gateway binary packaged" assert_executable usr/libexec/lite-nas/web-gateway
-assert_cmd "Moments binary packaged" assert_executable usr/libexec/lite-nas/moments
-assert_cmd "Moments child image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
+assert_cmd "Moments service image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
+assert_cmd "legacy Moments host binary absent" assert_file_absent usr/libexec/lite-nas/moments
+assert_cmd "Moments API image tag packaged" assert_file usr/libexec/lite-nas/moments-image-tag
+assert_cmd "Moments media processor image tag packaged" assert_file usr/libexec/lite-nas/moments-media-processor-image-tag
 assert_cmd "Moments captions image tag packaged" assert_file usr/libexec/lite-nas/moments-captions-image-tag
 assert_cmd "Moments vectors image tag packaged" assert_file usr/libexec/lite-nas/moments-vectors-image-tag
 assert_cmd "Moments translate image tag packaged" assert_file usr/libexec/lite-nas/moments-translate-image-tag
@@ -337,8 +339,20 @@ assert_cmd "Moments Nginx host packaged" assert_file "$packaged_config_root/ngin
 assert_cmd "Moments embedded Nginx mount packaged" assert_file "$packaged_config_root/nginx/snippets/lite-nas-moments-embedded.conf"
 assert_cmd "admin Nginx site includes Moments mount" assert_file_contains "$packaged_config_root/nginx/sites-available/lite-nas-web-gateway.conf" 'include /etc/nginx/snippets/lite-nas-moments-embedded.conf;'
 assert_cmd "Moments AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments"
+assert_cmd "Moments API container profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments-api-container"
+assert_cmd "Moments media processor container profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments-media-processor-container"
 assert_cmd "Moments translate AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.moments-translate-container"
 assert_cmd "Moments unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments.service"
+assert_cmd "Moments media processor unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service"
+assert_cmd "Moments media processor requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" 'AssertSecurity=apparmor'
+assert_cmd "Moments media processor config packaged" assert_file "$packaged_config_root/lite-nas/moments-media-processor.conf"
+assert_cmd "Moments API runs as its dedicated host account in Docker" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments.service" "--user=\${MODEL_USER_ID}:\${MODEL_GROUP_ID}"
+assert_cmd "Moments processor runs as its internal user" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" '--user=lite-nas:lite-nas'
+assert_cmd "Moments API drops container capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments.service" '--cap-drop=ALL'
+assert_cmd "Moments processor drops container capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" '--cap-drop=ALL'
+assert_cmd "Moments processor systemd launcher has no capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" 'CapabilityBoundingSet='
+assert_cmd "Moments processor systemd launcher only uses local sockets" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" 'RestrictAddressFamilies=AF_UNIX'
+assert_cmd "Moments processor systemd launcher has no network access" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-media-processor.service" 'IPAddressDeny=any'
 assert_cmd "Moments caption service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-captions.service"
 assert_cmd "Moments vector service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-vectors.service"
 assert_cmd "Moments translate service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-translate.service"

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/messaging"
 )
 
@@ -35,28 +36,15 @@ type captionWorker struct {
 	rpc           messaging.Client
 }
 
-const captionChunkBytes = 8 * 1024 * 1024
-
-type captionUploadStart struct {
-	Size int `json:"size"`
-}
-
-type captionUploadStarted struct {
-	UploadID string `json:"upload_id"`
-}
-
-type captionUploadChunk struct {
-	UploadID string `json:"upload_id"`
-	Sequence int    `json:"sequence"`
-	Data     string `json:"data"`
-}
-
-type captionUploadComplete struct {
-	UploadID string `json:"upload_id"`
+// captionSource identifies one authorized file for the caption service to fetch.
+type captionSource struct {
+	Path  string `json:"path"`
+	Grant string `json:"grant"`
 }
 
 type captionResult struct {
-	Caption string `json:"caption"`
+	Caption       string `json:"caption"`
+	GrantRejected bool   `json:"grant_rejected"`
 }
 
 // startCaptionWorker uses only a provisioned local script and cached model weights.
@@ -140,6 +128,23 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	if worker.places.messaging != nil {
 		worker.places.captionMu.Lock()
 		defer worker.places.captionMu.Unlock()
+		var result captionResult
+		if !grant || len(token) != 43 || fileaccess.ValidateHostPath(path) != nil {
+			return nil
+		}
+		if err := requestModelService(ctx, worker.places.messaging, "moments.captions.rpc.caption",
+			captionSource{Path: path, Grant: token}, &result, 300*time.Second); err != nil {
+			return nil
+		}
+		if result.GrantRejected {
+			worker.grantRejected = true
+			return nil
+		}
+		caption := strings.TrimSpace(result.Caption)
+		if caption == "" || len(caption) > 512 {
+			return nil
+		}
+		return &caption
 	}
 	var response *http.Response
 	var err error
@@ -175,9 +180,6 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxCaptionImageBytes+1))
 	if err != nil || len(data) == 0 || len(data) > maxCaptionImageBytes {
 		return nil
-	}
-	if worker.places.messaging != nil {
-		return captionViaNATS(ctx, worker.places.messaging, data)
 	}
 	request, err := json.Marshal(struct {
 		Image string `json:"image"`
@@ -218,51 +220,6 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 		worker.failed = true
 		return nil
 	}
-	caption := strings.TrimSpace(result.Caption)
-	if caption == "" || len(caption) > 512 {
-		return nil
-	}
-	return &caption
-}
-
-// captionViaNATS sends a source image in bounded request/reply chunks to the dedicated caption service.
-func captionViaNATS(ctx context.Context, client messaging.Client, image []byte) *string {
-	var upload captionUploadStarted
-	if err := requestModelService(ctx, client, "moments.captions.rpc.begin", captionUploadStart{Size: len(image)}, &upload, 20*time.Second); err != nil || upload.UploadID == "" {
-		return nil
-	}
-	complete := false
-	defer func() {
-		if !complete {
-			var ignored struct {
-				Aborted bool `json:"aborted"`
-			}
-			_ = requestModelService(context.Background(), client, "moments.captions.rpc.abort", captionUploadComplete{UploadID: upload.UploadID}, &ignored, 5*time.Second)
-		}
-	}()
-	for start, sequence := 0, 0; start < len(image); sequence++ {
-		end := start + captionChunkBytes
-		if end > len(image) {
-			end = len(image)
-		}
-		request := captionUploadChunk{
-			UploadID: upload.UploadID,
-			Sequence: sequence,
-			Data:     base64.StdEncoding.EncodeToString(image[start:end]),
-		}
-		var accepted struct {
-			Accepted int `json:"accepted"`
-		}
-		if err := requestModelService(ctx, client, "moments.captions.rpc.chunk", request, &accepted, 30*time.Second); err != nil || accepted.Accepted != sequence {
-			return nil
-		}
-		start = end
-	}
-	var result captionResult
-	if err := requestModelService(ctx, client, "moments.captions.rpc.complete", captionUploadComplete{UploadID: upload.UploadID}, &result, 180*time.Second); err != nil {
-		return nil
-	}
-	complete = true
 	caption := strings.TrimSpace(result.Caption)
 	if caption == "" || len(caption) > 512 {
 		return nil

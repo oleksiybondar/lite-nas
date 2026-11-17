@@ -87,7 +87,6 @@ log.pushTask "Building deployable binaries for linux/${target_arch}"
 "$SCRIPT_DIR/build-operational-safety-automation-binary.sh" --output="$output_dir/operational-safety-automation"
 "$SCRIPT_DIR/build-security-automation-cli-binary.sh" --output="$output_dir/security-automation-cli"
 "$SCRIPT_DIR/build-web-gateway-binary.sh" --output="$output_dir/web-gateway"
-"$SCRIPT_DIR/build-moments-binary.sh" --output="$output_dir/moments"
 log.popTask
 
 log.pushTask "Building admin-panel frontend assets"

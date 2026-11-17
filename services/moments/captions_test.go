@@ -11,7 +11,56 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lite-nas/shared/messaging"
 )
+
+// captionRPCStub records the source sent by Moments to the remote caption service.
+type captionRPCStub struct {
+	request       captionSource
+	grantRejected bool
+}
+
+// Publish is unused by caption request/reply.
+func (*captionRPCStub) Publish(context.Context, string, any) error { return nil }
+
+// Request captures the grant and path without reading through Moments.
+func (stub *captionRPCStub) Request(_ context.Context, subject string, request any, response any) error {
+	if subject != "moments.captions.rpc.caption" {
+		return messaging.ErrHandlerFailed
+	}
+	stub.request = request.(captionSource)
+	response.(*captionResult).Caption = "A dog"
+	response.(*captionResult).GrantRejected = stub.grantRejected
+	return nil
+}
+
+// TestCaptionGrantRejectionStopsScan covers moments-backend/FR-004.
+func TestCaptionGrantRejectionStopsScan(t *testing.T) {
+	stub := &captionRPCStub{grantRejected: true}
+	worker := &captionWorker{places: &cityIndex{messaging: stub}}
+	worker.captionWithGrant(t.Context(), fileServiceClient{}, strings.Repeat("g", 43), "/photos/dog.jpg")
+	if !worker.grantRejected {
+		t.Fatal("caption grant rejection was not reported")
+	}
+}
+
+// Drain is unused by the injected test client.
+func (*captionRPCStub) Drain() error { return nil }
+
+// Close is unused by the injected test client.
+func (*captionRPCStub) Close() {}
+
+// TestCaptionGrantGoesDirectlyToModel covers moments-backend/FR-004.
+func TestCaptionGrantGoesDirectlyToModel(t *testing.T) {
+	stub := &captionRPCStub{}
+	worker := &captionWorker{places: &cityIndex{messaging: stub}}
+	grant := strings.Repeat("g", 43)
+	worker.captionWithGrant(t.Context(), fileServiceClient{}, grant, "/photos/dog.jpg")
+	if stub.request != (captionSource{Path: "/photos/dog.jpg", Grant: grant}) {
+		t.Fatalf("caption source = %+v", stub.request)
+	}
+}
 
 // mustCaptionWorker starts one controlled script and registers its cleanup.
 func mustCaptionWorker(t *testing.T, program string) *captionWorker {

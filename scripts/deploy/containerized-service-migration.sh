@@ -183,11 +183,6 @@ install_images() {
 	archive="$(realpath -- "$archive")"
 	log.requireCommand docker "Install Docker and retry."
 	log.requireCommand zstd "Install zstd and retry."
-	for unit in "${stop_units[@]}"; do
-		if deploy.hasUsableSystemd && systemctl is-active --quiet "$unit"; then
-			systemctl stop "$unit"
-		fi
-	done
 	if deploy.hasUsableSystemd; then
 		systemctl enable --now docker.service
 	else
@@ -197,6 +192,11 @@ install_images() {
 	# import synchronous so dependent services start only after Docker finishes.
 	load_images --archive "$archive"
 	docker image inspect "${images[@]}" >/dev/null
+	for unit in "${stop_units[@]}"; do
+		if deploy.hasUsableSystemd && systemctl is-active --quiet "$unit"; then
+			systemctl stop "$unit"
+		fi
+	done
 	for old_path in "${legacy_paths[@]}"; do
 		if [ -e "$old_path" ] || [ -L "$old_path" ]; then
 			log.info "Removing legacy runtime path $old_path."

@@ -1,38 +1,33 @@
 [Unit]
 Description=LiteNAS Moments service
-After=network-online.target nats-server.service lite-nas-before-startup.service lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
+After=network-online.target docker.service nats-server.service lite-nas-before-startup.service lite-nas-moments-media-processor.service lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
 Wants=network-online.target
-Wants=lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
-Requires=nats-server.service lite-nas-before-startup.service
+Wants=lite-nas-moments-media-processor.service lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-moments
-Group=lite-nas-moments
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/moments
+# Docker launcher uses the host daemon; --user below runs Moments as the service UID.
+User=root
+EnvironmentFile=/etc/lite-nas/moments.env
+ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
+ExecStart=/usr/bin/docker run --rm --name lite-nas-moments --init --network host --read-only --cap-drop=ALL --security-opt=no-new-privileges --security-opt=apparmor=lite-nas-moments-api --pids-limit=128 --memory=3000m --memory-swap=3000m --cpus=2.0 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} --group-add=${LITE_NAS_GROUP_ID} --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro --volume /etc/lite-nas/certificates/transport/lite-nas-moments:/etc/lite-nas/certificates/transport/lite-nas-moments:ro --volume /usr/share/lite-nas/moments/cities1000.zip:/usr/share/lite-nas/moments/cities1000.zip:ro --volume /var/lib/lite-nas/moments:/var/lib/lite-nas/moments:rw --volume /var/log/lite-nas/moments.log:/var/log/lite-nas/moments.log:rw ${MODEL_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-moments
 Restart=on-failure
 RestartSec=5s
-WorkingDirectory=/
 NoNewPrivileges=yes
-PrivateDevices=yes
-PrivateTmp=yes
-TemporaryFileSystem=/tmp:rw,size=64M,mode=1777
-ProtectHome=yes
 ProtectSystem=strict
+ProtectHome=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
-RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-CapabilityBoundingSet=
-AmbientCapabilities=
 MemoryHigh=2800M
 MemoryMax=3000M
 MemorySwapMax=0
@@ -41,9 +36,7 @@ CPUQuota=35%
 TasksMax=128
 LimitCORE=0
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /usr/share/lite-nas/moments /usr/local/lib/lite-nas/moments
-ReadWritePaths=/var/log/lite-nas/moments.log /var/lib/lite-nas/moments
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

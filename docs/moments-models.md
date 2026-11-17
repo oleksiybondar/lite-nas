@@ -1,11 +1,17 @@
 # Moments local models
 
-Moments uses local caption, embedding, and translation models. BLIP generates captions for still images;
+Moments uses local caption, embedding, and translation models. Its separate Go
+media processor extracts existing file metadata without a model. BLIP generates captions for still images;
 the configured E5 or EmbeddingGemma model ranks photo search results from text
 already attached to those images. The Go Moments API coordinates three Python
 services over NATS request/reply. Captions, vectors, and translation run in separate, long-lived
 containers, each built from its own architecture-specific Ubuntu 26.04 image.
 Missing model weights do not prevent Moments from serving galleries.
+
+For caption inference, Moments sends only the source path and job-scoped grant
+to the caption service. The caption service fetches the authorized image from
+File Service over NATS in bounded chunks and consumes it for that one inference.
+Neither Moments nor the caption service keeps a source-file cache.
 
 | Model                                               | Used when                                       | Input                                                | Saved result                                          |
 | --------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
@@ -31,8 +37,10 @@ also queues missing or stale translations every three hours when
 ## Installation and offline use
 
 The Debian package contains one compressed Docker archive for its target
-architecture (`amd64` or `arm64`). It includes the separately tagged captions,
-vectors, and translate service images. Vectors inherits the shared Python/ONNX
+architecture (`amd64` or `arm64`). It includes the separately tagged Moments API,
+media processor, captions, vectors, and translate service images. The API and
+media processor inherit the internal `lite-nas/lite-nas-base` Go runtime image.
+Vectors inherits the shared Python/ONNX
 base; captions and translate inherit a shared PyTorch layer on top of that base.
 The base and PyTorch images are build-only tags and are removed before export;
 their shared layers remain in the service image archive. Post-install loads the
@@ -42,12 +50,16 @@ archive is compressed with zstd's maximum level (`--ultra -22`) to reduce the
 Debian package size. On the target, zstd decompression uses one thread, keeping
 the decompressor below a 200% CPU ceiling; it also runs with idle I/O priority
 and low scheduling priority. The import completes before services can start.
-Child images contain only their service additions and no weights. Containers
-run as an
-unprivileged user, with a read-only root filesystem, separate AppArmor profiles,
-and read-only mounts for their own weights and NATS credentials. All three read the same
-`/etc/lite-nas/moments.conf`; their TLS identities and NATS subject permissions
-are separate. The child images are tagged
+Child images contain only their service additions and no weights. The Go base
+defines the internal `lite-nas` account (UID/GID 10001). The media processor
+runs as that account; the API container uses the dedicated host Moments UID so
+its database stays owned by the service account. The model containers also run
+without root. Each container drops Linux capabilities, uses a read-only root
+filesystem and a separate AppArmor profile, and mounts only its required data
+and credentials. The root-owned systemd units invoke the Docker daemon; the
+application processes inside the containers run without root. The child images are tagged
+`lite-nas/moments:<package-version>`,
+`lite-nas/moments-media-processor:<package-version>`,
 `lite-nas/moments-captions:<package-version>`,
 `lite-nas/moments-vectors:<package-version>`, and
 `lite-nas/moments-translate:<package-version>` on the build host and keep those

@@ -1,4 +1,4 @@
-package main
+package mediametadata
 
 import (
 	"bytes"
@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// jpegEXIFTags returns selected textual fields actually embedded in JPEG EXIF.
-func jpegEXIFTags(data []byte) []mediaTag {
-	tags := []mediaTag{}
+// JPEGEXIFTags returns selected textual fields actually embedded in JPEG EXIF.
+func JPEGEXIFTags(data []byte) []Tag {
+	tags := []Tag{}
 	if len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
 		return tags
 	}
@@ -34,9 +34,9 @@ func jpegEXIFTags(data []byte) []mediaTag {
 }
 
 // tiffEXIFTags safely follows the primary and EXIF IFD offsets in a JPEG payload.
-func tiffEXIFTags(data []byte) []mediaTag {
+func tiffEXIFTags(data []byte) []Tag {
 	if len(data) < 8 {
-		return []mediaTag{}
+		return []Tag{}
 	}
 	var order binary.ByteOrder
 	switch string(data[:2]) {
@@ -45,12 +45,12 @@ func tiffEXIFTags(data []byte) []mediaTag {
 	case "MM":
 		order = binary.BigEndian
 	default:
-		return []mediaTag{}
+		return []Tag{}
 	}
 	if order.Uint16(data[2:4]) != 42 {
-		return []mediaTag{}
+		return []Tag{}
 	}
-	tags := []mediaTag{}
+	tags := []Tag{}
 	readIFD := func(offset uint32, includeSubIFD bool) uint32 {
 		if offset > uint32(len(data)-2) {
 			return 0
@@ -98,7 +98,7 @@ func tiffEXIFTags(data []byte) []mediaTag {
 			}
 			value := strings.TrimSpace(strings.TrimRight(string(raw), "\x00"))
 			if value != "" && !strings.ContainsAny(value, "\x00\r\n") {
-				tags = append(tags, mediaTag{Category: category, Value: value})
+				tags = append(tags, Tag{Category: category, Value: value})
 			}
 		}
 		return subIFD

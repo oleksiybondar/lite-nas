@@ -126,9 +126,11 @@ it to another Nominatim-compatible HTTPS endpoint.
 The extractor returns an empty tag array when textual fields are absent.
 Format classification is derived from the file
 extension; callers must still handle malformed or unsupported source content.
-The scan uses File Service's loopback HTTP API with the initiating user's
-Bearer token because that existing adapter already enforces caller-specific
-ACL checks; service identity alone never grants source access.
+Media scans send each path and the job-scoped grant to the separate Go media
+processor over NATS. It checks source identity and reads up to 16 MiB of image
+bytes through File Service's grant-scoped NATS route before returning this same
+metadata response. Moments enriches location and publishes the result. File
+Service still provides the existing HTTP metadata route for other callers.
 
 Optional image captions use the local BLIP base model. The caption service prompts BLIP
 to describe the main visible subject, including an animal when it can recognize
@@ -138,13 +140,13 @@ the versioned captions image to download and checksum the pinned BLIP model at
 `/usr/local/lib/lite-nas/moments/blip-model`. The model remains root-owned and
 read-only to the caption container. Caption and vector images extend a shared
 Ubuntu 26.04 Python/ONNX base. One architecture-specific compressed archive
-containing the base and both versioned service images is loaded during
-post-install. Each service image contains its Python code and one-shot model
-setup tools; all weights remain on the host dataset. Each service runs as a
-non-root container with a dedicated AppArmor profile, read-only root
-filesystem, and separate NATS client identity. The Go API keeps its existing
-systemd service and database access. Each container has a 2.5 GB memory limit
-and one-CPU limit.
+contains the Go API, media processor, and model service images. Each model
+image contains its Python code and one-shot setup tools; weights remain on the
+host dataset. The API runs in Docker under its dedicated host UID, and the
+media processor runs as the internal `lite-nas` user (UID 10001). Both have
+dedicated AppArmor profiles, read-only root filesystems, dropped capabilities,
+and separate NATS identities. The model containers retain their own resource
+limits and profiles.
 A setup failure does not stop
 Moments deployment. Repeated deploys reuse a completed download; only caption
 scans load the model offline without writing model files. On upgrade, a model already in

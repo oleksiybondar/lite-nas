@@ -1,0 +1,47 @@
+[Unit]
+Description=LiteNAS Moments media metadata processor
+After=docker.service nats-server.service lite-nas-before-startup.service
+Wants=docker.service nats-server.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+
+[Service]
+Type=simple
+# Docker launcher uses the host daemon; --user below runs the processor without root.
+User=root
+EnvironmentFile=/etc/lite-nas/moments-media-processor.env
+ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
+ExecStart=/usr/bin/docker run --rm --name lite-nas-moments-media-processor --init --network host --read-only --cap-drop=ALL --security-opt=no-new-privileges --security-opt=apparmor=lite-nas-moments-media-processor --pids-limit=64 --memory=512m --memory-swap=512m --cpus=1.0 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --user=lite-nas:lite-nas --group-add=${MODEL_GROUP_ID} --volume /etc/lite-nas/moments-media-processor.conf:/etc/lite-nas/moments-media-processor.conf:ro --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro --volume /etc/lite-nas/certificates/transport/lite-nas-moments-media-processor:/etc/lite-nas/certificates/transport/lite-nas-moments-media-processor:ro ${MODEL_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments-media-processor
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-moments-media-processor
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=300s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

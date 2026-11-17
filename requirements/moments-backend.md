@@ -20,6 +20,9 @@ existing browser-session requirements remain in
   cannot be used as an album source; users must choose a different folder. The
   album picker can create a child folder through File Service and select it as
   the source.
+  A separate media processor receives a path and exact-path grant over NATS,
+  reads only needed source chunks through File Service, and returns the same
+  metadata fields. Moments enriches location and persists the returned tags.
 - **moments-backend/FR-004:** An owner can start a bounded full rescan, poll
   durable progress, renew its volatile user JWT by same-user polling, and cancel
   work. A successful scan atomically reconciles changed path metadata and
@@ -31,6 +34,10 @@ existing browser-session requirements remain in
   whichever comes first. After a service restart, images since the last
   checkpoint may be repeated. The grant is
   revoked at completion.
+  For each caption, Moments sends only the source path and grant to the caption
+  service. The caption service fetches bounded chunks directly from File Service
+  over NATS and does not retain source bytes after inference. File Service
+  rechecks the grant and current read permission for every chunk.
   Generated captions should name the main visible subject, including a
   recognizable foreground animal when the caption model can identify it.
 - **moments-backend/FR-005:** Gallery listing, published media, and tag

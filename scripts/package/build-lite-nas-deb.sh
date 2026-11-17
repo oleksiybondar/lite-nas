@@ -40,7 +40,6 @@ stream_service_binary_path=""
 web_gateway_binary_path=""
 backup_restore_binary_path=""
 backup_restore_cli_binary_path=""
-moments_binary_path=""
 moments_assets_path=""
 moments_model_images_path=""
 resources_monitor_binary_path=""
@@ -99,9 +98,8 @@ Options:
   --web-gateway-binary=PATH          Use an existing web-gateway binary.
   --backup-restore-binary=PATH       Use an existing backup-restore binary.
   --backup-restore-cli-binary=PATH   Use an existing backup-restore-cli binary.
-  --moments-binary=PATH              Use an existing Moments binary.
   --moments-assets=PATH              Use an existing Moments Vite build output.
-  --moments-model-images=PATH        Use the architecture-specific compressed captions, vectors, and translate images archive.
+  --moments-model-images=PATH        Use the architecture-specific compressed Moments service image archive.
   --resources-monitor-binary=PATH    Use an existing resources-monitor binary.
   --litenas-integrity-binary=PATH    Use an existing litenas-integrity binary.
   --mount-monitor-binary=PATH  Use an existing mount-monitor binary.
@@ -125,8 +123,8 @@ MSG
 }
 
 args.parse "$@"
-if ! args.assertKnown version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h; then
-	log.error "Unknown option: --$(args.unknownKeys version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h | head -n 1)"
+if ! args.assertKnown version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h; then
+	log.error "Unknown option: --$(args.unknownKeys version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h | head -n 1)"
 	usage >&2
 	exit 64
 fi
@@ -254,11 +252,6 @@ if args.has backup-restore-binary && ! backup_restore_binary_path="$(args.requir
 fi
 if args.has backup-restore-cli-binary && ! backup_restore_cli_binary_path="$(args.require_arg backup-restore-cli-binary)"; then
 	log.error "Missing value for --backup-restore-cli-binary"
-	exit 64
-fi
-if args.has moments-binary && ! moments_binary_path="$(args.require_arg moments-binary)"; then
-	log.error "Missing value for --moments-binary"
-	usage >&2
 	exit 64
 fi
 if args.has moments-assets && ! moments_assets_path="$(args.require_arg moments-assets)"; then
@@ -490,10 +483,6 @@ if [ -z "$backup_restore_cli_binary_path" ]; then
 	"$LITE_NAS_REPO_ROOT/scripts/build-backup-restore-cli-binary.sh" "--output=$backup_restore_cli_binary_path"
 fi
 
-if [ -z "$moments_binary_path" ]; then
-	moments_binary_path="$output_dir/${package_name}-${package_arch}/moments"
-	"$LITE_NAS_REPO_ROOT/scripts/build-moments-binary.sh" "--output=${moments_binary_path}"
-fi
 if [ -z "$moments_assets_path" ]; then
 	moments_assets_path="$output_dir/${package_name}-${package_arch}/moments-assets"
 	"$LITE_NAS_REPO_ROOT/scripts/build-moments.sh" "--output-dir=${moments_assets_path}"
@@ -687,11 +676,10 @@ if [ ! -f "$backup_restore_binary_path" ] || [ ! -f "$backup_restore_cli_binary_
 	log.error "Missing backup-restore service or CLI binary"
 	exit 1
 fi
-if [ ! -f "$moments_binary_path" ] || [ ! -f "$moments_assets_path/index.html" ] || [ ! -d "$moments_assets_path/assets" ] || [ ! -f "$moments_model_images_path" ]; then
-	log.error "Missing Moments binary, frontend assets, or model image archives."
+if [ ! -f "$moments_assets_path/index.html" ] || [ ! -d "$moments_assets_path/assets" ] || [ ! -f "$moments_model_images_path" ]; then
+	log.error "Missing Moments frontend assets or service image archive."
 	exit 1
 fi
-moments_binary_path="$(realpath -- "$moments_binary_path")"
 moments_assets_path="$(realpath -- "$moments_assets_path")"
 moments_model_images_path="$(realpath -- "$moments_model_images_path")"
 
@@ -850,8 +838,6 @@ install -D -m 0755 "$backup_restore_cli_binary_path" \
 	"$package_root/usr/libexec/lite-nas/backup-restore-cli"
 ln -sfn /usr/libexec/lite-nas/backup-restore-cli \
 	"$package_root/usr/bin/backup-restore-cli"
-install -D -m 0755 "$moments_binary_path" \
-	"$package_root/usr/libexec/lite-nas/moments"
 install -D -m 0644 "$LITE_NAS_REPO_ROOT/services/moments/data/cities1000.zip" \
 	"$package_root/usr/share/lite-nas/moments/cities1000.zip"
 install -D -m 0644 "$LITE_NAS_REPO_ROOT/services/moments/data/README.md" \
@@ -860,10 +846,12 @@ package.copyTree "$moments_assets_path" \
 	"$package_root/usr/libexec/lite-nas/moments-assets"
 install -D -m 0644 "$moments_model_images_path" \
 	"$package_root/usr/libexec/lite-nas/moments-model-images.tar.zst"
+printf '%s\n' "$(moments.imageTag "$package_version" api)" >"$package_root/usr/libexec/lite-nas/moments-image-tag"
+printf '%s\n' "$(moments.imageTag "$package_version" media-processor)" >"$package_root/usr/libexec/lite-nas/moments-media-processor-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" captions)" >"$package_root/usr/libexec/lite-nas/moments-captions-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" vectors)" >"$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" translate)" >"$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
-chmod 0644 "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag" "$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
+chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root/usr/libexec/lite-nas/moments-media-processor-image-tag" "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag" "$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
 install -D -m 0755 "$resources_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor"
 install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"
@@ -935,7 +923,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/file-service" \
 	"$package_root/usr/libexec/lite-nas/stream-service" \
 	"$package_root/usr/libexec/lite-nas/web-gateway" \
-	"$package_root/usr/libexec/lite-nas/moments" \
 	"$package_root/usr/libexec/lite-nas/backup-restore" \
 	"$package_root/usr/libexec/lite-nas/backup-restore-cli" \
 	"$package_root/usr/libexec/lite-nas/scripts/deploy-configs.sh" \

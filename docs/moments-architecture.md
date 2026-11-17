@@ -16,20 +16,32 @@ uploaded covers, and on-demand media rescans.
   saved references through the same authorized file boundary.
 - File Service owns authorized `/f/` reads, `/d/` downloads, and `/ls/`
   listings. File uploads use its established `/f/` contract. Moments does not
-  scan NAS paths directly.
+  scan NAS paths directly. Its media processor receives a source path and
+  job-scoped grant, requests authorized chunks over NATS, and returns the
+  established file type, dimensions, EXIF, and GPS fields. Moments enriches
+  locations and publishes media tags to its database.
 - Stream Service supplies the `/s/` media route, including original streaming,
   HEIC/HEIF JPEG previews, and a video transcode fallback. Nginx exposes the
   route on embedded and standalone hosts; Vite proxies it during development.
 - The Moments metadata API owns gallery identities, shares, collection
   references, scan-derived tags, pagination, and optional cover data. The
   [backend API guide](../services/moments/README.md) documents its contract.
-- The Go Moments API calls separate Python caption and vector services over
-  NATS request/reply. Each runs from a child of one shared Ubuntu 26.04 Python
-  and ONNX base image; host model files remain at their existing paths and are
-  mounted read-only. The Debian package embeds one compressed archive with the
-  two versioned child images, including their inherited base layers.
+- The Go Moments API and media processor run in separate confined containers
+  built from an internal Ubuntu 26.04 Go runtime image. Caption, vector, and
+  translation services use Python model images; host model files remain at
+  their existing paths and are mounted read-only. The Debian package embeds
+  one compressed archive with the five versioned service images and their
+  shared base layers.
+  The media processor has its own systemd unit, which requires AppArmor and
+  confines the host Docker launcher to local sockets without Linux capabilities.
   The [local model guide](moments-models.md) covers their installation,
   authorization, restart behavior, and resource limits.
+- Caption and media processing both use the same grant-scoped File Service
+  NATS read boundary. File Service checks the grant and current file
+  permissions for every request. Neither processor retains source bytes after
+  its one-file operation. The shared Go `filetransfer` package owns bounded
+  chunk sizing and metadata-first reads for Go callers; the caption worker
+  follows the same contract in Python.
 
 ## Gallery
 

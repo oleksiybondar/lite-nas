@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"testing"
+
+	"lite-nas/shared/mediametadata"
 )
 
 // jpegGPSFixture builds a complete bounded TIFF GPS directory inside JPEG APP1.
@@ -43,7 +45,7 @@ func jpegGPSFixture() []byte {
 
 // TestJPEGGPSLocationReadsCoordinates covers moments-backend/FR-008 GPS extraction.
 func TestJPEGGPSLocationReadsCoordinates(t *testing.T) {
-	location := jpegGPSLocation(jpegGPSFixture())
+	location := mediametadata.JPEGGPSLocation(jpegGPSFixture())
 	if location == nil || location.Latitude != 55.75 || location.Longitude != 12.5 {
 		t.Fatalf("GPS location = %+v", location)
 	}
@@ -53,7 +55,7 @@ func TestJPEGGPSLocationReadsCoordinates(t *testing.T) {
 func TestJPEGGPSLocationRejectsMalformedReference(t *testing.T) {
 	jpeg := jpegGPSFixture()
 	jpeg[12+122+8] = 'X'
-	if location := jpegGPSLocation(jpeg); location != nil {
+	if location := mediametadata.JPEGGPSLocation(jpeg); location != nil {
 		t.Fatalf("malformed GPS location = %+v", location)
 	}
 }

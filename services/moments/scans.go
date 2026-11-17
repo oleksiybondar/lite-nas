@@ -548,7 +548,7 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 			m.finish(job.ID, "CANCELLED", "scan cancelled or timed out")
 			return
 		}
-		info, fetchErr := m.files.grantMetadata(ctx, grant, path)
+		info, fetchErr := m.processedSourceMetadata(ctx, grant, path)
 		if fetchErr != nil {
 			failed++
 		} else {

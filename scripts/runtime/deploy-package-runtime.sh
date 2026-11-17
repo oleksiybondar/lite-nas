@@ -91,6 +91,8 @@ MSG
 
 deploy_runtime_files_without_start() {
 	local load_writer_profile="$1"
+	local api_image_tag=""
+	local processor_image_tag=""
 	local captions_image_tag=""
 	local vectors_image_tag=""
 	local translate_image_tag=""
@@ -117,11 +119,14 @@ deploy_runtime_files_without_start() {
 	deploy.fileService.deploy "$PACKAGE_ROOT/file-service" 0
 	deploy.streamService.deploy "$PACKAGE_ROOT/stream-service" 0
 	deploy.webGateway.deploy "$PACKAGE_ROOT/web-gateway" 0
+	api_image_tag="$(cat "$PACKAGE_ROOT/moments-image-tag")"
+	processor_image_tag="$(cat "$PACKAGE_ROOT/moments-media-processor-image-tag")"
 	captions_image_tag="$(cat "$PACKAGE_ROOT/moments-captions-image-tag")"
 	vectors_image_tag="$(cat "$PACKAGE_ROOT/moments-vectors-image-tag")"
 	translate_image_tag="$(cat "$PACKAGE_ROOT/moments-translate-image-tag")"
-	deploy.moments.deploy "$PACKAGE_ROOT/moments" "$PACKAGE_ROOT/moments-assets" 0 \
-		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
+	deploy.moments.deploy "$PACKAGE_ROOT/moments-assets" 0 \
+		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$api_image_tag" "$processor_image_tag" \
+		"$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	deploy.backupRestore.deploy "$PACKAGE_ROOT/backup-restore" 0
 	deploy.installExecutable "$PACKAGE_ROOT/backup-restore-cli" /usr/libexec/lite-nas/backup-restore-cli root root
 	ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli
@@ -287,6 +292,8 @@ log.popTask
 systemctl daemon-reexec
 
 deploy.moments.removeOldImages \
+	"$(cat "$PACKAGE_ROOT/moments-image-tag")" \
+	"$(cat "$PACKAGE_ROOT/moments-media-processor-image-tag")" \
 	"$(cat "$PACKAGE_ROOT/moments-captions-image-tag")" \
 	"$(cat "$PACKAGE_ROOT/moments-vectors-image-tag")" \
 	"$(cat "$PACKAGE_ROOT/moments-translate-image-tag")"

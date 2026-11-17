@@ -5,6 +5,27 @@ This file tracks release-level changes for LiteNAS.
 The working format and guidance are documented in
 [docs/release-notes.md](docs/release-notes.md).
 
+## 0.25.0 - 2026-11-17
+
+### RL-0.25.0 Summary
+
+- Split Moments media metadata extraction into a grant-scoped NATS processor and
+  moved the Go services into confined containers.
+
+### RL-0.25.0 Changed
+
+- Added the shared Go file transfer package for bounded, metadata-first NATS
+  reads. File Service retains authorization, while Moments handles location
+  enrichment and database publication.
+- Moved Moments API and media processing into service images built on the
+  internal Ubuntu 26.04 Go base. Deployment removes the legacy host binary.
+
+### RL-0.25.0 Platform
+
+- Added non-root container identities, systemd service sandboxing, dedicated
+  AppArmor profiles, and package-derived Docker service tags.
+- Bumped the Debian package version to 0.25.0.
+
 ## 0.21.0 - 2026-11-11
 
 ### RL-0.21.0 Summary

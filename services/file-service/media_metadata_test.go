@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"lite-nas/shared/fileaccess"
+	"lite-nas/shared/mediametadata"
 )
 
 // mustAuthorizedVideoSource prepares a regular video file inside an authorized storage root.
@@ -127,7 +128,7 @@ func TestClassifyMediaCoversNonImageSources(t *testing.T) {
 		{path: "notes.txt", want: "OTHER"},
 	} {
 		t.Run(test.path, func(t *testing.T) {
-			if got := classifyMedia(test.path); got != test.want {
+			if got := mediametadata.Classify(test.path); got != test.want {
 				t.Fatalf("media type = %q, want %q", got, test.want)
 			}
 		})

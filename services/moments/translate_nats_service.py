@@ -1,0 +1,67 @@
+"""Expose bounded, offline Moments language detection and translation over NATS."""
+
+import asyncio
+import json
+import os
+
+import nats
+
+from model_nats_service import read_messaging_config, run_until_signal
+from install_translation_models import FILES, REVISIONS
+from translate_text import LANGUAGES, MODEL_ID, MODEL_ROOT, detect_language, translate
+
+
+async def main() -> None:
+    """Serve one translation at a time and drain replies on shutdown."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    url, tls_context = read_messaging_config("translate")
+    server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
+    lock = asyncio.Lock()
+
+    async def handle(message) -> None:
+        """Validate every RPC field before running language inference."""
+        try:
+            if len(message.data) > 20_000:
+                raise ValueError("request too large")
+            request = json.loads(message.data)
+            if not isinstance(request, dict):
+                raise ValueError("invalid request fields")
+            operation = message.subject.rsplit(".", 1)[-1]
+            if operation == "status" and not request:
+                ready = all(
+                    (MODEL_ROOT / pair / ".lite-nas-revision").is_file()
+                    and (MODEL_ROOT / pair / ".lite-nas-revision").read_text().strip() == REVISIONS[pair]
+                    and all((MODEL_ROOT / pair / name).is_file() for name in FILES)
+                    for pair in REVISIONS
+                )
+                response = {"ready": ready, "configured": ready, "variant": "opus-mt", "version": "pinned", "processes": 1}
+            elif operation == "detect" and set(request) == {"text"}:
+                text = request["text"]
+                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                    raise ValueError("invalid text")
+                response = {"language": await asyncio.to_thread(detect_language, text)}
+            elif operation == "translate" and set(request) == {"text", "source", "target"}:
+                text = request["text"]
+                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                    raise ValueError("invalid text")
+                source, target = request["source"], request["target"]
+                if source not in LANGUAGES or target not in LANGUAGES:
+                    raise ValueError("unsupported language")
+                async with lock:
+                    value = await asyncio.to_thread(translate, text, source, target)
+                response = {"value": value, "model": MODEL_ID}
+            else:
+                raise ValueError("unknown translation operation")
+        except Exception as error:
+            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        if message.reply:
+            await message.respond(json.dumps(response, separators=(",", ":")).encode())
+
+    await server.subscribe("moments.translate.rpc.*", cb=handle)
+    await server.flush()
+    await run_until_signal(server)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -46,7 +46,7 @@ func run(ctx context.Context, configPath string) error {
 	if err != nil {
 		return err
 	}
-	infra, err := modules.NewCoreClientInfra("file-service", cfg.Logging, cfg.Messaging)
+	infra, err := modules.NewCoreClientServerInfra("file-service", cfg.Logging, cfg.Messaging)
 	if err != nil {
 		return err
 	}
@@ -60,6 +60,9 @@ func run(ctx context.Context, configPath string) error {
 		return err
 	}
 	service.logger = infra.Logger
+	if err := service.registerSourceReadRPC(infra.Server); err != nil {
+		return err
+	}
 	go service.cleanupLoop(ctx)
 	server := &http.Server{
 		Addr: cfg.Address, Handler: service,

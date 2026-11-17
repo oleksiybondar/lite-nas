@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"testing"
+
+	"lite-nas/shared/mediametadata"
 )
 
 // TestJPEGEXIFTagsReadsDescription covers moments-backend/FR-003 source-backed tags.
@@ -21,8 +23,8 @@ func TestJPEGEXIFTagsReadsDescription(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff, 0xe1, 0, byte(len(segment) + 2)}
 	jpeg = append(jpeg, segment...)
 	jpeg = append(jpeg, 0xff, 0xd9)
-	tags := jpegEXIFTags(jpeg)
-	if len(tags) != 1 || tags[0] != (mediaTag{Category: "DESCRIPTION", Value: "Hello"}) {
+	tags := mediametadata.JPEGEXIFTags(jpeg)
+	if len(tags) != 1 || tags[0] != (mediametadata.Tag{Category: "DESCRIPTION", Value: "Hello"}) {
 		t.Fatalf("EXIF tags = %#v", tags)
 	}
 }

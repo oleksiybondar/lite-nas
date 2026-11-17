@@ -773,6 +773,11 @@ topology for internal and external communication.
 - NATS authorization grants only required Auth and RBAC subjects.
 - Internal service-to-service calls use NATS; HTTP is the client-facing
   transport and is not used as an internal service RPC path.
+- The caption model and media processor may request bounded source chunks or
+  metadata-only source identity over NATS using the existing exact-path
+  CaptionGrant. File Service checks the grant, read scope, RBAC decision, and
+  user-scoped file read for each chunk without retaining a transfer session or
+  file cache.
 - The service HTTP(S) listener uses its own configured port and binds only to
   loopback; it is not directly reachable from non-local interfaces.
 - Nginx exposes the service at `/f/` and `/d/` using the existing TLS and

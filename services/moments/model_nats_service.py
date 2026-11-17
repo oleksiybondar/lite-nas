@@ -6,17 +6,16 @@ import configparser
 import json
 import os
 import pathlib
+import posixpath
 import signal
 import ssl
 import sys
-import time
-import uuid
 
 import nats
 
-MAX_CHUNK_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 MAX_TEXT_REQUEST_BYTES = 4 * 1024 * 1024
+FILE_CHUNK_BYTES = 8 * 1024 * 1024
 CAPTION_SUBJECT = "moments.captions.rpc"
 VECTOR_SUBJECT = "moments.vectors.rpc"
 CONFIG_PATH = "/etc/lite-nas/moments.conf"
@@ -39,25 +38,61 @@ def read_messaging_config(service: str) -> tuple[str, ssl.SSLContext]:
     return section["url"], context
 
 
-def decode_chunk(request: dict) -> tuple[str, int, bytes]:
-    """Validate one image chunk before retaining its bytes in the bounded upload."""
-    upload_id = request.get("upload_id")
-    sequence = request.get("sequence")
-    encoded = request.get("data")
-    if not isinstance(upload_id, str) or len(upload_id) != 36:
-        raise ValueError("invalid upload id")
-    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 0:
-        raise ValueError("invalid chunk sequence")
-    if not isinstance(encoded, str) or len(encoded) > MAX_CHUNK_BYTES * 4 // 3 + 8:
-        raise ValueError("invalid image chunk")
-    data = base64.b64decode(encoded, validate=True)
-    if not data or len(data) > MAX_CHUNK_BYTES:
-        raise ValueError("invalid image chunk size")
-    return upload_id, sequence, data
+async def read_caption_source(server, request: dict) -> bytes:
+    """Consume one grant-scoped source in bounded chunks without retaining it across requests."""
+    path = request.get("path")
+    grant = request.get("grant")
+    if (
+        not isinstance(path, str)
+        or not path.startswith("/")
+        or path.startswith("//")
+        or len(path) > 4096
+        or posixpath.normpath(path) != path
+        or "\x00" in path
+        or not isinstance(grant, str)
+        or len(grant) != 43
+    ):
+        raise ValueError("invalid caption source")
+    image = bytearray()
+    size = None
+    identity = None
+    while size is None or len(image) < size:
+        reply = await server.request(
+            "file-service.rpc.source.read",
+            json.dumps({"path": path, "grant": grant, "offset": len(image)}).encode(),
+            timeout=30,
+        )
+        chunk = json.loads(reply.data)
+        if chunk.get("_rpc_error"):
+            if chunk.get("error") == "caption grant rejected":
+                raise ValueError("caption grant rejected")
+            raise ValueError("caption source unavailable")
+        reported_size = chunk.get("size")
+        reported_identity = chunk.get("identity")
+        encoded = chunk.get("data")
+        if (
+            not isinstance(reported_size, int)
+            or isinstance(reported_size, bool)
+            or not 1 <= reported_size <= MAX_IMAGE_BYTES
+            or not isinstance(reported_identity, str)
+            or not reported_identity
+            or not isinstance(encoded, str)
+            or len(encoded) > FILE_CHUNK_BYTES * 4 // 3 + 8
+        ):
+            raise ValueError("invalid caption file reply")
+        if size is None:
+            size, identity = reported_size, reported_identity
+        if size != reported_size or identity != reported_identity:
+            raise ValueError("caption source changed during read")
+        data = base64.b64decode(encoded, validate=True)
+        if not data or len(data) != min(FILE_CHUNK_BYTES, size - len(image)):
+            raise ValueError("invalid caption file chunk")
+        image.extend(data)
+    return bytes(image)
 
 
 async def caption_service() -> None:
-    """Load BLIP once, buffer one bounded chunked image, and serve caption RPC."""
+    """Load BLIP once and fetch each authorized source only for its inference."""
     import caption_image
 
     model_dir = os.environ.get("LITE_NAS_BLIP_MODEL_DIR", "/models/blip-model")
@@ -78,7 +113,6 @@ async def caption_service() -> None:
 
     url, tls_context = read_messaging_config("captions")
     server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
-    uploads: dict[str, dict] = {}
 
     async def handle(message) -> None:
         """Validate one RPC operation and answer its NATS reply inbox."""
@@ -86,48 +120,10 @@ async def caption_service() -> None:
         try:
             request = json.loads(message.data)
             operation = message.subject.rsplit(".", 1)[-1]
-            if operation == "begin":
-                for stale_id, stale in list(uploads.items()):
-                    if time.monotonic() - stale["created"] > 300:
-                        del uploads[stale_id]
-                size = request.get("size")
-                if (
-                    not isinstance(size, int)
-                    or isinstance(size, bool)
-                    or not 1 <= size <= MAX_IMAGE_BYTES
-                ):
-                    raise ValueError("invalid image size")
-                if len(uploads) >= 1:
-                    raise RuntimeError("caption upload capacity is full")
-                upload_id = str(uuid.uuid4())
-                uploads[upload_id] = {
-                    "size": size,
-                    "chunks": [],
-                    "bytes": 0,
-                    "created": time.monotonic(),
-                }
-                response = {"upload_id": upload_id, "chunk_bytes": MAX_CHUNK_BYTES}
-            elif operation == "chunk":
-                upload_id, sequence, data = decode_chunk(request)
-                upload = uploads.get(upload_id)
-                if upload is None or sequence != len(upload["chunks"]):
-                    raise ValueError("unknown upload or out-of-order chunk")
-                if upload["bytes"] + len(data) > upload["size"]:
-                    raise ValueError("image upload exceeds declared size")
-                upload["chunks"].append(data)
-                upload["bytes"] += len(data)
-                response = {"accepted": sequence}
-            elif operation == "abort":
-                uploads.pop(request.get("upload_id"), None)
-                response = {"aborted": True}
-            elif operation == "complete":
+            if operation == "caption":
                 if not configured or processor is None or model is None:
                     raise RuntimeError("caption model is disabled")
-                upload_id = request.get("upload_id")
-                upload = uploads.pop(upload_id, None)
-                if upload is None or upload["bytes"] != upload["size"]:
-                    raise ValueError("incomplete image upload")
-                image = caption_image.decode_image_bytes(b"".join(upload["chunks"]))
+                image = caption_image.decode_image_bytes(await read_caption_source(server, request))
 
                 def infer_caption():
                     """Run synchronous CPU inference away from NATS's asyncio loop."""
@@ -164,6 +160,11 @@ async def caption_service() -> None:
                 }
             else:
                 raise ValueError("unknown caption operation")
+        except ValueError as error:
+            if str(error) == "caption grant rejected":
+                response = {"caption": "", "grant_rejected": True}
+            else:
+                response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
         if message.reply:

@@ -38,7 +38,7 @@ func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploade
 		!strings.HasPrefix(path, strings.TrimSuffix(gallery.UploadDirectory.String, "/")+"/") {
 		return nil, huma.Error422UnprocessableEntity("upload is outside the album")
 	}
-	info, err := c.files.metadata(ctx, accessToken(input.Authorization, input.AccessToken), path)
+	info, err := c.scans.uploadedSourceMetadata(ctx, accessToken(input.Authorization, input.AccessToken), path)
 	if err != nil {
 		return nil, err
 	}

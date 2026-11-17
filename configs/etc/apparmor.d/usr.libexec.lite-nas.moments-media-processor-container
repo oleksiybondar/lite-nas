@@ -1,0 +1,23 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-moments-media-processor flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  /opt/lite-nas/moments-media-processor ix,
+  /etc/lite-nas/moments-media-processor.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-moments-media-processor/client.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-moments-media-processor/client.key r,
+  /proc/** r,
+  owner /proc/[0-9]*/task/[0-9]*/comm rw,
+  /sys/devices/system/cpu/** r,
+  /dev/null rw,
+  /dev/urandom r,
+  /tmp/ rw,
+  owner /tmp/** rwk,
+  network inet stream,
+
+  include if exists <local/usr.libexec.lite-nas.moments-media-processor-container>
+}

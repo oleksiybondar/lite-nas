@@ -1,4 +1,4 @@
-package main
+package mediametadata
 
 import (
 	"bytes"
@@ -6,14 +6,14 @@ import (
 	"math"
 )
 
-// gpsLocation is the validated WGS84 pair returned for a source JPEG.
-type gpsLocation struct {
+// Location is the validated WGS84 pair returned for a source JPEG.
+type Location struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
 }
 
-// jpegGPSLocation follows the first EXIF segment to a complete GPS IFD.
-func jpegGPSLocation(data []byte) *gpsLocation {
+// JPEGGPSLocation follows the first EXIF segment to a complete GPS IFD.
+func JPEGGPSLocation(data []byte) *Location {
 	if len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
 		return nil
 	}
@@ -90,7 +90,7 @@ func gpsDegrees(data, entry []byte, order binary.ByteOrder, maximum float64) (fl
 }
 
 // tiffGPSLocation validates the primary and GPS directories before using coordinates.
-func tiffGPSLocation(data []byte) *gpsLocation {
+func tiffGPSLocation(data []byte) *Location {
 	if len(data) < 8 {
 		return nil
 	}
@@ -125,5 +125,5 @@ func tiffGPSLocation(data []byte) *gpsLocation {
 	if lonRef == 'W' {
 		longitude = -longitude
 	}
-	return &gpsLocation{Latitude: latitude, Longitude: longitude}
+	return &Location{Latitude: latitude, Longitude: longitude}
 }

@@ -9,5 +9,5 @@ Depends: acl, aide, apparmor, clamav, usbguard, ffmpeg, libheif-examples, libhei
 Description: LiteNAS bootstrap and host profile package
  Applies the LiteNAS host profile, deploys managed configuration,
  provisions common LiteNAS identities, installs bundled LiteNAS
- service and app binaries, and configures the LiteNAS web gateway
+ service binaries and Moments container images, and configures the LiteNAS web gateway
  reverse-proxy and firewall baseline.
