@@ -131,11 +131,14 @@ docker image rm "$go_base_image_tag" "$base_image_tag" "$pytorch_image_tag"
 docker image save --output "$temporary_tar" "$api_image_tag" "$processor_image_tag" \
 	"$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"
-docker image rm \
+for image_tag in \
 	"$api_image_tag" \
 	"$processor_image_tag" \
 	"$captions_image_tag" \
 	"$vectors_image_tag" \
-	"$translate_image_tag"
+	"$translate_image_tag"; do
+	if ! docker image rm -- "$image_tag" >/dev/null; then
+		log.info "Keeping exported image in the local store because a container is using it: $image_tag"
+	fi
+done
 log.info "Built Moments API, media processor, captions, vectors, and translate images and wrote $archive_path"
-log.info "Removed the exported Moments Docker images from the local image store."
