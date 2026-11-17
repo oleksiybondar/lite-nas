@@ -8,7 +8,7 @@ ENV LITE_NAS_BLIP_MODEL_DIR=/usr/local/lib/lite-nas/moments/blip-model
 
 USER 0:0
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y python3-pil=12.1.1-2ubuntu1.5 \
+    && apt-get install --no-install-recommends -y python3-pil=12.1.1-2ubuntu1.6 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && /opt/lite-nas-models/bin/python -c 'import PIL, torch, transformers'
