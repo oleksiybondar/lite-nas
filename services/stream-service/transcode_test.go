@@ -29,12 +29,16 @@ func TestFFmpegConvertsOriginalVideoToFragmentedMP4(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("host ffmpeg is not installed")
 	}
-	for _, format := range []string{"avi", "mov"} {
-		t.Run(format, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "source."+format)
+	for _, media := range []struct{ extension, format string }{
+		{"avi", "avi"},
+		{"mov", "mov"},
+		{"mpg", "mpeg"},
+	} {
+		t.Run(media.extension, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "source."+media.extension)
 			command := exec.Command("/usr/bin/ffmpeg", "-nostdin", "-loglevel", "error", "-y",
 				"-f", "lavfi", "-i", "testsrc=size=64x64:rate=1", "-t", "1",
-				"-c:v", "mpeg4", "-f", format, path)
+				"-c:v", "mpeg4", "-f", media.format, path)
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("create source media: %v: %s", err, output)
 			}

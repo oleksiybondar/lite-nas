@@ -13,6 +13,10 @@ test("originals are classified in their existing order", () => {
   expect(galleryItemsFromPaths(paths).map((item) => item.kind)).toEqual(["image", "video"]);
 });
 
+test.each(["mpg", "mpeg", "ogv"])("%s originals are videos in the gallery", (extension) => {
+  expect(galleryItemsFromPaths([`/f/home/test/movie.${extension}`])[0].kind).toBe("video");
+});
+
 test.each(["https://example.com/photo.jpg", "/f/home/test/../secret.jpg", "/f/home/test/%GG.jpg"])(
   "unsafe original URL is rejected: %s",
   (path) => {

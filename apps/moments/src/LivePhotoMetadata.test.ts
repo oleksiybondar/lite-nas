@@ -56,6 +56,10 @@ test("a pair retains its still's gallery position", () => {
 
 // Requirements: moments/FR-003. Unsupported files do not enter the media wall.
 test("unsupported files are filtered without hiding supported media", () => {
-  const items = galleryItemsFromPaths(["/f/home/test/notes.txt", ...paths]);
-  expect(composeLivePhotoItems(items)).toEqual([{ ...items[1], motionUrl: items[2].url }]);
+  const items = galleryItemsFromPaths([
+    "/f/home/test/notes.txt",
+    "/f/home/test/IMG_2062.AAE",
+    ...paths,
+  ]);
+  expect(composeLivePhotoItems(items)).toEqual([{ ...items[2], motionUrl: items[3].url }]);
 });

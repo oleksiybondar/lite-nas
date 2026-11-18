@@ -56,7 +56,10 @@ export const galleryItemsFromPaths = (paths: readonly string[]): GalleryItem[] =
       ["jpg", "jpeg", "png", "webp", "gif", "avif", "heic", "heif"].includes(extension)
     )
       kind = "image";
-    else if (extension && ["mp4", "mov", "webm", "m4v", "avi", "mkv"].includes(extension))
+    else if (
+      extension &&
+      ["mp4", "mov", "webm", "m4v", "avi", "mkv", "ogv", "mpeg", "mpg"].includes(extension)
+    )
       kind = "video";
     return { id: `${index}:${url}`, url, filename, kind };
   });

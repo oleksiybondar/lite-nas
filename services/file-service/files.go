@@ -274,6 +274,8 @@ func safeContentType(path string, attachment bool) string {
 		return "video/webm"
 	case ".ogv":
 		return "video/ogg"
+	case ".mpeg", ".mpg":
+		return "video/mpeg"
 	case ".mp3":
 		return "audio/mpeg"
 	case ".wav":

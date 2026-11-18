@@ -99,6 +99,27 @@ func TestOwnerCanSeekOriginalAVI(t *testing.T) {
 	}
 }
 
+// Requirements: stream-service-svc/FR-003 and FR-004. MPEG originals stay seekable video.
+func TestOwnerCanReadOriginalMPG(t *testing.T) {
+	service, path, _ := mustStreamFixture(t, true)
+	mpg := strings.TrimSuffix(path, ".avi") + ".mpg"
+	if err := os.Rename(path, mpg); err != nil {
+		t.Fatal(err)
+	}
+	response := requestMedia(service, mpg, "valid", "bytes=2-3")
+	got := struct {
+		status                          int
+		contentType, contentRange, body string
+	}{response.Code, response.Header().Get("Content-Type"), response.Header().Get("Content-Range"), response.Body.String()}
+	want := struct {
+		status                          int
+		contentType, contentRange, body string
+	}{http.StatusPartialContent, "video/mpeg", "bytes 2-3/6", "cd"}
+	if got != want {
+		t.Fatalf("MPEG response = %+v, want %+v", got, want)
+	}
+}
+
 // TestStreamReadUsesSharedApplicationACLPolicy covers stream-service-svc/FR-003.
 func TestStreamReadUsesSharedApplicationACLPolicy(t *testing.T) {
 	for _, test := range []struct {
@@ -355,6 +376,9 @@ func TestMediaContentTypeUsesPassiveAllowlist(t *testing.T) {
 		{"movie.avi", "video/x-msvideo"},
 		{"movie.webm", "video/webm"},
 		{"movie.mkv", "video/x-matroska"},
+		{"movie.ogv", "video/ogg"},
+		{"movie.mpeg", "video/mpeg"},
+		{"movie.mpg", "video/mpeg"},
 		{"photo.jpeg", "image/jpeg"},
 		{"photo.heic", "image/heic"},
 		{"photo.heif", "image/heif"},

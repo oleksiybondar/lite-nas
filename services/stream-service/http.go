@@ -319,6 +319,10 @@ func mediaContentType(path string) string {
 		return "video/webm"
 	case ".mkv":
 		return "video/x-matroska"
+	case ".ogv":
+		return "video/ogg"
+	case ".mpeg", ".mpg":
+		return "video/mpeg"
 	case ".jpg", ".jpeg":
 		return "image/jpeg"
 	case ".heic":

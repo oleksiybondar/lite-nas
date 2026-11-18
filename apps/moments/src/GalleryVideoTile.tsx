@@ -15,16 +15,62 @@ import type { GalleryItem } from "./gallery-model";
 import { useStream } from "./StreamContext";
 import { useWall } from "./WallContext";
 
-/** Offers native wall playback without requesting a video until a user presses Play. */
+/** Shows a frame preview and offers native wall playback after a user presses Play. */
 export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement => {
   const { getLabel } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState<"original" | "transcode" | "failed">("original");
   const [transcodeStart, setTranscodeStart] = useState(0);
+  const [poster, setPoster] = useState<string>();
   const stream = useStream();
   const { selected } = useCarousel();
   const { activeVideoId, setActiveVideoId } = useWall();
+  useEffect(() => {
+    const original = stream.original(item.url);
+    if (!original) return;
+    const preview = document.createElement("video");
+    let active = true;
+    let usingTranscode = false;
+    preview.muted = true;
+    preview.playsInline = true;
+    preview.preload = "auto";
+    preview.onloadeddata = () => {
+      if (!active || !preview.videoWidth || !preview.videoHeight) return;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 320 / preview.videoWidth, 180 / preview.videoHeight);
+      canvas.width = Math.max(1, Math.round(preview.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(preview.videoHeight * scale));
+      try {
+        const context = canvas.getContext("2d");
+        if (context) {
+          context.drawImage(preview, 0, 0, canvas.width, canvas.height);
+          setPoster(canvas.toDataURL("image/jpeg", 0.75));
+        }
+      } catch {
+        // Some browsers cannot copy a decoded video frame to a canvas.
+      }
+      preview.onloadeddata = null;
+      preview.onerror = null;
+      preview.removeAttribute("src");
+      preview.load();
+    };
+    preview.onerror = () => {
+      if (!active || usingTranscode) return;
+      const fallback = stream.transcode(item.url, 0);
+      if (!fallback) return;
+      usingTranscode = true;
+      preview.src = fallback;
+    };
+    preview.src = original;
+    return () => {
+      active = false;
+      preview.onloadeddata = null;
+      preview.onerror = null;
+      preview.removeAttribute("src");
+      preview.load();
+    };
+  }, [item.url, stream]);
   useEffect(() => {
     if (selected !== null || (activeVideoId !== null && activeVideoId !== item.id))
       videoRef.current?.pause();
@@ -74,6 +120,7 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
             : undefined
         }
         controls={loaded}
+        poster={poster}
         playsInline
         preload="none"
         onError={() => setMode((current) => (current === "original" ? "transcode" : "failed"))}

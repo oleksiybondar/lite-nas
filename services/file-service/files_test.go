@@ -23,6 +23,8 @@ func TestSafeContentTypeIncludesPassiveMedia(t *testing.T) {
 		{path: "/movie.mkv", want: "video/x-matroska"},
 		{path: "/movie.webm", want: "video/webm"},
 		{path: "/movie.ogv", want: "video/ogg"},
+		{path: "/movie.mpeg", want: "video/mpeg"},
+		{path: "/movie.mpg", want: "video/mpeg"},
 		{path: "/sound.mp3", want: "audio/mpeg"},
 		{path: "/sound.wav", want: "audio/wav"},
 		{path: "/sound.m4a", want: "audio/mp4"},

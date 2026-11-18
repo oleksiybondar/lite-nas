@@ -58,6 +58,7 @@ function renderLivePhotoGallery(
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(650);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -73,6 +74,18 @@ function renderLivePhotoGallery(
       </ThemeProvider>
     </StreamProvider>,
   );
+}
+
+/** Records detached preview videos created by wall tiles during a gallery render. */
+function captureCreatedVideos(): HTMLVideoElement[] {
+  const createElement = document.createElement.bind(document);
+  const videos: HTMLVideoElement[] = [];
+  vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+    const element = createElement(tagName);
+    if (tagName === "video") videos.push(element as HTMLVideoElement);
+    return element;
+  }) as typeof document.createElement);
+  return videos;
 }
 
 /** Opens the verified still and starts its associated movie from the viewer. */
@@ -274,15 +287,46 @@ test("standalone movie playback starts only after the user presses Play", async 
   );
 });
 
-// Requirements: moments/FR-003. A failed original movie can switch to transcoding.
-test("standalone movie falls back to a transcoded stream", async () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+// Requirements: moments/FR-003. A decoded stream frame becomes the wall's video poster.
+test("standalone movie shows a frame preview before playback", () => {
+  const videos = captureCreatedVideos();
+  vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(640);
+  vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(360);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+    "data:image/jpeg;base64,frame",
+  );
   renderLivePhotoGallery(galleryItemsFromPaths(["/f/home/test/clip.MOV"]));
-  fireEvent.click(await screen.findByRole("button", { name: "Play video clip.MOV" }));
-  fireEvent.error(screen.getByLabelText("Play video clip.MOV"));
+  const preview = videos.find((video) => video.src.endsWith("/s/home/test/clip.MOV"));
+  if (!preview) throw new Error("Video preview was not created");
+  fireEvent.loadedData(preview);
+  const tileVideo = screen
+    .getAllByLabelText("Play video clip.MOV")
+    .find((element) => element.tagName === "VIDEO");
+  expect(tileVideo?.getAttribute("poster")).toBe("data:image/jpeg;base64,frame");
+});
+
+// Requirements: moments/FR-003. Unsupported native video uses the converted stream for its poster.
+test("MPEG preview falls back to the converted stream", () => {
+  const videos = captureCreatedVideos();
+  renderLivePhotoGallery(galleryItemsFromPaths(["/f/home/test/clip.mpg"]));
+  const preview = videos.find((video) => video.src.endsWith("/s/home/test/clip.mpg"));
+  if (!preview) throw new Error("Video preview was not created");
+  fireEvent.error(preview);
+  expect(preview.getAttribute("src")).toBe("/s/transcode/home/test/clip.mpg?start=0");
+});
+
+// Requirements: moments/FR-003. Failed originals switch to the converted stream.
+test.each(["MOV", "mpg"])("standalone %s falls back to a transcoded stream", async (extension) => {
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  renderLivePhotoGallery(galleryItemsFromPaths([`/f/home/test/clip.${extension}`]));
+  fireEvent.click(await screen.findByRole("button", { name: `Play video clip.${extension}` }));
+  fireEvent.error(screen.getByLabelText(`Play video clip.${extension}`));
   await waitFor(() =>
-    expect(screen.getByLabelText("Play video clip.MOV").getAttribute("src")).toBe(
-      "/s/transcode/home/test/clip.MOV?start=0",
+    expect(screen.getByLabelText(`Play video clip.${extension}`).getAttribute("src")).toBe(
+      `/s/transcode/home/test/clip.${extension}?start=0`,
     ),
   );
 });
