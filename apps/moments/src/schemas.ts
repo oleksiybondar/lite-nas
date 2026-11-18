@@ -236,6 +236,20 @@ export const matchingMediaSchema = z.object({
 /** One media result validated at the API boundary. */
 export type MatchingMedia = z.infer<typeof matchingMediaSchema>;
 
+/** One page of published gallery media details from the existing metadata route. */
+export const galleryMediaCaptionPageSchema = z.object({
+  items: z.array(
+    z.object({
+      path: hostPathSchema,
+      caption: z.string().nullable(),
+      tags: z.array(z.object({ category: z.string(), value: z.string() })).default([]),
+    }),
+  ),
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+});
+
 /** Paged gallery search response. */
 export const galleryListSchema = z.object({
   items: z.array(gallerySchema),
@@ -274,6 +288,12 @@ export const gallerySearchSchema = z.object({
   visibility: z.enum(["PRIVATE", "PUBLIC"]).optional(),
   mediaType: galleryMediaTypeSelectionSchema.optional(),
   location: z.string().trim().max(160).optional(),
+});
+
+/** One page of location names available to the signed-in gallery viewer. */
+export const locationSuggestionsSchema = z.object({
+  items: z.array(z.string().min(1).max(160)),
+  hasMore: z.boolean(),
 });
 
 /** One explicit collection member returned by Moments. */

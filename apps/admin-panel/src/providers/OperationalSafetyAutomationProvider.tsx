@@ -25,7 +25,14 @@ export const OperationalSafetyAutomationProvider = ({
   const automation = useOperationalSafetyAutomation(requireAdmin());
   const [search, setSearch] = useState("");
   const rules = automation.rules.filter((rule) =>
-    matchesCatalogSearch(search, [rule.id, rule.name, rule.output_id_prefix]),
+    matchesCatalogSearch(search, [
+      rule.id,
+      rule.name,
+      rule.description,
+      rule.explanation,
+      rule.mitigation,
+      rule.output_id_prefix,
+    ]),
   );
   const tasks = automation.tasks.filter((task) =>
     matchesCatalogSearch(search, [

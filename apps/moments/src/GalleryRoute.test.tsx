@@ -88,3 +88,20 @@ test("switching language reloads an open gallery's saved translation", async () 
   fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
   expect(await screen.findByRole("heading", { name: "Спільний альбом" })).toBeTruthy();
 });
+
+test("switching language keeps the open gallery visible while its translation loads", async () => {
+  let finishTranslation: ((gallery: GalleryRecord) => void) | undefined;
+  vi.mocked(getGallery)
+    .mockResolvedValueOnce(gallery)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishTranslation = resolve;
+        }),
+    );
+  renderRoute(`/galleries/${gallery.id}`);
+  await screen.findByRole("heading", { name: "Shared album" });
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  expect(screen.getByRole("heading", { name: "Shared album" })).toBeTruthy();
+  finishTranslation?.({ ...gallery, name: "Спільний альбом" });
+});

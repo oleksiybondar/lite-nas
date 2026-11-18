@@ -1,22 +1,30 @@
 import { StandardDialog } from "@lite-nas/dialogs";
-import { FileSelectionDialog, FolderSelectionDialog } from "@lite-nas/file-browser";
+import {
+  FileSelectionDialog,
+  FolderSelectionDialog,
+  fileServicePath,
+} from "@lite-nas/file-browser";
 import { useLanguage } from "@lite-nas/language";
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
+import ImageSearchIcon from "@mui/icons-material/ImageSearch";
 import LanguageIcon from "@mui/icons-material/Language";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { momentsApiPath, request } from "./api";
 import { useFriends } from "./FriendsContext";
 import { type GalleryLayoutMode, galleryLayoutModeSchema } from "./GalleryLayout";
-import { GalleryScanControls } from "./GalleryScanControls";
-import { GalleryTranslations } from "./GalleryTranslations";
 import type { GalleryItem } from "./gallery-model";
 import {
   addUserTag,
@@ -28,6 +36,7 @@ import {
   shareGalleryByUsername,
   updateGallery,
 } from "./moments-data";
+import { streamProtocol } from "./StreamContext";
 import { type GalleryRecord, shareUsernameSchema, userTagInputSchema } from "./schemas";
 import { ThumbnailMaker } from "./ThumbnailMaker";
 
@@ -82,6 +91,10 @@ export function GalleryEditorDialog({
   if (gallery?.thumbnailImageUrl) coverLabel = getLabel("moments.editor.coverUploaded");
   if (gallery?.thumbnailPath)
     coverLabel = getLabel("moments.editor.coverFile").replace("{path}", gallery.thumbnailPath);
+  let coverPreview: string | null = null;
+  if (gallery?.thumbnailPath)
+    coverPreview = streamProtocol.image(fileServicePath("/f", gallery.thumbnailPath));
+  else if (gallery?.thumbnailImageUrl) coverPreview = momentsApiPath(gallery.thumbnailImageUrl);
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: initializing create and edit drafts belongs to this modal lifecycle.
   useEffect(() => {
     if (!open) {
@@ -218,6 +231,7 @@ export function GalleryEditorDialog({
         onClose={() => !busy && onClose()}
         closeDisabled={busy}
         fullWidth
+        maxWidth="lg"
         keepMounted
         title={
           gallery ? getLabel("moments.editor.editTitle") : getLabel("moments.editor.createTitle")
@@ -384,58 +398,65 @@ export function GalleryEditorDialog({
             </Typography>
           )}
           {gallery && (
-            <Stack spacing={1}>
-              <Typography variant="body2" color="text.secondary">
-                {coverLabel}
-              </Typography>
-              <Button onClick={() => setCoverPickerOpen(true)} disabled={busy}>
-                {getLabel("moments.editor.chooseCover")}
-              </Button>
-              <Button component="label" disabled={busy}>
-                {getLabel("moments.editor.uploadCover")}
-                <input
-                  hidden
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void uploadCover(file).catch(() => undefined);
-                    event.target.value = "";
-                  }}
-                />
-              </Button>
-              <Button onClick={() => setGeneratorOpen(true)} disabled={busy}>
-                {getLabel("moments.editor.generateCover")}
-              </Button>
+            <Stack direction="row" spacing={1} alignItems="center">
+              {coverPreview ? (
+                <Tooltip title={coverLabel} arrow>
+                  <Box
+                    component="img"
+                    src={coverPreview}
+                    alt={coverLabel}
+                    sx={{ width: 40, height: 40, borderRadius: 1, objectFit: "cover" }}
+                  />
+                </Tooltip>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  {coverLabel}
+                </Typography>
+              )}
+              <Tooltip title={getLabel("moments.editor.chooseCover")} arrow>
+                <span>
+                  <IconButton
+                    aria-label={getLabel("moments.editor.chooseCover")}
+                    onClick={() => setCoverPickerOpen(true)}
+                    disabled={busy}
+                  >
+                    <ImageSearchIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title={getLabel("moments.editor.uploadCover")} arrow>
+                <span>
+                  <IconButton
+                    component="label"
+                    aria-label={getLabel("moments.editor.uploadCover")}
+                    disabled={busy}
+                  >
+                    <UploadFileIcon />
+                    <input
+                      hidden
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void uploadCover(file).catch(() => undefined);
+                        event.target.value = "";
+                      }}
+                    />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title={getLabel("moments.editor.generateCover")} arrow>
+                <span>
+                  <IconButton
+                    aria-label={getLabel("moments.editor.generateCover")}
+                    onClick={() => setGeneratorOpen(true)}
+                    disabled={busy}
+                  >
+                    <AutoFixHighIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
             </Stack>
-          )}
-          {gallery && (
-            <GalleryScanControls key={`${gallery.id}-media`} galleryId={gallery.id} open={open} />
-          )}
-          {gallery && (
-            <GalleryScanControls
-              key={`${gallery.id}-caption`}
-              galleryId={gallery.id}
-              open={open}
-              kind="CAPTION"
-            />
-          )}
-          {gallery && (
-            <GalleryScanControls
-              key={`${gallery.id}-vector`}
-              galleryId={gallery.id}
-              open={open}
-              kind="VECTOR"
-            />
-          )}
-          {gallery && <GalleryTranslations galleryId={gallery.id} open={open} />}
-          {gallery && (
-            <GalleryScanControls
-              key={`${gallery.id}-translation`}
-              galleryId={gallery.id}
-              open={open}
-              kind="TRANSLATION"
-            />
           )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>

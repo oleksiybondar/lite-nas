@@ -72,6 +72,19 @@ func TestUkrainianCaptionSearch(t *testing.T) {
 	}
 }
 
+// TestMediaResultsLocalizesCaption keeps an open album's caption in the selected UI language.
+func TestMediaResultsLocalizesCaption(t *testing.T) {
+	store := mustCaptionTranslationStore(t)
+	controller := galleryController{store: store, auth: authStub{session: browserauth.Session{UserID: "owner"}}}
+	output, err := controller.mediaResults(t.Context(), &mediaResultsInput{ID: "gallery", Lang: "uk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(output.Body.Items) != 1 || output.Body.Items[0].Caption == nil || *output.Body.Items[0].Caption != "Маленький кіт" {
+		t.Fatalf("localized media caption = %+v", output.Body.Items)
+	}
+}
+
 // TestMediaSearchLocalizesGalleryLinks expects photo matches to show translated gallery names.
 func TestMediaSearchLocalizesGalleryLinks(t *testing.T) {
 	store := mustCaptionTranslationStore(t)

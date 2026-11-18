@@ -62,3 +62,14 @@ func TestRaspberryPiRuleExampleCompiles(t *testing.T) {
 		t.Fatalf("example has %d rules and %d ordered IDs", len(rules), len(order))
 	}
 }
+
+// Requirements: operational-safety-automation/operator-surface.
+func TestRaspberryPiRuleExampleLoadsOperatorGuidance(t *testing.T) {
+	rules, _, err := loadRules("../../docs/examples/operational-safety-rpi-cpu-rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules["cpu_warning"].spec.Mitigation == "" {
+		t.Fatal("configured mitigation guidance was not loaded")
+	}
+}

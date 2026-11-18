@@ -3,6 +3,8 @@
 // biome-ignore-all lint/a11y/useMediaCaption: paired motion assets have no caption file in the gallery contract.
 
 import { useLanguage } from "@lite-nas/language";
+import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
+import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import MapOutlinedIcon from "@mui/icons-material/MapOutlined";
 import PhoneAndroidOutlinedIcon from "@mui/icons-material/PhoneAndroidOutlined";
 import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
@@ -21,8 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCarousel } from "./CarouselContext";
 import { useGallery, useGalleryMediaUi } from "./GalleryContext";
 import type { PhotoMetadata } from "./GalleryExif";
-import { googleMapsUrl } from "./GalleryMaps";
-import { GalleryUploaderLabel } from "./GalleryUploaderLabel";
+import { googleMapsPlaceUrl, googleMapsUrl } from "./GalleryMaps";
 import type { GalleryItem } from "./gallery-model";
 import { useStream } from "./StreamContext";
 import { useWall } from "./WallContext";
@@ -75,8 +76,16 @@ export const GalleryPhotoTile = ({
   const [details, setDetails] = useState<PhotoMetadata | null | undefined>(() =>
     reader.cached(item.url),
   );
-  const mapUrl = details?.location ? googleMapsUrl(details.location) : null;
-  const deviceName = details?.camera?.toLowerCase() ?? "";
+  const places =
+    item.tags?.filter((tag) => tag.category === "LOCATION").map((tag) => tag.value) ?? [];
+  const mapUrl = details?.location
+    ? googleMapsUrl(details.location)
+    : googleMapsPlaceUrl(places[0] ?? "");
+  const cameraMake = item.tags?.find((tag) => tag.category === "CAMERA_MAKE")?.value;
+  const cameraModel = item.tags?.find((tag) => tag.category === "CAMERA_MODEL")?.value;
+  const deviceLabel = [cameraMake, cameraModel].filter(Boolean).join(" · ") || details?.camera;
+  const deviceName = (cameraModel ?? details?.camera ?? "").toLowerCase();
+  const tagLabel = item.tags?.map((tag) => tag.value).join(" · ") ?? "";
   const DeviceIcon = cameraIcon(deviceName);
   useEffect(() => {
     if (selected !== null || (activeVideoId !== null && activeVideoId !== item.id)) {
@@ -297,6 +306,7 @@ export const GalleryPhotoTile = ({
           transform: "translateY(8px)",
           transition: "opacity 180ms ease, transform 180ms ease",
           "@media (prefers-reduced-motion: reduce)": { transition: "none", transform: "none" },
+          "@media (hover: none)": { opacity: 1, transform: "none" },
         }}
       >
         <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 0 }}>
@@ -319,12 +329,72 @@ export const GalleryPhotoTile = ({
             </Typography>
           )}
         </Stack>
-        {item.uploaderId && <GalleryUploaderLabel uploaderId={item.uploaderId} />}
-        {(details?.camera || mapUrl) && (
+        {(item.uploaderId || tagLabel || item.caption || deviceLabel || mapUrl) && (
           <Stack direction="row" alignItems="center" gap={0.5}>
-            {details?.camera && (
-              <Tooltip title={details.camera}>
+            {item.uploaderId && (
+              <Tooltip
+                title={getLabel("moments.gallery.uploadedBy").replace("{userId}", item.uploaderId)}
+                arrow
+              >
                 <Box
+                  component="span"
+                  tabIndex={0}
+                  aria-label={getLabel("moments.gallery.uploadedBy").replace(
+                    "{userId}",
+                    item.uploaderId,
+                  )}
+                  sx={{ display: "flex", pointerEvents: "auto", cursor: "help", p: 0.5 }}
+                >
+                  <AccountCircleOutlinedIcon fontSize="small" />
+                </Box>
+              </Tooltip>
+            )}
+            {tagLabel && (
+              <Tooltip title={tagLabel} arrow>
+                <Box
+                  component="span"
+                  tabIndex={0}
+                  aria-label={tagLabel}
+                  sx={{ display: "flex", pointerEvents: "auto", cursor: "help", p: 0.5 }}
+                >
+                  <LocalOfferOutlinedIcon fontSize="small" />
+                </Box>
+              </Tooltip>
+            )}
+            {item.caption && (
+              <Tooltip title={item.caption} arrow>
+                <Box
+                  component="span"
+                  tabIndex={0}
+                  aria-label={item.caption}
+                  sx={{
+                    display: "grid",
+                    placeItems: "center",
+                    width: 24,
+                    height: 24,
+                    borderRadius: 0.5,
+                    bgcolor: "rgba(255,255,255,0.18)",
+                    cursor: "help",
+                    pointerEvents: "auto",
+                  }}
+                >
+                  <Typography
+                    fontWeight={700}
+                    fontSize="0.875rem"
+                    lineHeight={1}
+                    aria-hidden="true"
+                  >
+                    T
+                  </Typography>
+                </Box>
+              </Tooltip>
+            )}
+            {deviceLabel && (
+              <Tooltip title={deviceLabel} arrow>
+                <Box
+                  component="span"
+                  tabIndex={0}
+                  aria-label={deviceLabel}
                   sx={{
                     display: "flex",
                     alignItems: "center",
@@ -333,12 +403,20 @@ export const GalleryPhotoTile = ({
                     p: 0.5,
                   }}
                 >
-                  <DeviceIcon fontSize="small" aria-label={details.camera} />
+                  <DeviceIcon fontSize="small" />
                 </Box>
               </Tooltip>
             )}
             {mapUrl && (
-              <Tooltip title={getLabel("moments.gallery.showOnMap")}>
+              <Tooltip
+                title={
+                  places.join(" · ") ||
+                  (details?.location
+                    ? `${details.location.latitude.toFixed(6)}, ${details.location.longitude.toFixed(6)}`
+                    : getLabel("moments.gallery.showOnMap"))
+                }
+                arrow
+              >
                 <IconButton
                   component="a"
                   href={mapUrl}

@@ -1,7 +1,7 @@
 // biome-ignore-all lint/complexity/useMaxParams: the compact fixture helper mirrors TIFF entry fields.
 import { afterEach, expect, test, vi } from "vitest";
 import { parseJpegExif } from "./GalleryExif";
-import { googleMapsUrl } from "./GalleryMaps";
+import { googleMapsPlaceUrl, googleMapsUrl } from "./GalleryMaps";
 import { GalleryMetadataReader } from "./GalleryMetadataReader";
 
 /** Builds a small, valid JPEG EXIF prefix with camera and GPS fields for boundary tests. */
@@ -67,6 +67,12 @@ test("builds a Google Maps link for a GPS pair", () => {
 
 test("rejects coordinates outside Earth bounds", () => {
   expect(googleMapsUrl({ latitude: 91, longitude: 12.5 })).toBeNull();
+});
+
+test("builds a Google Maps link for a published place", () => {
+  expect(googleMapsPlaceUrl("Málaga, Spain")).toBe(
+    "https://www.google.com/maps/search/?api=1&query=M%C3%A1laga%2C%20Spain",
+  );
 });
 
 test("reads one bounded range from File Service after interest", async () => {

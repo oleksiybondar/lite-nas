@@ -1,8 +1,8 @@
 import { useLanguage } from "@lite-nas/language";
-import { Alert, Box, Typography } from "@mui/material";
+import { Alert } from "@mui/material";
 import type { ReactElement } from "react";
 
-/** Explains the host CPU command and the effect of an active operator override. */
+/** Warns about operator cap changes and reports an active override. */
 export const OperationalSafetyGuidance = ({
   overrideCapKHz,
 }: {
@@ -20,21 +20,6 @@ export const OperationalSafetyGuidance = ({
           )}
         </Alert>
       )}
-      <Typography variant="h2">{getLabel("admin.operationalSafety.manualCliTitle")}</Typography>
-      <Typography>{getLabel("admin.operationalSafety.manualCliIntro")}</Typography>
-      <Box
-        component="pre"
-        sx={{ overflowX: "auto", p: 2, bgcolor: "action.hover" }}
-        data-testid="operational-safety-cli-commands"
-      >
-        {`for policy in /sys/devices/system/cpu/cpufreq/policy*; do
-  printf '%s: ' "$policy"
-  cat "$policy/scaling_min_freq" "$policy/scaling_max_freq" "$policy/cpuinfo_max_freq"
-done
-sudo cpupower frequency-set --max 1500MHz
-cpupower frequency-info`}
-      </Box>
-      <Typography>{getLabel("admin.operationalSafety.manualCliAfter")}</Typography>
     </>
   );
 };

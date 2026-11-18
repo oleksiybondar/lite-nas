@@ -64,6 +64,24 @@ func TestOperationalSafetyRegistersOperatorSubjects(t *testing.T) {
 	}
 }
 
+// Requirements: operational-safety-automation/operator-surface.
+func TestListRulesReturnsConfiguredOperatorGuidance(t *testing.T) {
+	runtime, token := mustSafetyOperator(t, []string{"lite-nas-security"})
+	enabled := true
+	runtime.rules["cpu_warning"] = &compiledRule{spec: ruleSpec{
+		Name: "Warning cap", Description: "Protect this host", Explanation: "A sensor starts this stage",
+		Mitigation: "Inspect the policy", Enabled: &enabled,
+	}}
+	runtime.order = []string{"cpu_warning"}
+	response, err := runtime.listRules(context.Background(), mustSafetyEnvelope(t, contract.OperationalSafetyListRequest{AccessToken: token}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := response.(contract.OperationalSafetyRulesResponse).Rules[0].Mitigation; got != "Inspect the policy" {
+		t.Fatalf("mitigation guidance = %q", got)
+	}
+}
+
 // TestForceRuleCapUsesConfiguredActiveValue verifies an immediate override despite an active task.
 func TestForceRuleCapUsesConfiguredActiveValue(t *testing.T) {
 	runtime, token := mustSafetyOperator(t, []string{"lite-nas-security"})

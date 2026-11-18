@@ -8,6 +8,10 @@ export type GalleryItem = {
   filename: string;
   /** User ID encoded as the immediate child directory of an album upload root. */
   uploaderId?: string;
+  /** Published caption shown from the gallery wall. */
+  caption?: string;
+  /** Published metadata tags shown on wall hover. */
+  tags?: { category: string; value: string }[];
   kind: "image" | "video" | "unsupported";
   /** Authorized movie original verified to share this still's Apple content identifier. */
   motionUrl?: string;

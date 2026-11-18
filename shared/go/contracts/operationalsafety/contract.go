@@ -55,6 +55,9 @@ type OperationalSafetyListRequest struct {
 type OperationalSafetyRule struct {
 	ID                string `json:"id"`
 	Name              string `json:"name"`
+	Description       string `json:"description"`
+	Explanation       string `json:"explanation"`
+	Mitigation        string `json:"mitigation"`
 	Enabled           bool   `json:"enabled"`
 	ConfiguredEnabled bool   `json:"configured_enabled"`
 	OutputIDPrefix    string `json:"output_id_prefix"`

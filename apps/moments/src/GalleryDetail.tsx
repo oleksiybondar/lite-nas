@@ -1,3 +1,4 @@
+import { StandardDialog } from "@lite-nas/dialogs";
 import {
   createDirectory,
   FileSelectionDialog,
@@ -6,18 +7,26 @@ import {
   listDirectory,
 } from "@lite-nas/file-browser";
 import { UploadDialog } from "@lite-nas/file-upload";
-import { useLanguage } from "@lite-nas/language";
+import { type Language, useLanguage } from "@lite-nas/language";
+import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
 import EditIcon from "@mui/icons-material/Edit";
+import LanguageIcon from "@mui/icons-material/Language";
+import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import Divider from "@mui/material/Divider";
+import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import { Gallery } from "./Gallery";
 import { GalleryEditorDialog } from "./GalleryEditorDialog";
+import { GalleryScanControls } from "./GalleryScanControls";
+import { GalleryTranslations } from "./GalleryTranslations";
 import { galleryItemsFromPaths, galleryUploaderFromPath } from "./gallery-model";
 import {
   addCollectionDirectory,
@@ -26,6 +35,7 @@ import {
   galleryFiles,
   getGallery,
   listGalleries,
+  listGalleryMediaDetails,
   listReferences,
   scanUploadedMedia,
 } from "./moments-data";
@@ -38,6 +48,22 @@ async function ensureUploadDirectory(path: string): Promise<void> {
   } catch {
     await listDirectory(path, new AbortController().signal);
   }
+}
+
+/** Loads the caller's collection choices in the selected display language. */
+async function loadOwnedCollections(
+  userId: string,
+  language: Language,
+  signal: AbortSignal,
+): Promise<GalleryRecord[]> {
+  const owned: GalleryRecord[] = [];
+  let pages = 1;
+  for (let page = 1; page <= pages; page += 1) {
+    const result = await listGalleries(page, userId, {}, { lang: language, signal });
+    owned.push(...result.items.filter((item) => item.type === "COLLECTION"));
+    pages = result.metadata.total_pages;
+  }
+  return owned;
 }
 
 /** Loads authorized originals for an album or explicit collection membership. */
@@ -60,53 +86,75 @@ export function GalleryDetail({
 }): ReactElement {
   const { getLabel, language } = useLanguage();
   const [gallery, setGallery] = useState(selected);
+  const sourceGallery = useRef(selected);
   const [paths, setPaths] = useState<string[]>([]);
   const [memberPaths, setMemberPaths] = useState<string[]>([]);
   const [collections, setCollections] = useState<GalleryRecord[]>([]);
+  const [mediaDetails, setMediaDetails] = useState<
+    Map<string, { caption: string | null; tags: { category: string; value: string }[] }>
+  >(new Map());
+  const [captionError, setCaptionError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [editing, setEditing] = useState(false);
+  const [mediaInfoOpen, setMediaInfoOpen] = useState(false);
+  const [translationsOpen, setTranslationsOpen] = useState(false);
   const [picker, setPicker] = useState<"file" | "directory" | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  useEffect(() => setGallery(selected), [selected]);
   useEffect(() => {
     const controller = new AbortController();
     setBusy(true);
     setError(null);
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: two source kinds and paged owned-collection lookup share one lifecycle.
-    void (async () => {
-      const current = await getGallery(selected.id, language);
-      const [sourcePaths, references] = await Promise.all([
-        galleryFiles(current, controller.signal),
-        current.type === "COLLECTION" ? listReferences(current.id) : Promise.resolve([]),
-      ]);
-      const owned: GalleryRecord[] = [];
-      let page = 1;
-      let pages = 1;
-      do {
-        const result = await listGalleries(page, userId, {}, { lang: language });
-        owned.push(...result.items.filter((item) => item.type === "COLLECTION"));
-        pages = result.metadata.total_pages;
-        page += 1;
-      } while (page <= pages);
-      if (controller.signal.aborted) return;
-      setGallery(current);
-      setPaths(sourcePaths);
-      setMemberPaths(
-        references
-          .filter((reference) => reference.type === "FILE")
-          .map((reference) => reference.path),
-      );
-      setCollections(owned);
-    })()
+    // GalleryRoute keys this component by ID, so file membership loads once per gallery.
+    const source = sourceGallery.current;
+    void Promise.all([
+      galleryFiles(source, controller.signal),
+      source.type === "COLLECTION" ? listReferences(source.id) : Promise.resolve([]),
+    ])
+      .then(([sourcePaths, references]) => {
+        if (controller.signal.aborted) return;
+        setPaths(sourcePaths);
+        setMemberPaths(
+          references
+            .filter((reference) => reference.type === "FILE")
+            .map((reference) => reference.path),
+        );
+      })
       .catch(() => {
-        if (!controller.signal.aborted) setError(getLabel("moments.gallery.loadFailed"));
+        if (!controller.signal.aborted) setError("moments.gallery.loadFailed");
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [selected.id, userId, getLabel, language]);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadOwnedCollections(userId, language, controller.signal)
+      .then((owned) => {
+        if (!controller.signal.aborted) setCollections(owned);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("moments.gallery.loadFailed");
+      });
+    return () => controller.abort();
+  }, [userId, language]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCaptionError(false);
+    void listGalleryMediaDetails(selected.id, language, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setMediaDetails(loaded);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCaptionError(true);
+      });
+    return () => controller.abort();
+  }, [selected.id, language]);
 
   const actions = {
     collections,
@@ -138,7 +186,12 @@ export function GalleryDetail({
       const uploaderId = albumDirectory
         ? galleryUploaderFromPath(paths[index], albumDirectory, userId)
         : null;
-      return uploaderId ? { ...item, uploaderId } : item;
+      return {
+        ...item,
+        uploaderId: uploaderId ?? undefined,
+        caption: mediaDetails.get(paths[index])?.caption ?? undefined,
+        tags: mediaDetails.get(paths[index])?.tags ?? [],
+      };
     },
   );
   const locations = galleryLocationNames(gallery);
@@ -203,12 +256,87 @@ export function GalleryDetail({
       <Button onClick={onBack} sx={{ alignSelf: "start" }}>
         Back to galleries
       </Button>
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <Typography variant="h4">{gallery.name}</Typography>
-        {owned && (
-          <Button startIcon={<EditIcon />} onClick={() => setEditing(true)}>
-            Edit
-          </Button>
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        useFlexGap
+        flexWrap="wrap"
+        gap={1}
+      >
+        <Typography variant="h4" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          {gallery.name}
+        </Typography>
+        {(owned || userUploadDirectory !== null) && (
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            {owned && (
+              <>
+                <Tooltip title={getLabel("moments.feed.edit")} arrow>
+                  <IconButton
+                    color="primary"
+                    aria-label={getLabel("moments.feed.edit")}
+                    onClick={() => setEditing(true)}
+                  >
+                    <EditIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={getLabel("moments.editor.mediaInfo")} arrow>
+                  <IconButton
+                    color="primary"
+                    aria-label={getLabel("moments.editor.mediaInfo")}
+                    onClick={() => setMediaInfoOpen(true)}
+                  >
+                    <LocalOfferOutlinedIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={getLabel("moments.translation.title")} arrow>
+                  <IconButton
+                    color="primary"
+                    aria-label={getLabel("moments.translation.title")}
+                    onClick={() => setTranslationsOpen(true)}
+                  >
+                    <LanguageIcon />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
+            {owned && (ownedCollection || userUploadDirectory !== null) && (
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            )}
+            {ownedCollection && (
+              <>
+                <Tooltip title={getLabel("moments.gallery.addFile")} arrow>
+                  <IconButton
+                    color="primary"
+                    aria-label={getLabel("moments.gallery.addFile")}
+                    onClick={() => setPicker("file")}
+                  >
+                    <UploadFileIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={getLabel("moments.gallery.addFolder")} arrow>
+                  <IconButton
+                    color="primary"
+                    aria-label={getLabel("moments.gallery.addFolder")}
+                    onClick={() => setPicker("directory")}
+                  >
+                    <CreateNewFolderOutlinedIcon />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
+            {userUploadDirectory && (
+              <Tooltip title={getLabel("moments.gallery.upload")} arrow>
+                <IconButton
+                  color="primary"
+                  aria-label={getLabel("moments.gallery.upload")}
+                  onClick={() => void openUploadDialog()}
+                >
+                  <UploadFileIcon />
+                </IconButton>
+              </Tooltip>
+            )}
+          </Stack>
         )}
       </Stack>
       {gallery.description && <Typography>{gallery.description}</Typography>}
@@ -219,24 +347,10 @@ export function GalleryDetail({
           </Typography>
         </Tooltip>
       )}
-      {(owned || userUploadDirectory !== null) && (
-        <Stack direction="row" spacing={1} flexWrap="wrap">
-          {ownedCollection && (
-            <Button onClick={() => setPicker("file")}>{getLabel("moments.gallery.addFile")}</Button>
-          )}
-          {ownedCollection && (
-            <Button onClick={() => setPicker("directory")}>
-              {getLabel("moments.gallery.addFolder")}
-            </Button>
-          )}
-          {userUploadDirectory && (
-            <Button onClick={() => void openUploadDialog()}>
-              {getLabel("moments.gallery.upload")}
-            </Button>
-          )}
-        </Stack>
+      {error && <Alert severity="error">{getLabel(error)}</Alert>}
+      {captionError && (
+        <Alert severity="warning">{getLabel("moments.gallery.captionsLoadFailed")}</Alert>
       )}
-      {error && <Alert severity="error">{error}</Alert>}
       {uploadError && <Alert severity="error">{uploadError}</Alert>}
       {busy && <Typography>{getLabel("moments.gallery.loading")}</Typography>}
       {!busy && !error && items.length === 0 && (
@@ -252,18 +366,46 @@ export function GalleryDetail({
         />
       )}
       {owned && (
-        <GalleryEditorDialog
-          open={editing}
-          gallery={gallery}
-          items={items}
-          workingDir={workingDir}
-          onClose={() => setEditing(false)}
-          onCoverSaved={setGallery}
-          onSaved={(updated) => {
-            setGallery(updated);
-            setEditing(false);
-          }}
-        />
+        <>
+          <GalleryEditorDialog
+            open={editing}
+            gallery={gallery}
+            items={items}
+            workingDir={workingDir}
+            onClose={() => setEditing(false)}
+            onCoverSaved={setGallery}
+            onSaved={(updated) => {
+              setGallery(updated);
+              setEditing(false);
+            }}
+          />
+          <StandardDialog
+            open={mediaInfoOpen}
+            onClose={() => setMediaInfoOpen(false)}
+            fullWidth
+            maxWidth="lg"
+            title={getLabel("moments.editor.mediaInfo")}
+            closeLabel={getLabel("moments.editor.closeMediaInfo")}
+          >
+            <GalleryScanControls
+              galleryId={gallery.id}
+              galleryType={gallery.type}
+              open={mediaInfoOpen}
+            />
+          </StandardDialog>
+          <StandardDialog
+            open={translationsOpen}
+            onClose={() => setTranslationsOpen(false)}
+            fullWidth
+            maxWidth="lg"
+            title={getLabel("moments.translation.title")}
+            closeLabel={getLabel("moments.editor.closeTranslations")}
+          >
+            {translationsOpen && (
+              <GalleryTranslations galleryId={gallery.id} open={translationsOpen} />
+            )}
+          </StandardDialog>
+        </>
       )}
       {ownedCollection && (
         <>

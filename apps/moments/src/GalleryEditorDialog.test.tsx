@@ -45,9 +45,10 @@ vi.mock("./ThumbnailMaker", () => ({
   ),
 }));
 vi.mock("./GalleryScanControls", () => ({
-  GalleryScanControls: ({ kind }: { kind?: string }) => (
-    <div>{kind === "CAPTION" ? "Caption scan controls" : "Media scan controls"}</div>
-  ),
+  GalleryScanControls: () => <div>Media scan table</div>,
+}));
+vi.mock("./GalleryTranslations", () => ({
+  GalleryTranslations: () => <div>Gallery translation fields</div>,
 }));
 vi.mock("./moments-data", () => ({
   addUserTag: vi.fn(),
@@ -102,10 +103,16 @@ function renderEditor(selectedGallery?: GalleryRecord): void {
   );
 }
 
-test("gallery editor includes caption generation beside media scanning", async () => {
+test("gallery editor opens on the main edit view", async () => {
   mockTags();
   renderEditor(gallery);
-  expect(await screen.findByText("Caption scan controls")).toBeTruthy();
+  expect(await screen.findByLabelText("Name")).toBeTruthy();
+});
+
+test("the edit dialog contains only gallery editing fields", async () => {
+  mockTags();
+  renderEditor(gallery);
+  expect(screen.queryByRole("tablist")).toBeNull();
 });
 
 test.each([
@@ -297,4 +304,12 @@ test("updating the saved cover keeps unsaved description edits", () => {
     <GalleryEditorDialog {...props} gallery={{ ...gallery, thumbnailPath: "/home/photo.jpg" }} />,
   );
   expect((screen.getByLabelText("Description") as HTMLTextAreaElement).value).toBe("Draft changes");
+});
+
+test("a saved cover appears as a compact preview beside the cover actions", () => {
+  mockTags();
+  renderEditor({ ...gallery, thumbnailPath: "/home/photo.jpg" });
+  expect(screen.getByRole("img", { name: "Cover file: /home/photo.jpg" }).getAttribute("src")).toBe(
+    "/f/home/photo.jpg",
+  );
 });

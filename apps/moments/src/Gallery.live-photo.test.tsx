@@ -103,6 +103,58 @@ test("verified HEIC and MOV companions render as one Live Photo", async () => {
   await waitFor(() => expect(screen.getByText("1 media items")).toBeTruthy());
 });
 
+test("a captioned album image shows a focusable T marker", async () => {
+  const items = galleryItemsFromPaths(["/f/home/test/photo.jpg"]);
+  renderLivePhotoGallery([{ ...items[0], caption: "A dog on a sofa" }]);
+  expect(await screen.findByLabelText("A dog on a sofa")).toBeTruthy();
+});
+
+test("caption marker sits with the tag icon in the image hover details", async () => {
+  const items = galleryItemsFromPaths(["/f/home/test/photo.jpg"]);
+  renderLivePhotoGallery([
+    { ...items[0], caption: "A dog on a sofa", tags: [{ category: "OBJECT", value: "Dog" }] },
+  ]);
+  const marker = await screen.findByLabelText("A dog on a sofa");
+  expect(marker.closest(".gallery-wall-hover")?.querySelector('[aria-label="Dog"]')).toBeTruthy();
+});
+
+test("camera icon describes the published make and model", async () => {
+  const items = galleryItemsFromPaths(["/f/home/test/photo.jpg"]);
+  renderLivePhotoGallery([
+    {
+      ...items[0],
+      tags: [
+        { category: "CAMERA_MAKE", value: "NIKON CORPORATION" },
+        { category: "CAMERA_MODEL", value: "NIKON D5200" },
+      ],
+    },
+  ]);
+  expect(
+    (await screen.findByTestId("PhotoCameraOutlinedIcon")).parentElement?.getAttribute(
+      "aria-label",
+    ),
+  ).toBe("NIKON CORPORATION · NIKON D5200");
+});
+
+test("location icon opens the published place in Google Maps", async () => {
+  const items = galleryItemsFromPaths(["/f/home/test/photo.jpg"]);
+  renderLivePhotoGallery([
+    { ...items[0], tags: [{ category: "LOCATION", value: "Málaga, Spain" }] },
+  ]);
+  expect((await screen.findByRole("link", { name: "Show on map" })).getAttribute("href")).toContain(
+    "M%C3%A1laga%2C%20Spain",
+  );
+});
+
+test("location icon names the published place on hover", async () => {
+  const items = galleryItemsFromPaths(["/f/home/test/photo.jpg"]);
+  renderLivePhotoGallery([
+    { ...items[0], tags: [{ category: "LOCATION", value: "Málaga, Spain" }] },
+  ]);
+  fireEvent.mouseOver(await screen.findByRole("link", { name: "Show on map" }));
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Málaga, Spain");
+});
+
 // Requirements: moments/FR-003. The composed item offers its motion control after loading.
 test("verified Live Photo offers motion playback in the viewer", async () => {
   renderLivePhotoGallery();

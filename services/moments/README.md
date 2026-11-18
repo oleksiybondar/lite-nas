@@ -53,6 +53,14 @@ that account can read. The same pass then schedules configured caption and vecto
 Each automatic job persists its own progress and failure state.
 
 Search shows albums and collections before individual photos in the Moments UI.
+`GET /api/galleries/{galleryId}/media-metadata?lang=uk` returns current saved caption
+translations when available, falling back to the source caption. Language changes
+can refresh this metadata without reloading gallery files.
+`GET /api/locations?prefix=ma&limit=25&offset=0` returns `{ "items": ["Madrid, Spain"], "hasMore": true }`.
+The authenticated suggestions include only location tags on galleries visible to the caller.
+`prefix` matches the start of a case- and accent-folded place name; omit it to browse
+all known places. `limit` defaults to 25 (maximum 100), and `offset` pages through
+the ordered results.
 When the optional local multilingual text model is installed, `matchingMedia`
 uses semantic ranking for multiword or non-Latin `q` input. A single Latin word
 uses the existing text match first and tries semantic ranking only when no

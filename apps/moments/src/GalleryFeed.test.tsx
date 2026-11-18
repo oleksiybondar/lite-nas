@@ -4,12 +4,13 @@ import { languageStorageKey, useLanguage } from "@lite-nas/language";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GalleryFeed } from "./GalleryFeed";
-import { listGalleries } from "./moments-data";
+import { listGalleries, listKnownLocations } from "./moments-data";
 import type { GalleryRecord } from "./schemas";
 import { renderWithLanguage as render } from "./test-utils/language";
 
 vi.mock("./moments-data", () => ({
   listGalleries: vi.fn(),
+  listKnownLocations: vi.fn(),
   createGallery: vi.fn(),
   listReferences: vi.fn(),
   addCollectionDirectory: vi.fn(),
@@ -114,6 +115,10 @@ function SwitchLanguage() {
 beforeEach(() => {
   window.localStorage.setItem(languageStorageKey, "en");
   mockFirstPage([]);
+  vi.mocked(listKnownLocations).mockResolvedValue({
+    items: ["Copenhagen, Denmark"],
+    hasMore: false,
+  });
 });
 
 afterEach(() => {
@@ -161,6 +166,30 @@ test("switching language reloads translated gallery names in the feed", async ()
   await screen.findByText("First album");
   fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
   expect(await screen.findByText("Український альбом")).toBeTruthy();
+});
+
+test("switching language keeps gallery cards visible while translations load", async () => {
+  vi.mocked(listGalleries)
+    .mockResolvedValueOnce({
+      items: [album],
+      metadata: { page: 1, size: 50, total_count: 1, total_pages: 1 },
+    })
+    .mockImplementationOnce(() => new Promise(() => undefined));
+  render(
+    <>
+      <SwitchLanguage />
+      <GalleryFeed
+        scope="home"
+        userId="alice"
+        workingDir="/home"
+        {...defaultSearchFeatureFlags}
+        onOpen={vi.fn()}
+      />
+    </>,
+  );
+  await screen.findByText("First album");
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  expect(screen.getByText("First album")).toBeTruthy();
 });
 
 test("gallery card hover reveals every location", async () => {
@@ -374,16 +403,45 @@ test("media filter sends multiple selected types to the backend", async () => {
   );
 });
 
-test("location filter passes entered place names to the API", async () => {
+test("location filter searches only after selecting a suggested place", async () => {
   renderHomeFeed();
-  fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Copenhagen" } });
+  fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Copen" } });
+  expect(vi.mocked(listGalleries).mock.calls.every((call) => !call[2]?.location)).toBe(true);
+  fireEvent.click(await screen.findByRole("option", { name: "Copenhagen, Denmark" }));
   await waitFor(() =>
     expect(listGalleries).toHaveBeenCalledWith(
       1,
       undefined,
-      expect.objectContaining({ location: "Copenhagen" }),
+      expect.objectContaining({ location: "Copenhagen, Denmark" }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
+  );
+});
+
+test("location suggestions load immediately when typing", async () => {
+  renderHomeFeed();
+  fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Cop" } });
+  await waitFor(() =>
+    expect(listKnownLocations).toHaveBeenCalledWith("Cop", 0, expect.any(AbortSignal)),
+  );
+});
+
+test("location suggestions fetch the next page near the end of the list", async () => {
+  vi.mocked(listKnownLocations)
+    .mockResolvedValueOnce({ items: ["Copenhagen, Denmark"], hasMore: true })
+    .mockResolvedValueOnce({ items: ["Drammen, Norway"], hasMore: false });
+  renderHomeFeed();
+  fireEvent.change(screen.getByLabelText("Location"), { target: { value: "C" } });
+  const listbox = await screen.findByRole("listbox");
+  await screen.findByRole("option", { name: "Copenhagen, Denmark" });
+  Object.defineProperties(listbox, {
+    scrollTop: { configurable: true, value: 80 },
+    clientHeight: { configurable: true, value: 20 },
+    scrollHeight: { configurable: true, value: 100 },
+  });
+  fireEvent.scroll(listbox);
+  await waitFor(() =>
+    expect(listKnownLocations).toHaveBeenCalledWith("C", 1, expect.any(AbortSignal)),
   );
 });
 

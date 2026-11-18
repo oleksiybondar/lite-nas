@@ -46,6 +46,9 @@ type selector struct {
 type ruleSpec struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	Explanation string     `json:"explanation,omitempty"`
+	Mitigation  string     `json:"mitigation,omitempty"`
 	Enabled     *bool      `json:"enabled"`
 	CorrelateBy string     `json:"correlate_by"`
 	Steps       []selector `json:"steps"`
@@ -110,7 +113,7 @@ func loadRules(path string) (map[string]*compiledRule, []string, error) {
 	rules := make(map[string]*compiledRule, len(file.Rules))
 	order := make([]string, 0, len(file.Rules))
 	for _, spec := range file.Rules {
-		if !ruleIDPattern.MatchString(spec.ID) || rules[spec.ID] != nil || spec.Enabled == nil || len(spec.Name) == 0 || len(spec.Name) > 128 || len(spec.Steps) == 0 || len(spec.Steps) > 64 {
+		if !ruleIDPattern.MatchString(spec.ID) || rules[spec.ID] != nil || spec.Enabled == nil || len(spec.Name) == 0 || len(spec.Name) > 128 || len(spec.Description) > 256 || len(spec.Explanation) > 2048 || len(spec.Mitigation) > 2048 || len(spec.Steps) == 0 || len(spec.Steps) > 64 {
 			return nil, nil, fmt.Errorf("invalid operational safety rule %q", spec.ID)
 		}
 		rule, err := compileRule(spec)

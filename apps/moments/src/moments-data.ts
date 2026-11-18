@@ -14,12 +14,14 @@ import {
   type GalleryScan,
   type GalleryTranslations,
   galleryListSchema,
+  galleryMediaCaptionPageSchema,
   galleryScanKindSchema,
   galleryScanSchema,
   galleryScansSchema,
   gallerySchema,
   gallerySearchSchema,
   galleryTranslationsSchema,
+  locationSuggestionsSchema,
   shareUsernameSchema,
   type TagTranslations,
   tagTranslationsSchema,
@@ -192,6 +194,22 @@ function appendGalleryFilters(
   for (const mediaType of filters.mediaType ?? []) query.append("mediaType", mediaType);
 }
 
+/** Returns a page of known visible places whose folded names start with the prefix. */
+export async function listKnownLocations(
+  prefix: string,
+  offset: number,
+  signal?: AbortSignal,
+): Promise<z.infer<typeof locationSuggestionsSchema>> {
+  const query = new URLSearchParams({
+    prefix: z.string().trim().max(160).parse(prefix),
+    offset: String(z.number().int().nonnegative().max(100000).parse(offset)),
+    limit: "25",
+  });
+  return locationSuggestionsSchema.parse(
+    await readJson(`${momentsApiPath("/api/locations")}?${query}`, { signal }),
+  );
+}
+
 /** Returns one page of galleries visible to the signed-in user. */
 export async function listGalleries(
   page: number,
@@ -271,6 +289,38 @@ export async function scanUploadedMedia(galleryId: string, path: string): Promis
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: hostPathSchema.parse(path) }),
   });
+}
+
+/** Reads published captions and tags for media linked to one visible gallery. */
+export async function listGalleryMediaDetails(
+  galleryId: string,
+  language: Language = loadLocalLanguage(),
+  signal?: AbortSignal,
+): Promise<Map<string, { caption: string | null; tags: { category: string; value: string }[] }>> {
+  const id = z.uuid().parse(galleryId);
+  const details = new Map<
+    string,
+    { caption: string | null; tags: { category: string; value: string }[] }
+  >();
+  const limit = 100;
+  let offset = 0;
+  let total: number;
+  do {
+    const query = new URLSearchParams({
+      lang: languageSchema.parse(language),
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const page = galleryMediaCaptionPageSchema.parse(
+      await readJson(momentsApiPath(`/api/galleries/${id}/media-metadata?${query}`), { signal }),
+    );
+    for (const item of page.items)
+      details.set(item.path, { caption: item.caption, tags: item.tags });
+    if (page.items.length === 0) break;
+    offset += page.items.length;
+    total = page.total;
+  } while (offset < total);
+  return details;
 }
 
 /** Reads the most recent owner-visible scan job for a gallery. */

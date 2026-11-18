@@ -1,25 +1,30 @@
 // biome-ignore-all lint/complexity/noExcessiveCognitiveComplexity: the feed keeps pagination, filters, and create/edit modal transitions together.
 
 import { useLanguage } from "@lite-nas/language";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import FilterAltOffOutlinedIcon from "@mui/icons-material/FilterAltOffOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import Alert from "@mui/material/Alert";
+import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import FormControl from "@mui/material/FormControl";
+import IconButton from "@mui/material/IconButton";
 import InputLabel from "@mui/material/InputLabel";
 import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GalleryEditorDialog } from "./GalleryEditorDialog";
 import { GalleryFeedCard } from "./GalleryFeedCard";
 import { GallerySearchMediaCard } from "./GallerySearchMediaCard";
-import { listGalleries } from "./moments-data";
+import { listGalleries, listKnownLocations } from "./moments-data";
 import {
   type GalleryMediaType,
   type GalleryRecord,
@@ -78,17 +83,41 @@ export function GalleryFeed({
   const [visibility, setVisibility] = useState<"" | "PRIVATE" | "PUBLIC">("");
   const [mediaTypes, setMediaTypes] = useState<GalleryMediaType[]>([]);
   const [location, setLocation] = useState("");
+  const [locationDraft, setLocationDraft] = useState("");
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locationOptions, setLocationOptions] = useState<string[]>([]);
+  const [locationOffset, setLocationOffset] = useState(0);
+  const [locationHasMore, setLocationHasMore] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   const requestVersion = useRef(0);
   const previousLanguage = useRef(language);
+  useEffect(() => {
+    if (!locationOpen) return;
+    const controller = new AbortController();
+    setLocationBusy(true);
+    void listKnownLocations(locationDraft, locationOffset, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setLocationOptions((current) =>
+          locationOffset === 0 ? result.items : [...current, ...result.items],
+        );
+        setLocationHasMore(result.hasMore);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLocationHasMore(false);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLocationBusy(false);
+      });
+    return () => controller.abort();
+  }, [locationOpen, locationDraft, locationOffset]);
   useEffect(() => {
     if (previousLanguage.current === language) return;
     previousLanguage.current = language;
     requestVersion.current += 1;
     setPage(1);
-    setItems([]);
-    setMediaMatches([]);
-    setMediaTotal(0);
+    setPages(1);
   }, [language]);
   const resetFeed = (): void => {
     requestVersion.current += 1;
@@ -228,14 +257,17 @@ export function GalleryFeed({
     <Stack spacing={2} data-testid="moments-gallery-feed">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Typography variant="h5">{title}</Typography>
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setCreating(true);
-          }}
-        >
-          {getLabel("moments.editor.createTitle")}
-        </Button>
+        <Tooltip title={getLabel("moments.editor.createTitle")} arrow>
+          <IconButton
+            aria-label={getLabel("moments.editor.createTitle")}
+            onClick={() => {
+              setEditing(null);
+              setCreating(true);
+            }}
+          >
+            <AddCircleOutlineIcon />
+          </IconButton>
+        </Tooltip>
       </Stack>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
         <Box
@@ -325,29 +357,76 @@ export function GalleryFeed({
             ))}
           </Select>
         </FormControl>
-        <TextField
-          label={getLabel("moments.feed.locationLabel")}
-          value={location}
-          onChange={(event) => {
-            setLocation(event.target.value);
+        <Autocomplete
+          options={locationOptions}
+          value={location || null}
+          inputValue={locationDraft}
+          open={locationOpen}
+          loading={locationBusy}
+          filterOptions={(options) => options}
+          onOpen={() => {
+            setLocationOpen(true);
+            setLocationBusy(true);
+          }}
+          onClose={() => {
+            setLocationOpen(false);
+            setLocationBusy(false);
+          }}
+          onInputChange={(_, value, reason) => {
+            if (reason !== "input") return;
+            setLocationDraft(value);
+            setLocationOptions([]);
+            setLocationHasMore(false);
+            setLocationOffset(0);
+            setLocationBusy(true);
+          }}
+          onChange={(_, value) => {
+            setLocation(value ?? "");
+            setLocationDraft(value ?? "");
+            setLocationOpen(false);
+            setLocationBusy(false);
             resetFeed();
           }}
-          size="small"
-          sx={{ minWidth: 150 }}
+          slotProps={{
+            listbox: {
+              onScroll: (event) => {
+                const list = event.currentTarget;
+                if (
+                  locationHasMore &&
+                  !locationBusy &&
+                  list.scrollTop + list.clientHeight >= list.scrollHeight - 24
+                )
+                  setLocationOffset(locationOptions.length);
+              },
+            },
+          }}
+          noOptionsText={getLabel("moments.feed.noLocations")}
+          loadingText={getLabel("moments.feed.loadingLocations")}
+          renderInput={(params) => (
+            <TextField {...params} label={getLabel("moments.feed.locationLabel")} size="small" />
+          )}
+          sx={{ minWidth: 180 }}
         />
-        <Button
-          onClick={() => {
-            setSearchDraft("");
-            setSearch("");
-            setKind("");
-            setVisibility("");
-            setMediaTypes([]);
-            setLocation("");
-            resetFeed();
-          }}
-        >
-          {getLabel("moments.feed.clearFilters")}
-        </Button>
+        <Tooltip title={getLabel("moments.feed.clearFilters")} arrow>
+          <IconButton
+            aria-label={getLabel("moments.feed.clearFilters")}
+            onClick={() => {
+              setSearchDraft("");
+              setSearch("");
+              setKind("");
+              setVisibility("");
+              setMediaTypes([]);
+              setLocation("");
+              setLocationDraft("");
+              setLocationOptions([]);
+              setLocationOpen(false);
+              setLocationBusy(false);
+              resetFeed();
+            }}
+          >
+            <FilterAltOffOutlinedIcon />
+          </IconButton>
+        </Tooltip>
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
       {shown.length === 0 && !busy && !error && page >= pages && (

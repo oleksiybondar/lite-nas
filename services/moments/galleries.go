@@ -151,6 +151,7 @@ func mountGalleryRoutes(api huma.API, controller galleryController) {
 		Path: "/api/galleries", MaxBodyBytes: 17 << 20,
 	}, controller.create)
 	huma.Get(galleryRoutes, "/api/galleries", controller.list)
+	huma.Get(galleryRoutes, "/api/locations", controller.listLocations)
 	huma.Get(galleryRoutes, "/api/galleries/{galleryId}", controller.get)
 	huma.Register(galleryRoutes, huma.Operation{
 		OperationID: "patchGallery", Method: http.MethodPatch,

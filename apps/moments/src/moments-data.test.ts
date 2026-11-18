@@ -14,6 +14,8 @@ import {
   listFriends,
   listFriendsPage,
   listGalleries,
+  listGalleryMediaDetails,
+  listKnownLocations,
   loadFriendAvatar,
   removeCollectionDirectory,
   removeFriend,
@@ -58,6 +60,17 @@ const scan = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+test("known locations request uses a validated prefix and page offset", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ items: ["Málaga, Spain"], hasMore: true }), { status: 200 }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  await listKnownLocations("Mála", 25);
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/locations?prefix=M%C3%A1la&offset=25&limit=25");
+});
+
 test("active scan status uses the authenticated user-wide route", async () => {
   const fetchMock = vi
     .fn()
@@ -65,6 +78,51 @@ test("active scan status uses the authenticated user-wide route", async () => {
   vi.stubGlobal("fetch", fetchMock);
   await listActiveGalleryScans();
   expect(fetchMock.mock.calls[0][0]).toBe("/api/scans/active");
+});
+
+test("published gallery media details are loaded across metadata pages", async () => {
+  const first = {
+    items: [
+      {
+        path: "/NASPool/Photos/a.jpg",
+        caption: "A cat",
+        tags: [{ category: "OBJECT", value: "Cat" }],
+      },
+    ],
+    total: 2,
+    limit: 100,
+    offset: 0,
+  };
+  const second = {
+    items: [{ path: "/NASPool/Photos/b.jpg", caption: "A dog" }],
+    total: 2,
+    limit: 100,
+    offset: 1,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(first), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(second), { status: 200 })),
+  );
+  expect(await listGalleryMediaDetails(gallery.id)).toEqual(
+    new Map([
+      ["/NASPool/Photos/a.jpg", { caption: "A cat", tags: [{ category: "OBJECT", value: "Cat" }] }],
+      ["/NASPool/Photos/b.jpg", { caption: "A dog", tags: [] }],
+    ]),
+  );
+});
+
+test("published gallery captions request the selected language", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ items: [], total: 0, limit: 100, offset: 0 }), { status: 200 }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  await listGalleryMediaDetails(gallery.id, "uk");
+  expect(fetchMock.mock.calls[0][0]).toContain("lang=uk");
 });
 
 test("gallery delete uses the owner-only metadata route", async () => {

@@ -22,6 +22,7 @@ type mediaResult struct {
 type mediaResultsInput struct {
 	GalleryAuth
 	ID     string `path:"galleryId" format:"uuid"`
+	Lang   string `query:"lang" enum:"en,uk,da"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100"`
 	Offset int    `query:"offset" minimum:"0" maximum:"100000"`
 }
@@ -110,6 +111,13 @@ func (c galleryController) mediaResults(ctx context.Context, input *mediaResults
 	_ = rows.Close()
 	for index := range output.Body.Items {
 		item := &output.Body.Items[index]
+		if item.Caption != nil && input.Lang != "" && input.Lang != "en" {
+			translated, err := c.localizedCaption(ctx, item.Path, *item.Caption, input.Lang)
+			if err != nil {
+				return nil, huma.Error500InternalServerError("caption translation lookup failed")
+			}
+			item.Caption = &translated
+		}
 		tagRows, err := c.store.db.QueryContext(ctx, `SELECT category,value FROM (
 			SELECT t.category,t.value FROM media_file_tags mt JOIN tags t ON t.id=mt.tag_id WHERE mt.path=?
 			UNION ALL SELECT 'PERSON',value FROM media_person_tags WHERE path=?

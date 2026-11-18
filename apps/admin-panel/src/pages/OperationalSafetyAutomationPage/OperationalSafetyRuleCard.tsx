@@ -2,6 +2,11 @@ import { useLanguage } from "@lite-nas/language";
 import { Button, Paper, Stack, Switch, Typography } from "@mui/material";
 import type { OperationalSafetyRule } from "@schemas/operational-safety-automation";
 import type { ReactElement } from "react";
+import { OperationalSafetyRuleDetails } from "./OperationalSafetyRuleDetails";
+
+/** Resolves the configured startup state shown beside a rule. */
+const startupStateKey = (rule: OperationalSafetyRule): string =>
+  rule.configured_enabled ? "admin.operationalSafety.enabled" : "admin.operationalSafety.disabled";
 
 /** Displays one configured rule and its temporary enablement control. */
 export const OperationalSafetyRuleCard = ({
@@ -14,11 +19,7 @@ export const OperationalSafetyRuleCard = ({
   onForceCap: (id: string, enabled: boolean) => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
-  const stateLabel = getLabel(
-    rule.configured_enabled
-      ? "admin.operationalSafety.enabled"
-      : "admin.operationalSafety.disabled",
-  );
+  const stateLabel = getLabel(startupStateKey(rule));
   const toggleLabel = getLabel(
     rule.enabled ? "admin.operationalSafety.disableRule" : "admin.operationalSafety.enableRule",
   );
@@ -32,6 +33,7 @@ export const OperationalSafetyRuleCard = ({
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
         <Stack spacing={0.5}>
           <Typography variant="h6">{rule.name}</Typography>
+          {rule.description && <Typography>{rule.description}</Typography>}
           <Typography variant="body2">
             {getLabel("admin.operationalSafety.ruleId")}: {rule.id}
           </Typography>
@@ -47,6 +49,7 @@ export const OperationalSafetyRuleCard = ({
           onChange={(_, checked) => onSetEnabled(rule.id, checked)}
         />
       </Stack>
+      <OperationalSafetyRuleDetails rule={rule} />
       {rule.active_khz && rule.normal_khz ? (
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
           <Button

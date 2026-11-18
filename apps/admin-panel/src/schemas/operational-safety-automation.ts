@@ -7,6 +7,9 @@ const taskId = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
 export const operationalSafetyRuleSchema = z.object({
   id: ruleId,
   name: z.string(),
+  description: z.string().default(""),
+  explanation: z.string().default(""),
+  mitigation: z.string().default(""),
   enabled: z.boolean(),
   configured_enabled: z.boolean(),
   output_id_prefix: z.string(),

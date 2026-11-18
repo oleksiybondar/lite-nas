@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { createDirectory, listDirectory } from "@lite-nas/file-browser";
+import { languageStorageKey, useLanguage } from "@lite-nas/language";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GalleryDetail } from "./GalleryDetail";
 import {
   addCollectionDirectory,
@@ -11,6 +12,7 @@ import {
   galleryFiles,
   getGallery,
   listGalleries,
+  listGalleryMediaDetails,
   listReferences,
   scanUploadedMedia,
 } from "./moments-data";
@@ -87,6 +89,7 @@ vi.mock("./moments-data", () => ({
   galleryFiles: vi.fn(),
   getGallery: vi.fn(),
   listGalleries: vi.fn(),
+  listGalleryMediaDetails: vi.fn(),
   listReferences: vi.fn(),
   scanUploadedMedia: vi.fn(),
 }));
@@ -94,8 +97,10 @@ vi.mock("./Gallery", () => ({
   Gallery: ({
     collectionActions,
     layout,
+    items,
   }: {
     layout: GalleryRecord["wallRenderStrategy"];
+    items: readonly { caption?: string; tags?: { value: string }[] }[];
     collectionActions: {
       canRemove: (path: string) => boolean;
       add: (id: string, path: string) => Promise<void>;
@@ -105,6 +110,10 @@ vi.mock("./Gallery", () => ({
   }) => (
     <div>
       Gallery wall: {layout}
+      {items.map((item) => item.caption && <span key={item.caption}>{item.caption}</span>)}
+      {items.flatMap(
+        (item) => item.tags?.map((tag) => <span key={tag.value}>{tag.value}</span>) ?? [],
+      )}
       <span>
         {collectionActions.canRemove("/home/Photos/photo.jpg")
           ? "Removal available"
@@ -158,6 +167,12 @@ vi.mock("./GalleryEditorDialog", () => ({
       </div>
     ),
 }));
+vi.mock("./GalleryScanControls", () => ({
+  GalleryScanControls: () => <div>Media scan table</div>,
+}));
+vi.mock("./GalleryTranslations", () => ({
+  GalleryTranslations: () => <div>Gallery translation fields</div>,
+}));
 
 const collection: GalleryRecord = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -174,11 +189,25 @@ const collection: GalleryRecord = {
   updatedAt: "2026-10-26T00:00:00Z",
 };
 
+/** Switches the language inside detail tests without changing the route. */
+function SwitchLanguage() {
+  const { setLanguage } = useLanguage();
+  return (
+    <button type="button" onClick={() => setLanguage("uk")}>
+      Use Ukrainian
+    </button>
+  );
+}
+
 /** Prepares the collection's existing media and owned metadata. */
 function renderCollection(
   onBack = vi.fn(),
   paths: string[] = [],
   fetched: GalleryRecord = collection,
+  details = new Map<
+    string,
+    string | null | { caption: string | null; tags: { category: string; value: string }[] }
+  >(),
 ): void {
   vi.mocked(getGallery).mockResolvedValue(fetched);
   vi.mocked(galleryFiles).mockResolvedValue(paths);
@@ -187,29 +216,104 @@ function renderCollection(
     items: [collection],
     metadata: { page: 1, size: 20, total_count: 1, total_pages: 1 },
   });
+  vi.mocked(listGalleryMediaDetails).mockResolvedValue(
+    new Map(
+      [...details].map(([path, value]) => [
+        path,
+        typeof value === "object" && value !== null ? value : { caption: value, tags: [] },
+      ]),
+    ),
+  );
   render(
-    <GalleryDetail
-      selected={collection}
-      userId="1001"
-      maxConcurrent={10}
-      workingDir="/home"
-      onBack={onBack}
-    />,
+    <>
+      <SwitchLanguage />
+      <GalleryDetail
+        selected={fetched}
+        userId="1001"
+        maxConcurrent={10}
+        workingDir="/home"
+        onBack={onBack}
+      />
+    </>,
   );
 }
+
+beforeEach(() => window.localStorage.setItem(languageStorageKey, "en"));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.removeItem(languageStorageKey);
 });
 
-test("album page keeps caption controls inside the edit dialog", () => {
+test("album page keeps caption controls inside the media info dialog", () => {
   renderCollection(undefined, [], {
     ...collection,
     type: "ALBUM",
     uploadDirectory: "/home/Photos",
   });
   expect(screen.queryByText("Image captions")).toBeNull();
+});
+
+test.each([
+  { type: "ALBUM" as const, uploadDirectory: "/home/Photos" },
+  { type: "COLLECTION" as const, uploadDirectory: null },
+])("$type header separates edit and file actions", ({ type, uploadDirectory }) => {
+  renderCollection(undefined, [], { ...collection, type, uploadDirectory });
+  expect(screen.getByRole("separator")).toBeTruthy();
+});
+
+test("album page passes published captions to its images", async () => {
+  renderCollection(
+    undefined,
+    ["/home/Photos/photo.jpg"],
+    { ...collection, type: "ALBUM", uploadDirectory: "/home/Photos" },
+    new Map([["/home/Photos/photo.jpg", "A dog on a sofa"]]),
+  );
+  expect(await screen.findByText("A dog on a sofa")).toBeTruthy();
+});
+
+test("language switching keeps the gallery file listing", async () => {
+  renderCollection();
+  await screen.findByText("No media in this gallery.");
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  expect(galleryFiles).toHaveBeenCalledTimes(1);
+});
+
+test("language switching requests captions in the new language", async () => {
+  renderCollection();
+  fireEvent.click(screen.getByRole("button", { name: "Use Ukrainian" }));
+  await waitFor(() =>
+    expect(listGalleryMediaDetails).toHaveBeenCalledWith(
+      collection.id,
+      "uk",
+      expect.any(AbortSignal),
+    ),
+  );
+});
+
+test("album page passes published tags to its images", async () => {
+  renderCollection(
+    undefined,
+    ["/home/Photos/photo.jpg"],
+    { ...collection, type: "ALBUM", uploadDirectory: "/home/Photos" },
+    new Map([
+      ["/home/Photos/photo.jpg", { caption: null, tags: [{ category: "OBJECT", value: "Dog" }] }],
+    ]),
+  );
+  expect(await screen.findByText("Dog")).toBeTruthy();
+});
+
+test("page header opens media info as its own dialog", async () => {
+  renderCollection();
+  fireEvent.click(screen.getByRole("button", { name: "Media info" }));
+  expect(await screen.findByRole("dialog", { name: "Media info" })).toBeTruthy();
+});
+
+test("page header opens translations as its own dialog", async () => {
+  renderCollection();
+  fireEvent.click(screen.getByRole("button", { name: "Gallery translations" }));
+  expect(await screen.findByRole("dialog", { name: "Gallery translations" })).toBeTruthy();
 });
 
 test("collection file picker adds its selected file", async () => {

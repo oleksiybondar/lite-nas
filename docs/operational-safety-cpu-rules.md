@@ -32,6 +32,10 @@ cap to verify while its source alert is active, and `normal_khz`, the cap to ver
 clears and its cooldown finishes. The output ID prefixes are unique and must not match the source event
 prefixes.
 
+Each rule can also define `description`, `explanation`, and `mitigation` text. The service exposes these
+fields through the rules API, and the admin panel displays them as rule guidance. Keep any operator command
+sequence in that rule's `mitigation` text so it reflects the configured caps on that installation.
+
 | Rule | Source alerts that can activate it | Required parent event | Active cap | Recovery cap | Owned event |
 | --- | --- | --- | ---: | ---: | --- |
 | `cpu_warning` | warning, error, or critical 5 V or CPU temperature | none | 1,800,000 kHz | 1,900,000 kHz | `opswarn` |

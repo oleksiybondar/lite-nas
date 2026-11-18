@@ -102,7 +102,7 @@ func (runtime *safetyRuntime) listRules(ctx context.Context, envelope messaging.
 	out := contract.OperationalSafetyRulesResponse{Rules: make([]contract.OperationalSafetyRule, 0, len(runtime.order)), OverrideCapKHz: runtime.overrideCap}
 	for _, id := range runtime.order {
 		rule := runtime.rules[id]
-		out.Rules = append(out.Rules, contract.OperationalSafetyRule{ID: id, Name: rule.spec.Name, Enabled: rule.enabled, ConfiguredEnabled: *rule.spec.Enabled, OutputIDPrefix: rule.spec.Output.IDPrefix, Cooldown: rule.spec.Action.Cooldown, ActiveKHz: rule.spec.Action.ActiveKHz, NormalKHz: rule.spec.Action.NormalKHz})
+		out.Rules = append(out.Rules, contract.OperationalSafetyRule{ID: id, Name: rule.spec.Name, Description: rule.spec.Description, Explanation: rule.spec.Explanation, Mitigation: rule.spec.Mitigation, Enabled: rule.enabled, ConfiguredEnabled: *rule.spec.Enabled, OutputIDPrefix: rule.spec.Output.IDPrefix, Cooldown: rule.spec.Action.Cooldown, ActiveKHz: rule.spec.Action.ActiveKHz, NormalKHz: rule.spec.Action.NormalKHz})
 	}
 	return out, nil
 }

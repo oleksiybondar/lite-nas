@@ -1,6 +1,8 @@
 import { type Language, useLanguage } from "@lite-nas/language";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import InputAdornment from "@mui/material/InputAdornment";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -16,6 +18,8 @@ import {
 import type { TagTranslations, GalleryTranslations as TranslationData } from "./schemas";
 
 const languages: Language[] = ["en", "uk", "da"];
+/** Mirrors the flags in the shared language selector for editable target text. */
+const languageFlags: Record<Language, string> = { en: "🇬🇧", uk: "🇺🇦", da: "🇩🇰" };
 type TranslationEntry = { origin: "MODEL" | "MANUAL"; needsReview: boolean };
 type TagEntry = { id: string; data: TagTranslations };
 
@@ -287,6 +291,15 @@ function TranslationRow({
         fullWidth
         multiline={multiline}
         label={getLabel(`moments.translation.language.${language}`)}
+        InputProps={{
+          startAdornment: (
+            <InputAdornment position="start">
+              <Box component="span" aria-hidden="true">
+                {languageFlags[language]}
+              </Box>
+            </InputAdornment>
+          ),
+        }}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         helperText={translationStateLabel(getLabel, entry)}

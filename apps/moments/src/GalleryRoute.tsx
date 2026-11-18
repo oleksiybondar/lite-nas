@@ -39,7 +39,7 @@ export function GalleryRoute({
       return;
     }
     let active = true;
-    setGallery(null);
+    setGallery((current) => (current?.id === parsed.data ? current : null));
     setError(null);
     setLoading(true);
     void getGallery(parsed.data, language)
