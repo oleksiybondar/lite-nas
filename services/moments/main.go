@@ -259,6 +259,12 @@ func run(ctx context.Context, path string) error {
 	if err := scans.resumeGrantJobs(ctx); err != nil {
 		return err
 	}
+	if err := scans.resumeModelJobs(ctx); err != nil {
+		return err
+	}
+	if err := scans.startBatchWorker(ctx); err != nil {
+		return err
+	}
 	if cfg.AutomaticMedia || cfg.AutomaticCaptions || cfg.AutomaticVectors || cfg.AutomaticTranslations {
 		if err := scans.startAutomaticSearch(ctx); err != nil {
 			return err

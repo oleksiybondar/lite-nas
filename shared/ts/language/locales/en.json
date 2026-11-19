@@ -1148,9 +1148,10 @@
       "types": {
         "MEDIA": "Media scan",
         "CAPTION": "Caption generation",
+        "TRANSLATION": "Translation",
         "VECTOR": "Vector indexing"
       },
-      "force": "force captions",
+      "force": "forced",
       "loadFailed": "Could not load background tasks.",
       "actionFailed": "Could not update the task queue.",
       "cleared": "Cleared {count} pending tasks."

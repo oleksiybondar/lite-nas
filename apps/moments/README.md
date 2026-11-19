@@ -138,8 +138,8 @@ so it does not activate the tile. The viewer can also play motion. If the
 still image fails, the paired movie remains available.
 Standalone HEIC files remain images; standalone MOV files remain videos and can
 fall back to transcoding when native playback fails.
-Video wall tiles capture one decoded stream frame as a small poster before
-playback; formats the browser cannot decode use the existing MP4 conversion.
+Video wall tiles preload and show their first frame while paused, with Play
+overlaid; formats the browser cannot decode use the existing MP4 conversion.
 Downloads continue to use the original File Service bytes.
 
 ## Local frontend development

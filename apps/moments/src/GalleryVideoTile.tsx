@@ -22,55 +22,9 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
   const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState<"original" | "transcode" | "failed">("original");
   const [transcodeStart, setTranscodeStart] = useState(0);
-  const [poster, setPoster] = useState<string>();
   const stream = useStream();
   const { selected } = useCarousel();
   const { activeVideoId, setActiveVideoId } = useWall();
-  useEffect(() => {
-    const original = stream.original(item.url);
-    if (!original) return;
-    const preview = document.createElement("video");
-    let active = true;
-    let usingTranscode = false;
-    preview.muted = true;
-    preview.playsInline = true;
-    preview.preload = "auto";
-    preview.onloadeddata = () => {
-      if (!active || !preview.videoWidth || !preview.videoHeight) return;
-      const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 320 / preview.videoWidth, 180 / preview.videoHeight);
-      canvas.width = Math.max(1, Math.round(preview.videoWidth * scale));
-      canvas.height = Math.max(1, Math.round(preview.videoHeight * scale));
-      try {
-        const context = canvas.getContext("2d");
-        if (context) {
-          context.drawImage(preview, 0, 0, canvas.width, canvas.height);
-          setPoster(canvas.toDataURL("image/jpeg", 0.75));
-        }
-      } catch {
-        // Some browsers cannot copy a decoded video frame to a canvas.
-      }
-      preview.onloadeddata = null;
-      preview.onerror = null;
-      preview.removeAttribute("src");
-      preview.load();
-    };
-    preview.onerror = () => {
-      if (!active || usingTranscode) return;
-      const fallback = stream.transcode(item.url, 0);
-      if (!fallback) return;
-      usingTranscode = true;
-      preview.src = fallback;
-    };
-    preview.src = original;
-    return () => {
-      active = false;
-      preview.onloadeddata = null;
-      preview.onerror = null;
-      preview.removeAttribute("src");
-      preview.load();
-    };
-  }, [item.url, stream]);
   useEffect(() => {
     if (selected !== null || (activeVideoId !== null && activeVideoId !== item.id))
       videoRef.current?.pause();
@@ -93,12 +47,12 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
     if (!video) return;
     setActiveVideoId(item.id);
     setLoaded(true);
-    setMode("original");
     setTranscodeStart(0);
-    if (!video.src) video.src = stream.original(item.url) ?? "";
-    void video.play().catch(() => {
-      // Native controls remain available if the browser declines immediate playback.
-    });
+    if (mode === "original") {
+      void video.play().catch(() => {
+        // Native controls remain available if the browser declines immediate playback.
+      });
+    }
   };
   return (
     <Box
@@ -113,16 +67,13 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
       <video
         ref={videoRef}
         src={
-          loaded
-            ? ((mode === "transcode"
-                ? stream.transcode(item.url, transcodeStart)
-                : stream.original(item.url)) ?? undefined)
-            : undefined
+          (mode === "original"
+            ? stream.original(item.url)
+            : stream.transcode(item.url, transcodeStart)) ?? undefined
         }
         controls={loaded}
-        poster={poster}
         playsInline
-        preload="none"
+        preload="auto"
         onError={() => setMode((current) => (current === "original" ? "transcode" : "failed"))}
         aria-label={`${getLabel("moments.viewer.playVideo")} ${item.filename}`}
         style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
@@ -164,7 +115,7 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
           alignItems="center"
           justifyContent="center"
           gap={0.5}
-          sx={{ position: "absolute", inset: 0, px: 1, bgcolor: "rgba(0,0,0,0.55)" }}
+          sx={{ position: "absolute", inset: 0, px: 1 }}
         >
           <Typography variant="body2" textAlign="center" noWrap sx={{ maxWidth: "100%" }}>
             {item.filename}
@@ -172,6 +123,7 @@ export const GalleryVideoTile = ({ item }: { item: GalleryItem }): ReactElement 
           <Button
             startIcon={<PlayArrowIcon />}
             onClick={play}
+            disabled={mode === "failed"}
             variant="contained"
             size="small"
             aria-label={`${getLabel("moments.viewer.playVideo")} ${item.filename}`}

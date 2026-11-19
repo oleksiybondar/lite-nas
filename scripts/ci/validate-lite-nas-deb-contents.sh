@@ -356,6 +356,9 @@ assert_cmd "Moments processor systemd launcher has no network access" assert_fil
 assert_cmd "Moments caption service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-captions.service"
 assert_cmd "Moments vector service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-vectors.service"
 assert_cmd "Moments translate service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-translate.service"
+for model_service in captions vectors translate; do
+	assert_cmd "Moments $model_service model limited to one CPU" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-moments-$model_service.service" '--cpus=1.0'
+done
 assert_cmd "file-service.conf packaged" assert_file "$packaged_config_root/lite-nas/file-service.conf"
 assert_cmd "stream-service.conf packaged" assert_file "$packaged_config_root/lite-nas/stream-service.conf"
 assert_cmd "stream-service uses dedicated NATS certificate" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'lite-nas-stream-service/client.crt'

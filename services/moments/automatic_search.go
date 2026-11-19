@@ -67,33 +67,34 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 		}
 		var galleryType string
 		if err := m.store.db.QueryRowContext(ctx, `SELECT type FROM galleries WHERE id=?`, item.id).Scan(&galleryType); err != nil {
-			return err
+			slog.Warn("automatic Moments gallery lookup failed", "gallery_id", item.id, "error", err)
+			continue
 		}
 		if galleryType == "ALBUM" && m.automaticMedia {
 			_, err := m.startAutomaticMedia(ctx, item.id, item.owner)
 			if err != nil {
-				return err
+				slog.Warn("automatic Moments media scheduling failed", "gallery_id", item.id, "error", err)
 			}
 		}
 		if galleryType == "ALBUM" {
 			paths, err := m.captionPaths(ctx, item.id, false)
 			if err != nil {
-				return err
+				slog.Warn("automatic Moments caption candidates unavailable", "gallery_id", item.id, "error", err)
 			}
-			if m.automaticCaptions && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
+			if err == nil && m.automaticCaptions && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
 				if _, err := m.startAutomaticCaption(item.id, item.owner, false); err != nil {
-					return err
+					slog.Warn("automatic Moments caption scheduling failed", "gallery_id", item.id, "error", err)
 				}
-			}
-		}
-		if m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
-			if _, err := m.startVector(item.id, item.owner, "service"); err != nil {
-				return err
 			}
 		}
 		if m.automaticTranslations && m.places != nil && m.places.messaging != nil {
 			if _, err := m.startTranslation(item.id, item.owner, "service", false); err != nil {
-				return err
+				slog.Warn("automatic Moments translation scheduling failed", "gallery_id", item.id, "error", err)
+			}
+		}
+		if m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
+			if _, err := m.startVector(item.id, item.owner, "service"); err != nil {
+				slog.Warn("automatic Moments vector scheduling failed", "gallery_id", item.id, "error", err)
 			}
 		}
 	}

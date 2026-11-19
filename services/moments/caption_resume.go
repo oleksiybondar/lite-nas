@@ -60,6 +60,48 @@ func (m *scanManager) resumeCaptionJobs(ctx context.Context) error {
 	return m.resumeGrantJobs(ctx)
 }
 
+// resumeModelJobs restores unfinished vector and translation work to the Moments-owned queue.
+// Each pass recomputes stale output, so a task interrupted after a saved item can run again.
+func (m *scanManager) resumeModelJobs(ctx context.Context) error {
+	for _, kind := range []struct{ table, name string }{
+		{"vector_scan_jobs", "VECTOR"},
+		{"translation_scan_jobs", "TRANSLATION"},
+	} {
+		rows, err := m.store.db.QueryContext(ctx, `SELECT id FROM `+kind.table+` WHERE status IN ('PENDING','DISCOVERING','RUNNING') ORDER BY created_at`)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if _, err := m.store.db.ExecContext(ctx, `UPDATE `+kind.table+` SET status='PENDING',started_at=NULL,finished_at=NULL,error_summary=NULL,processed_items=0,successful_items=0,failed_items=0 WHERE id=?`, id); err != nil {
+				return err
+			}
+			job, user, err := scanFromRow(m.store.db.QueryRowContext(ctx, `SELECT `+scanColumns+` FROM `+kind.table+` WHERE id=?`, id))
+			if err != nil {
+				return err
+			}
+			job.Kind = kind.name
+			if _, err := m.enqueueTask(queuedTask{job: job, user: user, auto: job.TriggeredBy == "service"}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // cleanupFinishedPathGrants resumes pending media and caption grant revocations.
 func (m *scanManager) cleanupFinishedPathGrants(ctx context.Context) error {
 	rows, err := m.store.db.QueryContext(ctx, `SELECT id,grant_token,created_at FROM media_scan_jobs WHERE grant_token IS NOT NULL AND status IN ('COMPLETED','PARTIAL','FAILED','CANCELLED')`)

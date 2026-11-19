@@ -1148,9 +1148,10 @@
       "types": {
         "MEDIA": "Mediescanning",
         "CAPTION": "Generering af billedtekster",
+        "TRANSLATION": "Oversættelse",
         "VECTOR": "Vektorindeksering"
       },
-      "force": "tving nye billedtekster",
+      "force": "tvungen",
       "loadFailed": "Baggrundsopgaver kunne ikke indlæses.",
       "actionFailed": "Opgavekøen kunne ikke opdateres.",
       "cleared": "{count} ventende opgaver ryddet."

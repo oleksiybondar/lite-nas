@@ -218,6 +218,31 @@ func openGalleryStore(path string) (*galleryStore, error) {
 			error_summary TEXT
 		)`,
 		`CREATE INDEX IF NOT EXISTS scan_jobs_gallery ON media_scan_jobs(gallery_id,created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS scan_batches (
+			id TEXT PRIMARY KEY,
+			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+			requested_by TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			grant_token TEXT,
+			expires_at TEXT NOT NULL,
+			status TEXT NOT NULL CHECK(status IN ('PREPARING','READY','COMPLETED','PARTIAL','FAILED'))
+		)`,
+		`CREATE TABLE IF NOT EXISTS scan_batch_steps (
+			batch_id TEXT NOT NULL REFERENCES scan_batches(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			kind TEXT NOT NULL CHECK(kind IN ('MEDIA','CAPTION','TRANSLATION','VECTOR')),
+			force INTEGER NOT NULL CHECK(force IN (0,1)),
+			job_id TEXT,
+			status TEXT NOT NULL,
+			error_summary TEXT,
+			PRIMARY KEY(batch_id,position)
+		)`,
+		`CREATE TABLE IF NOT EXISTS scan_batch_sources (
+			batch_id TEXT NOT NULL REFERENCES scan_batches(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			path TEXT NOT NULL,
+			PRIMARY KEY(batch_id,position)
+		)`,
 		`CREATE TABLE IF NOT EXISTS vector_scan_jobs (
 			id TEXT PRIMARY KEY,
 			gallery_id TEXT NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
@@ -327,10 +352,6 @@ func openGalleryStore(path string) (*galleryStore, error) {
 	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') AND grant_token IS NULL`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("recover Moments media jobs: %w", err)
-	}
-	if _, err := db.Exec(`UPDATE vector_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING')`); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("recover Moments vector jobs: %w", err)
 	}
 	return &galleryStore{db: db}, nil
 }

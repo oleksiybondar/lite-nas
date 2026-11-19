@@ -46,7 +46,12 @@ deploy.moments.deploy() {
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments.conf" /etc/lite-nas/moments.conf \
 		lite-nas-moments lite-nas
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments-media-processor.conf" /etc/lite-nas/moments-media-processor.conf \
-		root lite-nas-moments-media-processor
+		root lite-nas-moments-media-processor || return 1
+	# Existing configs can retain ACL entries for an unrelated group across upgrades.
+	# Only the processor group needs to read this container-mounted config.
+	setfacl -b /etc/lite-nas/moments-media-processor.conf || return 1
+	chown root:lite-nas-moments-media-processor /etc/lite-nas/moments-media-processor.conf || return 1
+	chmod 0640 /etc/lite-nas/moments-media-processor.conf || return 1
 	setfacl -m g:lite-nas-moments-captions:r,g:lite-nas-moments-vectors:r,g:lite-nas-moments-translate:r /etc/lite-nas/moments.conf
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments/thumbnails

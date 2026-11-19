@@ -2,6 +2,7 @@ import { directoryListingSchema, fileServicePath, hostPathSchema } from "@lite-n
 import { type Language, languageSchema, loadLocalLanguage } from "@lite-nas/language";
 import { z } from "zod";
 import { momentsApiPath, request } from "./api";
+
 import {
   activeGalleryScansSchema,
   collectionReferencesSchema,
@@ -12,9 +13,11 @@ import {
   friendsSchema,
   type GalleryRecord,
   type GalleryScan,
+  type GalleryScanBatch,
   type GalleryTranslations,
   galleryListSchema,
   galleryMediaCaptionPageSchema,
+  galleryScanBatchSchema,
   galleryScanKindSchema,
   galleryScanSchema,
   galleryScansSchema,
@@ -29,6 +32,16 @@ import {
   userTagInputSchema,
   userTagsSchema,
 } from "./schemas";
+
+/** Validates one durable batch request at the API adapter boundary. */
+const galleryScanBatchInputSchema = z.object({
+  media: z.boolean(),
+  caption: z.boolean(),
+  translation: z.boolean(),
+  vector: z.boolean(),
+  forceCaption: z.boolean(),
+  forceTranslation: z.boolean(),
+});
 
 /** Returns the signed-in user's saved contacts without resolving account existence. */
 export async function listFriends(): Promise<z.infer<typeof friendsSchema>["items"]> {
@@ -260,6 +273,48 @@ export async function startGalleryScan(galleryId: string): Promise<GalleryScan> 
       method: "POST",
     }),
   );
+}
+
+/** Submits one durable owner batch with independent ordered scan kinds. */
+export async function startGalleryScanBatch(
+  galleryId: string,
+  selection: {
+    media: boolean;
+    caption: boolean;
+    translation: boolean;
+    vector: boolean;
+    forceCaption: boolean;
+    forceTranslation: boolean;
+  },
+): Promise<GalleryScanBatch> {
+  return galleryScanBatchSchema.parse(
+    await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/scan-batches`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(galleryScanBatchInputSchema.parse(selection)),
+    }),
+  );
+}
+
+/** Loads the current result for one durable batch. */
+export async function getGalleryScanBatch(batchId: string): Promise<GalleryScanBatch> {
+  return galleryScanBatchSchema.parse(
+    await readJson(momentsApiPath(`/api/scan-batches/${z.uuid().parse(batchId)}`)),
+  );
+}
+
+/** Loads the latest owner batch for a gallery, if one exists. */
+export async function latestGalleryScanBatch(galleryId: string): Promise<GalleryScanBatch | null> {
+  try {
+    return galleryScanBatchSchema.parse(
+      await readJson(
+        momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/scan-batches/latest`),
+      ),
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("404")) return null;
+    throw error;
+  }
 }
 
 /** Starts a caption-only scan, optionally replacing saved captions. */

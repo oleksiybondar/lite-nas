@@ -31,18 +31,12 @@ func (c galleryController) startVectorScan(ctx context.Context, input *galleryID
 
 // startVector records a user-requested vector job and queues it for the single worker.
 func (m *scanManager) startVector(galleryID, user, triggeredBy string) (scanJob, error) {
-	m.mu.Lock()
-	if active := m.active[galleryID]; active != nil {
-		m.mu.Unlock()
-		return scanJob{}, huma.Error409Conflict("gallery scan already active")
-	}
-	m.mu.Unlock()
 	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "VECTOR", TriggeredBy: triggeredBy, Status: "PENDING", CreatedAt: timestamp()}
 	_, err := m.store.db.Exec(`INSERT INTO vector_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,status,created_at) VALUES(?,?,?,?,?,?,?)`, job.ID, galleryID, user, triggeredBy, job.Kind, job.Status, job.CreatedAt)
 	if err != nil {
 		return scanJob{}, huma.Error500InternalServerError("vector job creation failed")
 	}
-	queued, err := m.enqueueTask(queuedTask{job: job, user: user})
+	queued, err := m.enqueueTask(queuedTask{job: job, user: user, auto: triggeredBy == "service"})
 	if err != nil {
 		return scanJob{}, huma.Error429TooManyRequests("scan queue full")
 	}

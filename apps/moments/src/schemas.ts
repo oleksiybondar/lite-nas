@@ -204,6 +204,23 @@ export const galleryScanSchema = z.object({
 /** Validated media scan job shown in gallery management. */
 export type GalleryScan = z.infer<typeof galleryScanSchema>;
 
+/** Owner-visible durable ordered scan batch. */
+export const galleryScanBatchSchema = z.object({
+  id: z.uuid(),
+  galleryId: z.uuid(),
+  status: z.enum(["PREPARING", "READY", "COMPLETED", "PARTIAL", "FAILED"]),
+  steps: z.array(
+    z.object({
+      kind: galleryScanKindSchema,
+      force: z.boolean(),
+      status: z.string(),
+      errorSummary: z.string().nullable(),
+      job: galleryScanSchema.nullable(),
+    }),
+  ),
+});
+export type GalleryScanBatch = z.infer<typeof galleryScanBatchSchema>;
+
 /** Owner's most recent media scan jobs for one gallery. */
 export const galleryScansSchema = z.object({ items: z.array(galleryScanSchema) });
 

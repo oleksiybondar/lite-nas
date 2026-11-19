@@ -123,7 +123,7 @@ semantic search. The normal local deployment entry point is
 `./scripts/deploy-moments.sh` (run with the repository's deployment privileges).
 Its model setup failure is reported as a warning and does not stop deployment.
 Set `automatic_captions=false` to stop unattended caption jobs and
-`automatic_vectors=false` to stop hourly, gallery-save, and caption-follow-up
+`automatic_vectors=false` to stop periodic and gallery-save
 vector jobs. Both settings default to `true` when omitted. Manual caption and
 vector scan actions remain available. Restart Moments after changing the file.
 
@@ -158,11 +158,25 @@ ten images or thirty minutes and at job end. A restart resumes from the last
 counter checkpoint and can repeat images processed after it. Old active jobs
 without a saved grant cannot resume. Media scans have a separate 20-minute
 deadline and still use an in-memory user token; their interrupted jobs fail on
-restart. Completed media scans schedule missing captions when automatic
-captioning is enabled, followed by vector generation when automatic vectors are
-enabled. If captioning is disabled or unconfigured, completed media scans can
-schedule vector generation directly. If another gallery job is active, the
-hourly background pass retries the work.
+restart. Completing a manually started scan does not start another job type.
+The periodic background pass independently schedules enabled media, caption,
+translation, and vector work. A scheduling failure for one gallery or job kind
+is logged and does not stop other galleries from entering the queue.
+The gallery bulk action submits one durable batch in media, caption,
+translation, then vector order. Moments starts each step after the previous
+step finishes, even when that step fails. The batch continues after the browser
+closes. Caption access uses a seven-day grant issued from the owner's access
+token for the source paths visible when the batch was submitted. File Service
+rechecks current RBAC and filesystem access for every read. The batch status
+endpoint reports all planned, pending, running, and finished steps.
+
+Moments owns the task queue and records vector and translation jobs in its
+SQLite database. On an API restart, unfinished jobs return to the queue with
+their original IDs and start again; saved vectors and translations are checked
+before new results are written. Queued model jobs wait for their model service
+to report ready. If a model service restarts during inference, Moments retries
+the request within that operation's deadline. systemd restarts a crashed model
+container independently of the Moments API.
 
 BLIP reads a source through File Service into bounded Moments memory, then sends
 it over NATS as ordered 8 MiB chunks. The NATS server's 16 MiB message limit is

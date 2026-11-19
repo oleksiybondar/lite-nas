@@ -126,6 +126,7 @@ func newScanManager(store *galleryStore, auth browserauth.AuthService, files fil
 // mountScanRoutes registers start, status, history, and cancellation.
 func mountScanRoutes(api huma.API, c galleryController) {
 	api = taggedAPI(api, "scans")
+	mountBatchRoutes(api, c)
 	huma.Get(api, "/api/scans/active", c.listActiveScans)
 	huma.Post(api, "/api/galleries/{galleryId}/scans", c.startScan)
 	huma.Post(api, "/api/galleries/{galleryId}/caption-scans", c.startCaptionScan)
@@ -580,76 +581,13 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 // release frees one finished job's gallery reservation and worker seat.
 func (m *scanManager) release(job scanJob) {
 	m.mu.Lock()
-	automatic, followVector := false, false
 	if active := m.active[job.GalleryID]; active != nil && active.jobID == job.ID {
-		automatic, followVector = active.automatic, active.followVector
 		active.cancel()
 		delete(m.active, job.GalleryID)
 	}
 	m.mu.Unlock()
 	<-m.seats
 	m.signalQueue()
-	var status string
-	statusTable := "media_scan_jobs"
-	if job.Kind == "VECTOR" {
-		statusTable = "vector_scan_jobs"
-	} else if job.Kind == "TRANSLATION" {
-		statusTable = "translation_scan_jobs"
-	}
-	if err := m.store.db.QueryRow(`SELECT status FROM `+statusTable+` WHERE id=?`, job.ID).Scan(&status); err != nil {
-		slog.Warn("completed Moments scan status unavailable", "job_id", job.ID, "error", err)
-		return
-	}
-	if job.Kind == "MEDIA" && !automatic && status == "COMPLETED" && m.automaticCaptions && m.places != nil && m.places.captionScript != "" {
-		var owner string
-		if err := m.store.db.QueryRow(`SELECT owner_id FROM galleries WHERE id=?`, job.GalleryID).Scan(&owner); err != nil {
-			slog.Warn("uploaded image caption owner unavailable", "gallery_id", job.GalleryID, "error", err)
-			return
-		}
-		if _, err := m.startAutomaticCaption(job.GalleryID, owner, true); err != nil {
-			// The hourly background pass will pick up images if another model job
-			// is using the worker when the media scan finishes.
-			slog.Info("uploaded image captioning deferred", "gallery_id", job.GalleryID, "error", err)
-		}
-	}
-	if job.Kind == "MEDIA" && !automatic && status == "COMPLETED" && m.automaticVectors && (!m.automaticCaptions || m.places == nil || m.places.captionScript == "") && m.places != nil && m.places.embeddingScript != "" {
-		var owner string
-		if err := m.store.db.QueryRow(`SELECT owner_id FROM galleries WHERE id=?`, job.GalleryID).Scan(&owner); err != nil {
-			slog.Warn("uploaded image vector owner unavailable", "gallery_id", job.GalleryID, "error", err)
-			return
-		}
-		if _, err := m.startVector(job.GalleryID, owner, "service"); err != nil {
-			slog.Info("uploaded image vectoring deferred", "gallery_id", job.GalleryID, "error", err)
-		}
-	}
-	if job.Kind == "CAPTION" && status == "COMPLETED" && (!automatic || followVector) && m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
-		if _, err := m.startVector(job.GalleryID, m.jobOwner(job.ID), m.jobTrigger(job.ID)); err != nil {
-			slog.Warn("caption vectors could not be scheduled", "gallery_id", job.GalleryID, "error", err)
-		}
-	}
-	if job.Kind == "CAPTION" && (status == "COMPLETED" || status == "PARTIAL") && m.automaticTranslations {
-		if _, err := m.startTranslation(job.GalleryID, m.jobOwner(job.ID), "service", false); err != nil {
-			slog.Warn("caption translations deferred to periodic scan", "gallery_id", job.GalleryID, "error", err)
-		}
-	}
-}
-
-// jobOwner resolves the owner of a completed caption job for its follow-up vector pass.
-func (m *scanManager) jobOwner(id string) string {
-	var owner string
-	if err := m.store.db.QueryRow(`SELECT requested_by FROM media_scan_jobs WHERE id=?`, id).Scan(&owner); err != nil {
-		slog.Warn("caption job owner unavailable", "job_id", id, "error", err)
-	}
-	return owner
-}
-
-// jobTrigger preserves the initiating actor when a caption job schedules vector work.
-func (m *scanManager) jobTrigger(id string) string {
-	var actor string
-	if err := m.store.db.QueryRow(`SELECT triggered_by FROM media_scan_jobs WHERE id=?`, id).Scan(&actor); err != nil || actor == "" {
-		return "service"
-	}
-	return actor
 }
 
 // confirmDeleted checks only previously linked paths missing from discovery.

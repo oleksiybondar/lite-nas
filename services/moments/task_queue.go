@@ -35,6 +35,9 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 	}
 	m.mu.Unlock()
 	workers.NewBaseWorker(func(workerCtx context.Context) {
+		probe := time.NewTicker(10 * time.Second)
+		defer probe.Stop()
+		unavailable := make(map[string]bool)
 		for {
 			if m.allowParallel && len(m.seats) >= cap(m.seats) {
 				select {
@@ -42,9 +45,19 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 					return
 				case <-m.queueChanged:
 					continue
+				case <-probe.C:
+					clear(unavailable)
+					continue
 				}
 			}
-			if task, ok := m.popQueuedTask(); ok {
+			if task, ok := m.peekQueuedTask(unavailable); ok {
+				if !m.modelAvailable(workerCtx, task.job.Kind) {
+					unavailable[task.job.Kind] = true
+					continue
+				}
+				if _, ok := m.popQueuedTask(task.job.ID); !ok {
+					continue
+				}
 				if m.allowParallel {
 					m.seats <- struct{}{}
 					ready := make(chan struct{})
@@ -59,27 +72,70 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 			case <-workerCtx.Done():
 				return
 			case <-m.queueChanged:
+			case <-probe.C:
+				clear(unavailable)
 			}
 		}
 	}).Start(ctx)
 	return nil
 }
 
-func (m *scanManager) popQueuedTask() (queuedTask, bool) {
+// peekQueuedTask keeps an unstarted task visible to cancellation while its model is probed.
+func (m *scanManager) peekQueuedTask(unavailable map[string]bool) (queuedTask, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for index := range m.queue {
 		task := m.queue[index]
+		if unavailable[task.job.Kind] {
+			continue
+		}
 		if _, running := m.active[task.job.GalleryID]; running {
 			continue
 		}
 		if (task.job.Kind == "CAPTION" || task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION") && m.hasActiveModelJobLocked(task.job.Kind) {
 			continue
 		}
-		m.queue = append(m.queue[:index], m.queue[index+1:]...)
 		return task, true
 	}
 	return queuedTask{}, false
+}
+
+// popQueuedTask claims the exact task only after its model has reported readiness.
+func (m *scanManager) popQueuedTask(id string) (queuedTask, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for index, task := range m.queue {
+		if task.job.ID == id {
+			if _, running := m.active[task.job.GalleryID]; running {
+				return queuedTask{}, false
+			}
+			m.queue = append(m.queue[:index], m.queue[index+1:]...)
+			return task, true
+		}
+	}
+	return queuedTask{}, false
+}
+
+// modelAvailable keeps queued inference in Moments until its systemd-managed model service is ready.
+func (m *scanManager) modelAvailable(ctx context.Context, kind string) bool {
+	if m.places == nil || m.places.messaging == nil {
+		return true
+	}
+	subject := ""
+	switch kind {
+	case "CAPTION":
+		subject = "moments.captions.rpc.status"
+	case "VECTOR":
+		subject = "moments.vectors.rpc.status"
+	case "TRANSLATION":
+		subject = "moments.translate.rpc.status"
+	default:
+		return true
+	}
+	var status struct {
+		Ready bool `json:"ready"`
+	}
+	return requestModelService(ctx, m.places.messaging, subject, struct{}{}, &status, 5*time.Second) == nil && status.Ready
 }
 
 // hasActiveModelJobLocked reports whether a scan of the same model kind is already active.
@@ -278,6 +334,28 @@ func (m *scanManager) listQueue(ctx context.Context) (contract.QueueListResponse
 			return contract.QueueListResponse{}, err
 		}
 	}
+	rows, err := m.store.db.QueryContext(ctx, `SELECT b.id,s.position,b.gallery_id,g.name,s.kind,b.requested_by,s.force,b.created_at
+		FROM scan_batch_steps s JOIN scan_batches b ON b.id=s.batch_id JOIN galleries g ON g.id=b.gallery_id
+		WHERE b.status='READY' AND s.status='PLANNED' ORDER BY b.created_at,s.position`)
+	if err != nil {
+		return contract.QueueListResponse{}, err
+	}
+	for rows.Next() {
+		var batchID string
+		var position int
+		var entry contract.QueueEntry
+		if err := rows.Scan(&batchID, &position, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt); err != nil {
+			_ = rows.Close()
+			return contract.QueueListResponse{}, err
+		}
+		entry.ID = fmt.Sprintf("%s:%d", batchID, position)
+		response.Items = append(response.Items, entry)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return contract.QueueListResponse{}, err
+	}
 	return response, nil
 }
 
@@ -293,7 +371,13 @@ func (m *scanManager) clearQueue() contract.QueueClearResponse {
 			go m.cleanJobGrant(task.job.ID)
 		}
 	}
-	return contract.QueueClearResponse{Cleared: len(queued)}
+	result, err := m.store.db.Exec(`UPDATE scan_batch_steps SET status='CANCELLED',error_summary='cleared by administrator'
+		WHERE status='PLANNED' AND batch_id IN (SELECT id FROM scan_batches WHERE status='READY')`)
+	if err != nil {
+		return contract.QueueClearResponse{Cleared: len(queued)}
+	}
+	planned, _ := result.RowsAffected()
+	return contract.QueueClearResponse{Cleared: len(queued) + int(planned)}
 }
 
 func (m *scanManager) publicQueueEntry(ctx context.Context, task queuedTask) (contract.QueueEntry, error) {
@@ -307,7 +391,9 @@ func (m *scanManager) publicQueueEntry(ctx context.Context, task queuedTask) (co
 func (m *scanManager) queueEntryForJob(ctx context.Context, id string) (contract.QueueEntry, error) {
 	var entry contract.QueueEntry
 	for _, table := range []string{"media_scan_jobs", "vector_scan_jobs", "translation_scan_jobs"} {
-		err := m.store.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT j.id,j.gallery_id,g.name,j.kind,j.triggered_by,j.force,j.created_at FROM %s j JOIN galleries g ON g.id=j.gallery_id WHERE j.id=?`, table), id).Scan(&entry.ID, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt)
+		err := m.store.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT j.id,j.gallery_id,g.name,j.kind,
+			CASE WHEN EXISTS(SELECT 1 FROM scan_batches b WHERE b.id=j.triggered_by) THEN j.requested_by ELSE j.triggered_by END,
+			j.force,j.created_at FROM %s j JOIN galleries g ON g.id=j.gallery_id WHERE j.id=?`, table), id).Scan(&entry.ID, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt)
 		if err == nil {
 			return entry, nil
 		}

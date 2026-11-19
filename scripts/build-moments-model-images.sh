@@ -77,6 +77,7 @@ GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-moments-binary.sh" --o
 GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-moments-media-processor-binary.sh" --output="$go_context/moments-media-processor"
 
 docker build \
+	--force-rm \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
 	--platform "linux/$docker_arch" \
 	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
@@ -90,6 +91,7 @@ for go_service in moments moments-media-processor; do
 		go_image_tag="$processor_image_tag"
 	fi
 	docker build \
+		--force-rm \
 		--file "$LITE_NAS_REPO_ROOT/docker/$go_service/Dockerfile" \
 		--platform "linux/$docker_arch" \
 		--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
@@ -98,6 +100,7 @@ for go_service in moments moments-media-processor; do
 done
 
 docker build \
+	--force-rm \
 	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-base/Dockerfile" \
 	--platform "linux/$docker_arch" \
 	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
@@ -105,6 +108,7 @@ docker build \
 	"$LITE_NAS_REPO_ROOT/services/moments"
 
 docker build \
+	--force-rm \
 	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-pytorch/Dockerfile" \
 	--platform "linux/$docker_arch" \
 	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
@@ -113,6 +117,7 @@ docker build \
 
 for model_service in captions vectors translate; do
 	docker build \
+		--force-rm \
 		--file "$LITE_NAS_REPO_ROOT/docker/moments-$model_service/Dockerfile" \
 		--platform "linux/$docker_arch" \
 		--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
