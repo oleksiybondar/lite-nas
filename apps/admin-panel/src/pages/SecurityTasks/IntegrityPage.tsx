@@ -1,10 +1,5 @@
-import { TaskPage } from "@pages/SecurityTasks/TaskPage";
+import { SecurityTaskFrame } from "@pages/SecurityTasks/SecurityTaskFrame";
 import type { ReactElement } from "react";
 
-/** Security page for starting and monitoring AIDE integrity checks. */
-export const IntegrityPage = (): ReactElement | null => (
-  <>
-    <TaskPage kind="integrity" />
-    <TaskPage kind="baseline" />
-  </>
-);
+/** Hosts the standalone AIDE integrity workflow. */
+export const IntegrityPage = (): ReactElement => <SecurityTaskFrame kind="integrity" />;

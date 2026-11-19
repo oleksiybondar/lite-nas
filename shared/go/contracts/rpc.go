@@ -4,6 +4,7 @@ import (
 	authcontract "lite-nas/shared/contracts/auth"
 	backupcontract "lite-nas/shared/contracts/backuprestore"
 	diskmetricscontract "lite-nas/shared/contracts/diskmetrics"
+	dockercontract "lite-nas/shared/contracts/dockermanager"
 	journalmanagercontract "lite-nas/shared/contracts/journalmanager"
 	litenasintegritycontract "lite-nas/shared/contracts/litenasintegrity"
 	loggingmanagercontract "lite-nas/shared/contracts/loggingmanager"
@@ -38,6 +39,14 @@ type loggingManagerRPCSubjects struct {
 
 // RPCByService defines known RPC endpoints per service identity.
 var RPCByService = map[string]map[string]RPCContract{
+	ServiceDockerManager: {
+		"containers":   {Subject: dockercontract.ContainersSubject, Request: dockercontract.ListRequest{}, Response: dockercontract.ContainersResponse{}},
+		"images":       {Subject: dockercontract.ImagesSubject, Request: dockercontract.ListRequest{}, Response: dockercontract.ImagesResponse{}},
+		"start":        {Subject: dockercontract.StartSubject, Request: dockercontract.ActionRequest{}, Response: dockercontract.ActionResponse{}},
+		"stop":         {Subject: dockercontract.StopSubject, Request: dockercontract.ActionRequest{}, Response: dockercontract.ActionResponse{}},
+		"remove":       {Subject: dockercontract.RemoveSubject, Request: dockercontract.ActionRequest{}, Response: dockercontract.ActionResponse{}},
+		"delete_image": {Subject: dockercontract.DeleteImageSubject, Request: dockercontract.ActionRequest{}, Response: dockercontract.ActionResponse{}},
+	},
 	ServiceBackupRestore: {
 		"applications":        {Subject: backupcontract.ApplicationsSubject, Request: backupcontract.ApplicationsRequest{}, Response: backupcontract.ApplicationsResponse{}},
 		"backed_up":           {Subject: backupcontract.BackedUpSubject, Request: backupcontract.ApplicationsRequest{}, Response: backupcontract.ApplicationsResponse{}},

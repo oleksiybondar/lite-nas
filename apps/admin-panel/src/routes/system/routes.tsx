@@ -1,10 +1,9 @@
 import { OperationalSafetyAutomationPage } from "@pages/OperationalSafetyAutomationPage";
 import { SystemLandingPage } from "@pages/SystemLandingPage";
-import { OperationalSafetyAutomationProvider } from "@providers/OperationalSafetyAutomationProvider";
 import { performanceRoutes } from "@routes/system/performance-routes";
 import { processesRoutes } from "@routes/system/processes-routes";
 import { sensorsRoutes } from "@routes/system/sensors-routes";
-import type { RouteObject } from "react-router-dom";
+import { Navigate, type RouteObject } from "react-router-dom";
 
 /**
  * Routes owned by the system administration area.
@@ -16,13 +15,7 @@ export const systemRoutes: RouteObject[] = [
   },
   ...performanceRoutes,
   ...processesRoutes,
+  { element: <Navigate replace to="/containers" />, path: "/system/containers" },
   ...sensorsRoutes,
-  {
-    element: (
-      <OperationalSafetyAutomationProvider>
-        <OperationalSafetyAutomationPage />
-      </OperationalSafetyAutomationProvider>
-    ),
-    path: "/system/automation",
-  },
+  { element: <OperationalSafetyAutomationPage />, path: "/system/automation" },
 ];

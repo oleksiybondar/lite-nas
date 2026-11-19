@@ -10,7 +10,6 @@ import { SessionsLandingPage } from "@pages/SessionsLandingPage";
 import { SessionsPage } from "@pages/SessionsPage";
 import { USBDevicesPage } from "@pages/USBDevicesPage";
 import { AutomatedAuditProvider } from "@providers/AutomatedAuditProvider";
-import { AutomationProvider } from "@providers/AutomationProvider";
 import type { RouteObject } from "react-router-dom";
 
 /** Routes for security administration. Each page enforces security access. */
@@ -33,12 +32,5 @@ export const securityRoutes: RouteObject[] = [
   { element: <USBDevicesPage />, path: "/security/usb-devices" },
   { element: <IntegrityPage />, path: "/security/integrity" },
   { element: <AntivirusPage />, path: "/security/antivirus" },
-  {
-    element: (
-      <AutomationProvider>
-        <AutomationPage />
-      </AutomationProvider>
-    ),
-    path: "/security/automation",
-  },
+  { element: <AutomationPage />, path: "/security/automation" },
 ];

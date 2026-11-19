@@ -1,4 +1,29 @@
 {
+  "docker": {
+    "title": "Containere",
+    "summary": "Se kørende og stoppede Docker-containere samt alle images.",
+    "refresh": "Opdater",
+    "containers": "Containere",
+    "images": "Images",
+    "loadFailed": "Docker-oversigten kunne ikke indlæses.",
+    "actionFailed": "Docker-handlingen mislykkedes.",
+    "forbidden": "Docker-adgang kræver medlemskab af gruppen sudo eller docker.",
+    "loading": "Indlæser Docker-oversigten",
+    "noContainers": "Ingen containere fundet.",
+    "noImages": "Ingen images fundet.",
+    "start": "Start",
+    "stop": "Stop",
+    "remove": "Fjern",
+    "deleteImage": "Slet image",
+    "untagged": "Image uden tag",
+    "inUse": "I brug",
+    "unused": "Ikke i brug",
+    "liteNAS": "LiteNAS"
+  },
+  "securityApps": {
+    "forbidden": "Sikkerhedsadgang kræver en sikkerheds- eller administratorrolle.",
+    "loadFailed": "Kunne ikke bekræfte sikkerhedsadgang."
+  },
   "language": {
     "label": "Sprog",
     "english": "English",
@@ -1226,6 +1251,7 @@
     "Applications": "Applikationer",
     "Dashboard": "Oversigt",
     "Alerts": "Alarmer",
+    "Containers": "Containere",
     "System": "System",
     "Security": "Sikkerhed",
     "Unacknowledged alerts": "Ikke kvitterede alarmer",
@@ -1344,5 +1370,14 @@
     "hideHidden": "Skjul skjulte filer og mapper",
     "showHidden": "Vis skjulte filer og mapper",
     "chooseFile": "Vælg en fil"
+  },
+  "backupApp": {
+    "forbidden": "Adgang til sikkerhedskopiering og gendannelse kræver administrator- eller sudo-rolle.",
+    "loadFailed": "Kunne ikke bekræfte adgang til sikkerhedskopiering og gendannelse."
+  },
+  "automationApp": {
+    "adminRequired": "Driftsautomatisering kræver administrator- eller sudo-rolle.",
+    "accessFailed": "Kunne ikke bekræfte adgang til automatisering.",
+    "unknownView": "Ukendt automatiseringsvisning."
   }
 }

@@ -3,6 +3,7 @@ import type { AuthMeDTO } from "@dto/auth/auth";
 import type { RbacContextValue, RbacRole, RbacScope } from "@dto/rbac/rbac";
 import {
   requireAdmin as requireAdminByRole,
+  requireDocker as requireDockerByRole,
   requireOperator as requireOperatorByRole,
   requireSecurity as requireSecurityByRole,
 } from "@helpers/rbac";
@@ -39,6 +40,7 @@ const useRbacProviderValue = (): RbacContextValue => {
     roles,
     scopes,
     requireAdmin: () => requireAdminByRole(roles),
+    requireDocker: () => requireDockerByRole(roles),
     requireOperator: () => requireOperatorByRole(roles),
     requireSecurity: () => requireSecurityByRole(roles),
   };

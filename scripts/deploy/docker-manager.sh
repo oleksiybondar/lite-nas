@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+
+# Installs the Docker manager image, socket permissions, AppArmor profile, and unit.
+deploy.dockerManager.deploy() {
+	local binary="$1"
+	local should_start="${2:-1}"
+	local user=lite-nas-docker-manager
+	local image=lite-nas/docker-manager:local
+	local uid gid docker_gid litenas_gid socket_gid profile_source profile_target build_dir cache_dir env_file
+	profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.docker-manager-container"
+	profile_target=/etc/apparmor.d/usr.libexec.lite-nas.docker-manager-container
+	env_file=/etc/lite-nas/docker-manager.env
+	for tool in docker getent groupadd id useradd usermod install apparmor_parser mktemp stat systemctl; do
+		log.requireCommand "$tool" "Install Docker, AppArmor, and systemd tooling before deploying Docker manager."
+	done
+	if [ ! -f "$binary" ] || ! getent group docker >/dev/null; then
+		log.error "Docker manager binary or host docker group is missing."
+		return 1
+	fi
+	docker_gid="$(getent group docker | cut -d: -f3)" || return 1
+	if [ ! -S /var/run/docker.sock ]; then
+		log.error "Docker socket is not available at /var/run/docker.sock."
+		return 1
+	fi
+	socket_gid="$(stat -c %g /var/run/docker.sock)" || return 1
+	if [[ ! "$docker_gid" =~ ^[0-9]+$ ]] || [ "$socket_gid" != "$docker_gid" ]; then
+		log.error "Docker socket GID $socket_gid does not match the host docker group GID $docker_gid."
+		return 1
+	fi
+	if ! getent group lite-nas >/dev/null; then groupadd --system lite-nas; fi
+	litenas_gid="$(getent group lite-nas | cut -d: -f3)" || return 1
+	if ! getent group "$user" >/dev/null; then groupadd --system "$user"; fi
+	if ! id "$user" >/dev/null 2>&1; then
+		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid "$user" --groups lite-nas "$user"
+	else
+		usermod --gid "$user" --append --groups lite-nas "$user"
+	fi
+	uid="$(id -u "$user")" || return 1
+	gid="$(getent group "$user" | cut -d: -f3)" || return 1
+	if [[ ! "$uid" =~ ^[0-9]+$ ]] || [[ ! "$gid" =~ ^[0-9]+$ ]] || [[ ! "$litenas_gid" =~ ^[0-9]+$ ]]; then
+		log.error "Could not resolve numeric Docker manager and docker group IDs."
+		return 1
+	fi
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user" || return 1
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
+	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-manager.conf" /etc/lite-nas/docker-manager.conf "$user" lite-nas || return 1
+	build_dir="$(mktemp -d)" || return 1
+	cache_dir="$(mktemp -d)" || {
+		rm -rf "$build_dir"
+		return 1
+	}
+	if ! install -m 0755 "$binary" "$build_dir/docker-manager" ||
+		! docker build --tag "$image" --file "$LITE_NAS_REPO_ROOT/docker/docker-manager/Dockerfile" "$build_dir"; then
+		rm -rf "$build_dir" "$cache_dir"
+		return 1
+	fi
+	rm -rf "$build_dir"
+	install -D -m 0644 -o root -g root "$profile_source" "$profile_target" || return 1
+	if ! apparmor_parser -Q -W -L "$cache_dir" -I /etc/apparmor.d "$profile_target"; then
+		rm -rf "$cache_dir"
+		return 1
+	fi
+	rm -rf "$cache_dir"
+	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
+	printf 'DOCKER_MANAGER_UID=%s\nDOCKER_MANAGER_GID=%s\nDOCKER_GROUP_ID=%s\nLITE_NAS_GROUP_ID=%s\nDOCKER_MANAGER_IMAGE=%s\n' "$uid" "$gid" "$docker_gid" "$litenas_gid" "$image" | install -D -m 0600 /dev/stdin "$env_file" || return 1
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-docker-manager.service" /etc/systemd/system/lite-nas-docker-manager.service || return 1
+	if [ "$should_start" = 1 ]; then deploy.enableAndRefreshService lite-nas-docker-manager.service; fi
+}

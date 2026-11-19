@@ -2,7 +2,8 @@ FROM lite-nas/moments-models-pytorch:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments translations" \
-    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION"
+    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
+    org.lite-nas.origin="lite-nas"
 
 USER 0:0
 RUN /opt/lite-nas-models/bin/pip install --no-cache-dir --disable-pip-version-check langid==1.1.6 sentencepiece==0.2.1 sacremoses==0.1.1 \

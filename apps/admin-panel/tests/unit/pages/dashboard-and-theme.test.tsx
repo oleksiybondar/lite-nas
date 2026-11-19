@@ -37,6 +37,7 @@ const adminRbac: RbacContextValue = {
   roles: ["admin"],
   scopes: [],
   requireAdmin: () => true,
+  requireDocker: () => false,
   requireOperator: () => true,
   requireSecurity: () => true,
 };
@@ -143,6 +144,18 @@ describe("category landing pages", () => {
       "href",
       "/system/performance",
     );
+  });
+
+  test("keeps Containers outside the System landing page", () => {
+    render(
+      <RbacContext.Provider value={{ ...adminRbac, requireDocker: () => true }}>
+        <TestMemoryRouter>
+          <SystemLandingPage />
+        </TestMemoryRouter>
+      </RbacContext.Provider>,
+    );
+
+    expect(screen.queryByRole("link", { name: /Containers/ })).not.toBeInTheDocument();
   });
 
   test("hides system automation from non-administrators", () => {

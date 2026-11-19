@@ -2,7 +2,8 @@ FROM lite-nas/moments-models-pytorch:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments captions" \
-    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION"
+    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
+    org.lite-nas.origin="lite-nas"
 
 ENV LITE_NAS_BLIP_MODEL_DIR=/usr/local/lib/lite-nas/moments/blip-model
 

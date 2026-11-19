@@ -420,7 +420,9 @@ separate design before adding a Tailscale target. See the
 - **backup-restore/IR-004 — Browser integration:** Web Gateway MUST adapt
   authenticated browser requests to the service's NATS interface. The admin
   panel MUST use the same merge-session lifecycle as the CLI. Gateway layering
-  is `routes -> controllers -> services`; the browser app is `apps/admin-panel`.
+  is `routes -> controllers -> services`; the browser workflow lives in
+  `apps/backup-restore` and is embedded in `apps/admin-panel` through the
+  same-origin Nginx mount.
 
 ## Confirmed security and operations requirements
 

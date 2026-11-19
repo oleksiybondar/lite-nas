@@ -1,5 +1,6 @@
 import {
   ADMIN_ROLE_GROUP,
+  DOCKER_ROLE_GROUP,
   OPERATOR_ROLE_GROUP,
   type RbacRole,
   type RbacScope,
@@ -49,6 +50,11 @@ export const requireScope = (
  */
 export const requireAdmin = (actualRoles: readonly RbacRole[]): boolean => {
   return requireRole(ADMIN_ROLE_GROUP, actualRoles);
+};
+
+/** Returns whether sudo or docker membership permits Docker management. */
+export const requireDocker = (actualRoles: readonly RbacRole[]): boolean => {
+  return requireRole(DOCKER_ROLE_GROUP, actualRoles);
 };
 
 /**

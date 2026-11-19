@@ -3,6 +3,9 @@
  */
 export const ADMIN_ROLE_GROUP = ["admin", "sudo"] as const;
 
+/** Host groups permitted to control the Docker socket. */
+export const DOCKER_ROLE_GROUP = ["sudo", "docker"] as const;
+
 /**
  * Operator-capable roles accepted by operator-only feature gates.
  */
@@ -27,6 +30,8 @@ export type RbacScope = string;
  * Browser-facing RBAC state and authorization guards derived from auth state.
  */
 export type RbacContextValue = {
+  /** Returns whether this principal may manage Docker. */
+  requireDocker: () => boolean;
   /**
    * Current authenticated principal roles, or an empty list when unavailable.
    */

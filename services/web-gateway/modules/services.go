@@ -10,6 +10,7 @@ import (
 // The fields are populated once during startup and are expected to be treated
 // as logically read-only by the runtime after construction.
 type Services struct {
+	DockerManagement   services.DockerManagementService
 	ServicesManagement services.ServicesManagementService
 	SessionsManagement services.SessionsManagementService
 	AuthSessions       services.AuthSessionsService
@@ -41,6 +42,7 @@ type Services struct {
 //   - authVerifier: local verifier for JWT access tokens
 func NewServicesModule(client messaging.Client, authVerifier services.AccessTokenVerifier) Services {
 	return Services{
+		DockerManagement:   services.NewDockerManagementService(client),
 		ServicesManagement: services.NewServicesManagementService(client),
 		SessionsManagement: services.NewSessionsManagementService(client),
 		AuthSessions:       services.NewAuthSessionsService(client),

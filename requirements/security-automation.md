@@ -72,7 +72,9 @@ work is part of the release scope. Do not claim those rules work with today's al
    serialize operator requests with automatic transitions for the same instance.
 10. Provide an operator UI for active automations and those controls when the UI is reachable. The UI must show rule,
     target, mitigation, start and expiry times, current state, and last outcome. Use the existing gateway/auth pattern;
-    do not expose NATS directly to the browser. Follow Admin Panel language and validation conventions.
+    do not expose NATS directly to the browser. The UI lives in `apps/automation` under the
+    `/apps/automation/security/` same-origin mount and appears in the Admin Panel through an iframe.
+    Follow Admin Panel language and validation conventions.
 11. Give every rule a stable machine-readable `id`, human-readable `name`, and concise `description`. Return all three
     in rule-list and active-automation responses so the UI can explain the rule without parsing its JSON.
 12. Let an authorized operator enable or disable a rule through the UI and an authenticated NATS RPC. This override
@@ -102,6 +104,11 @@ exact RPC request and response DTOs, including how a partial disable is reported
 must remain visible in the UI until it is re-enabled or the service restarts.
 
 ### Operator UI
+
+- **security-automation/IR-001 — Standalone browser view:** The Security Automation
+  workflow is served from `apps/automation` at `/apps/automation/security/`, embedded
+  by the Admin Panel, and available only to security or administrator roles.
+  Requests continue through the Web Gateway and its NATS service boundary.
 
 Keep the page simple and consistent with the existing Admin Panel `Loginctl`, Auth Sessions, and Services views: a
 compact rule list with a colored rule name, short description, enabled/disabled state, active mitigation count, and last

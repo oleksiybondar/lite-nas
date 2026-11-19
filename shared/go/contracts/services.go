@@ -29,6 +29,7 @@ const (
 	ServiceNetworkSecurity             = "network-security"
 	ServiceBackupRestore               = "backup-restore"
 	ServiceServicesManager             = "services-manager"
+	ServiceDockerManager               = "docker-manager"
 	ServiceSessionManager              = "session-manager"
 	ServiceJournalManager              = "journal-manager"
 	ServiceUSBManager                  = "usb-manager"

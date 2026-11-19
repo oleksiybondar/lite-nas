@@ -7,10 +7,23 @@ import (
 
 	"lite-nas/services/web-gateway/middlewares"
 	"lite-nas/services/web-gateway/modules"
+	"lite-nas/shared/roleauth"
 )
 
 // mountManagementRouters adds documented host management routes to the shared API.
 func mountManagementRouters(api huma.API, controllers modules.Controllers, authentication middlewares.AuthenticationOptions) {
+	docker := huma.NewGroup(api, "/docker")
+	docker.UseSimpleModifier(func(op *huma.Operation) { op.Tags = []string{"docker-management"} })
+	docker.UseMiddleware(middlewares.RequireAuthentication(api, authentication))
+	docker.UseMiddleware(middlewares.RequireAnyRole(api, []string{roleauth.RoleSudo, "docker"}))
+	dockerController := controllers.DockerManagement
+	huma.Register(docker, managementOperation("docker-containers", http.MethodGet, "/containers", "List Docker containers", "Lists running and stopped containers."), dockerController.Containers)
+	huma.Register(docker, managementOperation("docker-images", http.MethodGet, "/images", "List Docker images", "Lists all images, including untagged and intermediate images."), dockerController.Images)
+	huma.Register(docker, managementOperation("docker-container-start", http.MethodPost, "/containers/{id}/start", "Start Docker container", "Starts a stopped Docker container."), dockerController.Start)
+	huma.Register(docker, managementOperation("docker-container-stop", http.MethodPost, "/containers/{id}/stop", "Stop Docker container", "Stops a running Docker container."), dockerController.Stop)
+	huma.Register(docker, managementOperation("docker-container-remove", http.MethodDelete, "/containers/{id}", "Remove Docker container", "Removes a stopped Docker container without force or volume deletion."), dockerController.Remove)
+	huma.Register(docker, managementOperation("docker-image-delete", http.MethodDelete, "/images/{id}", "Delete Docker image", "Removes an unused Docker image without force."), dockerController.DeleteImage)
+
 	services := huma.NewGroup(api, "/services")
 	services.UseSimpleModifier(func(op *huma.Operation) { op.Tags = []string{"services-management"} })
 	services.UseMiddleware(middlewares.RequireAuthentication(api, authentication))

@@ -10,6 +10,7 @@ import (
 // The fields are populated once during startup and are expected to be treated
 // as logically read-only by the runtime after construction.
 type Controllers struct {
+	DockerManagement   controllers.DockerManagementController
 	ServicesManagement controllers.ServicesManagementController
 	SessionsManagement controllers.SessionsManagementController
 	AuthSessions       controllers.AuthSessionsController
@@ -51,6 +52,7 @@ func NewControllersModule(
 		domain = cookieDomain[0]
 	}
 	return Controllers{
+		DockerManagement:   controllers.NewDockerManagementController(services.DockerManagement),
 		ServicesManagement: controllers.NewServicesManagementController(services.ServicesManagement),
 		SessionsManagement: controllers.NewSessionsManagementController(services.SessionsManagement),
 		AuthSessions:       controllers.NewAuthSessionsController(services.AuthSessions),

@@ -3,7 +3,8 @@ FROM ubuntu:26.04
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments models base" \
     org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
-    org.lite-nas.moments-base.version="1.0.0"
+    org.lite-nas.moments-base.version="1.0.0" \
+    org.lite-nas.origin="lite-nas"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     HF_HUB_OFFLINE=1 \

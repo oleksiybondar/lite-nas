@@ -3,6 +3,7 @@ import { BackupRestorePage } from "@pages/BackupRestorePage";
 import { DashboardPage } from "@pages/DashboardPage";
 import { alertsRoutes } from "@routes/alerts/routes";
 import { applicationsRoutes } from "@routes/applications/routes";
+import { containersRoutes } from "@routes/containers/routes";
 import { preferencesRoutes } from "@routes/preferences/routes";
 import { securityRoutes } from "@routes/security/routes";
 import { systemRoutes } from "@routes/system/routes";
@@ -20,6 +21,7 @@ export const rootRoutes: RouteObject[] = [
       },
       ...alertsRoutes,
       ...applicationsRoutes,
+      ...containersRoutes,
       ...systemRoutes,
       ...securityRoutes,
       { element: <BackupRestorePage />, path: "/backup-restore" },

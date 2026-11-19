@@ -2,7 +2,8 @@ FROM lite-nas/moments-models-base:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments PyTorch runtime" \
-    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION"
+    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
+    org.lite-nas.origin="lite-nas"
 
 USER 0:0
 RUN apt-get update \

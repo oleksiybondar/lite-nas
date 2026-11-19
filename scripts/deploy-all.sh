@@ -57,6 +57,16 @@ source "$ENTRYPOINT_DIR/deploy/moments.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/file-explorer.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/docker-manager-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/security-tasks-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/usbguard-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/backup-restore-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/automation-ui.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/resources-monitor.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/litenas-integrity.sh"
@@ -64,6 +74,8 @@ source "$ENTRYPOINT_DIR/deploy/litenas-integrity.sh"
 source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/docker-manager.sh"
 
 auth_service_binary=""
 rbac_service_binary=""
@@ -98,6 +110,11 @@ moments_vectors_image_tag=""
 moments_translate_image_tag=""
 admin_panel_assets=""
 file_explorer_assets=""
+docker_manager_ui_assets=""
+security_tasks_ui_assets=""
+usbguard_ui_assets=""
+backup_restore_ui_assets=""
+automation_ui_assets=""
 resources_monitor_binary=""
 litenas_integrity_binary=""
 mount_monitor_binary=""
@@ -105,6 +122,7 @@ antivirus_binary=""
 system_service_monitor_binary=""
 service_watchdog_binary=""
 services_manager_binary=""
+docker_manager_binary=""
 session_manager_binary=""
 journal_manager_binary=""
 usb_manager_binary=""
@@ -155,6 +173,11 @@ Options:
   --moments-model-images PATH     Install the target architecture's compressed Moments service image archive.
   --admin-panel-assets PATH       Install existing admin-panel Vite build output.
   --file-explorer-assets PATH     Install existing File Explorer Vite build output.
+  --docker-manager-ui-assets PATH Install existing Docker Manager Vite build output.
+  --security-tasks-ui-assets PATH Install existing Security Tasks Vite build output.
+  --usbguard-ui-assets PATH Install existing USBGuard Vite build output.
+  --backup-restore-ui-assets PATH Install existing Backup and Restore Vite build output.
+  --automation-ui-assets PATH Install existing Automation Vite build output.
   --resources-monitor-binary PATH Install an existing resources-monitor binary.
   --litenas-integrity-binary PATH Install an existing litenas-integrity binary.
   --mount-monitor-binary PATH Install an existing mount-monitor binary.
@@ -162,6 +185,7 @@ Options:
   --system-service-monitor-binary PATH Install an existing system-service-monitor binary.
   --service-watchdog-binary PATH Install an existing service-watchdog binary.
   --services-manager-binary PATH Install an existing services-manager binary.
+  --docker-manager-binary PATH Install an existing docker-manager binary.
   --session-manager-binary PATH Install an existing session-manager binary.
   --journal-manager-binary PATH Install an existing journal-manager binary.
   --usb-manager-binary PATH Install an existing usb-manager binary.
@@ -419,6 +443,51 @@ while [ "$#" -gt 0 ]; do
 		file_explorer_assets="$2"
 		shift 2
 		;;
+	--docker-manager-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --docker-manager-ui-assets"
+			usage >&2
+			exit 2
+		fi
+		docker_manager_ui_assets="$2"
+		shift 2
+		;;
+	--security-tasks-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --security-tasks-ui-assets"
+			usage >&2
+			exit 2
+		fi
+		security_tasks_ui_assets="$2"
+		shift 2
+		;;
+	--usbguard-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --usbguard-ui-assets"
+			usage >&2
+			exit 2
+		fi
+		usbguard_ui_assets="$2"
+		shift 2
+		;;
+	--backup-restore-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --backup-restore-ui-assets"
+			usage >&2
+			exit 2
+		fi
+		backup_restore_ui_assets="$2"
+		shift 2
+		;;
+	--automation-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --automation-ui-assets"
+			usage >&2
+			exit 2
+		fi
+		automation_ui_assets="$2"
+		shift 2
+		;;
 	--resources-monitor-binary)
 		if [ -z "${2:-}" ]; then
 			log.error "Missing value for --resources-monitor-binary"
@@ -479,6 +548,14 @@ while [ "$#" -gt 0 ]; do
 			exit 2
 		fi
 		services_manager_binary="$2"
+		shift 2
+		;;
+	--docker-manager-binary)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --docker-manager-binary"
+			exit 2
+		fi
+		docker_manager_binary="$2"
 		shift 2
 		;;
 	--session-manager-binary)
@@ -603,7 +680,7 @@ deploy.hostManager.requireTools
 
 build.cleanLocalArtifactsOnce
 tmp_dir=""
-if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
+if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$docker_manager_ui_assets" ] || [ -z "$security_tasks_ui_assets" ] || [ -z "$usbguard_ui_assets" ] || [ -z "$backup_restore_ui_assets" ] || [ -z "$automation_ui_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
 	tmp_dir="$(mktemp -d)"
 	trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -763,6 +840,27 @@ if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$syst
 		"$ENTRYPOINT_DIR/build-file-explorer.sh" --output-dir="$tmp_dir/file-explorer-assets"
 		file_explorer_assets="$tmp_dir/file-explorer-assets"
 	fi
+	if [ -z "$docker_manager_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-docker-manager-ui.sh" --output-dir="$tmp_dir/docker-manager-ui-assets"
+		docker_manager_ui_assets="$tmp_dir/docker-manager-ui-assets"
+	fi
+
+	if [ -z "$security_tasks_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-security-tasks-ui.sh" --output-dir="$tmp_dir/security-tasks-ui-assets"
+		security_tasks_ui_assets="$tmp_dir/security-tasks-ui-assets"
+	fi
+	if [ -z "$usbguard_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-usbguard-ui.sh" --output-dir="$tmp_dir/usbguard-ui-assets"
+		usbguard_ui_assets="$tmp_dir/usbguard-ui-assets"
+	fi
+	if [ -z "$backup_restore_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-backup-restore-ui.sh" --output-dir="$tmp_dir/backup-restore-ui-assets"
+		backup_restore_ui_assets="$tmp_dir/backup-restore-ui-assets"
+	fi
+	if [ -z "$automation_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-automation-ui.sh" --output-dir="$tmp_dir/automation-ui-assets"
+		automation_ui_assets="$tmp_dir/automation-ui-assets"
+	fi
 
 	if [ -z "$resources_monitor_binary" ]; then
 		build_args=("--output=$tmp_dir/resources-monitor")
@@ -801,6 +899,10 @@ fi
 if [ -z "$services_manager_binary" ]; then
 	"$ENTRYPOINT_DIR/build-services-manager-binary.sh" "--output=$tmp_dir/services-manager"
 	services_manager_binary="$tmp_dir/services-manager"
+fi
+if [ -z "$docker_manager_binary" ]; then
+	"$ENTRYPOINT_DIR/build-docker-manager-binary.sh" "--output=$tmp_dir/docker-manager"
+	docker_manager_binary="$tmp_dir/docker-manager"
 fi
 if [ -z "$session_manager_binary" ]; then
 	"$ENTRYPOINT_DIR/build-session-manager-binary.sh" "--output=$tmp_dir/session-manager"
@@ -927,6 +1029,20 @@ log.pushTask "Configuring File Explorer static app"
 deploy.fileExplorer.deploy "$file_explorer_assets"
 log.popTask
 
+log.pushTask "Configuring Docker Manager static app"
+deploy.dockerManagerUI.deploy "$docker_manager_ui_assets"
+log.popTask
+
+log.pushTask "Configuring Security Tasks static app"
+deploy.securityTasksUI.deploy "$security_tasks_ui_assets"
+log.popTask
+
+log.pushTask "Configuring USBGuard static app"
+deploy.usbguardUI.deploy "$usbguard_ui_assets"
+deploy.backupRestoreUI.deploy "$backup_restore_ui_assets"
+deploy.automationUI.deploy "$automation_ui_assets"
+log.popTask
+
 log.pushTask "Deploying web-gateway service"
 export LITE_NAS_WEB_GATEWAY_ASSETS_SOURCE="$admin_panel_assets"
 deploy.webGateway.deploy "$web_gateway_binary" "$should_start"
@@ -992,6 +1108,10 @@ log.popTask
 
 log.pushTask "Deploying services-manager service"
 deploy.hostManager.deploy "services-manager" "$services_manager_binary" "$should_start"
+log.popTask
+
+log.pushTask "Deploying docker-manager service"
+deploy.dockerManager.deploy "$docker_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying session-manager service"

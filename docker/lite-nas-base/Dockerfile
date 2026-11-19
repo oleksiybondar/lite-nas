@@ -2,7 +2,8 @@ FROM ubuntu:26.04
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Go runtime base" \
-    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION"
+    org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
+    org.lite-nas.origin="lite-nas"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/tmp

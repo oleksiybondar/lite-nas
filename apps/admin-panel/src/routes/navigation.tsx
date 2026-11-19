@@ -3,6 +3,7 @@ import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import BackupRoundedIcon from "@mui/icons-material/BackupRounded";
 import CoronavirusIcon from "@mui/icons-material/Coronavirus";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
+import DeveloperBoardRoundedIcon from "@mui/icons-material/DeveloperBoardRounded";
 import DeviceThermostatRoundedIcon from "@mui/icons-material/DeviceThermostatRounded";
 import DnsRoundedIcon from "@mui/icons-material/DnsRounded";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
@@ -60,7 +61,7 @@ export type AppNavigationItem = AppNavigationPageItem;
  * RBAC guards used when building role-aware dashboard navigation.
  */
 export type AppNavigationRbac = Pick<RbacContextValue, "requireOperator" | "requireSecurity"> &
-  Partial<Pick<RbacContextValue, "requireAdmin">>;
+  Partial<Pick<RbacContextValue, "requireAdmin" | "requireDocker">>;
 
 /**
  * RBAC fallback used by static navigation tests and anonymous states.
@@ -82,12 +83,13 @@ export const buildAppNavigationItems = (
   rbac: AppNavigationRbac,
   momentsAvailable = false,
 ): AppNavigationItem[] => {
-  const { requireOperator, requireSecurity, requireAdmin } = rbac;
+  const { requireOperator, requireSecurity, requireAdmin, requireDocker } = rbac;
   return [
     buildDashboardNavigationItem(),
     buildApplicationsNavigationItem(momentsAvailable),
     ...buildAlertsNavigationItems({ requireOperator, requireSecurity }),
     buildSystemNavigationItem(requireAdmin),
+    ...buildContainersNavigationItems(requireDocker),
     ...(requireSecurity() || requireAdmin?.()
       ? [
           {
@@ -146,6 +148,14 @@ export const buildAppNavigationItems = (
       : []),
   ];
 };
+
+/** Adds Containers as a root area for host Docker group members. */
+const buildContainersNavigationItems = (
+  canManageDocker: AppNavigationRbac["requireDocker"],
+): AppNavigationItem[] =>
+  canManageDocker?.()
+    ? [{ icon: <DeveloperBoardRoundedIcon />, path: "/containers", title: "Containers" }]
+    : [];
 
 /** Adds separately served applications under the Applications category. */
 const buildApplicationsNavigationItem = (momentsAvailable: boolean): AppNavigationItem => ({
@@ -408,7 +418,8 @@ export const resolveNavigationItems = (
     !momentsAvailable &&
     !rbac.requireOperator() &&
     !rbac.requireSecurity() &&
-    !rbac.requireAdmin?.()
+    !rbac.requireAdmin?.() &&
+    !rbac.requireDocker?.()
   ) {
     return appNavigationItems;
   }

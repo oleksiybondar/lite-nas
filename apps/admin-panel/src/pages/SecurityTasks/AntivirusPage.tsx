@@ -1,5 +1,5 @@
-import { TaskPage } from "@pages/SecurityTasks/TaskPage";
+import { SecurityTaskFrame } from "@pages/SecurityTasks/SecurityTaskFrame";
 import type { ReactElement } from "react";
 
-/** Security page for selecting a directory and monitoring antivirus scans. */
-export const AntivirusPage = (): ReactElement | null => <TaskPage kind="antivirus" />;
+/** Hosts the standalone ClamAV workflow. */
+export const AntivirusPage = (): ReactElement => <SecurityTaskFrame kind="antivirus" />;

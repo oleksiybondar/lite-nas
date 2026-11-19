@@ -29,11 +29,11 @@ import { Outlet, useLocation } from "react-router-dom";
  */
 export const AppDashboardLayout = (): ReactElement => {
   const { pathname } = useLocation();
-  const { requireAdmin, requireOperator, requireSecurity } = useRbac();
+  const { requireAdmin, requireOperator, requireSecurity, requireDocker } = useRbac();
   const momentsAvailable = useMomentsAvailability();
   const navigationItems = resolveNavigationItems(
     pathname,
-    { requireAdmin, requireOperator, requireSecurity },
+    { requireAdmin, requireOperator, requireSecurity, requireDocker },
     momentsAvailable,
   );
   const selectedPath = resolveSelectedNavigationPath(pathname, navigationItems);

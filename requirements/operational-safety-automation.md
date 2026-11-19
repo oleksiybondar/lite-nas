@@ -63,6 +63,12 @@ power or temperature alert still requires the current cap. Both commands use the
 verification path as automatic recovery. RPC inputs and responses must carry a validated task ID and report
 blocked, pending, completed, or failed outcomes.
 
+- **operational-safety-automation/IR-001 — Standalone browser view:** The
+  browser operator view lives in `apps/automation` under the
+  `/apps/automation/operational/` same-origin mount. The Admin Panel embeds it at
+  `/system/automation`. Its existing administrator guard remains in place, and
+  browser requests continue through the Web Gateway to the NATS service boundary.
+
 ## Implemented contracts
 
 ### Linked-stage requirements

@@ -1,4 +1,29 @@
 {
+  "docker": {
+    "title": "Containers",
+    "summary": "Inspect running and stopped Docker containers and all images.",
+    "refresh": "Refresh",
+    "containers": "Containers",
+    "images": "Images",
+    "loadFailed": "Could not load Docker inventory.",
+    "actionFailed": "Docker action failed.",
+    "forbidden": "Docker access requires sudo or docker group membership.",
+    "loading": "Loading Docker inventory",
+    "noContainers": "No containers found.",
+    "noImages": "No images found.",
+    "start": "Start",
+    "stop": "Stop",
+    "remove": "Remove",
+    "deleteImage": "Delete image",
+    "untagged": "Untagged image",
+    "inUse": "In use",
+    "unused": "Unused",
+    "liteNAS": "LiteNAS"
+  },
+  "securityApps": {
+    "forbidden": "Security access requires a security or administrator role.",
+    "loadFailed": "Could not verify security access."
+  },
   "language": {
     "label": "Language",
     "english": "English",
@@ -1226,6 +1251,7 @@
     "Applications": "Applications",
     "Dashboard": "Dashboard",
     "Alerts": "Alerts",
+    "Containers": "Containers",
     "System": "System",
     "Security": "Security",
     "Unacknowledged alerts": "Unacknowledged alerts",
@@ -1344,5 +1370,14 @@
     "hideHidden": "Hide hidden files and folders",
     "showHidden": "Show hidden files and folders",
     "chooseFile": "Choose a file"
+  },
+  "backupApp": {
+    "forbidden": "Backup and Restore access requires an administrator or sudo role.",
+    "loadFailed": "Could not verify Backup and Restore access."
+  },
+  "automationApp": {
+    "adminRequired": "Operational Automation requires an administrator or sudo role.",
+    "accessFailed": "Could not verify Automation access.",
+    "unknownView": "Unknown Automation view."
   }
 }

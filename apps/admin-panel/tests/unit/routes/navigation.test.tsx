@@ -1,3 +1,4 @@
+import { containersRoutes } from "@routes/containers/routes";
 import {
   appNavigationItems,
   buildAppNavigationItems,
@@ -5,6 +6,7 @@ import {
   resolveNavigationItems,
   resolveSelectedNavigationPath,
 } from "@routes/navigation";
+import { systemRoutes } from "@routes/system/routes";
 
 describe("resolveSelectedNavigationPath", () => {
   test.each([
@@ -48,7 +50,36 @@ describe("resolveSelectedNavigationPath", () => {
   });
 });
 
+describe("containers routes", () => {
+  test("owns a top-level Containers URL", () => {
+    expect(containersRoutes.some((route) => route.path === "/containers")).toBe(true);
+  });
+
+  test("preserves the former System URL as a redirect route", () => {
+    const route = systemRoutes.find((item) => item.path === "/system/containers");
+    expect(route?.element).toMatchObject({ props: { replace: true, to: "/containers" } });
+  });
+});
+
 describe("resolveNavigationItems", () => {
+  test("shows container navigation for docker members", () => {
+    const items = resolveNavigationItems("/containers", {
+      requireOperator: () => false,
+      requireSecurity: () => false,
+      requireDocker: () => true,
+    });
+    expect(items.some((item) => item.path === "/containers")).toBe(true);
+  });
+  test("keeps Containers outside the System branch", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => false,
+      requireSecurity: () => false,
+      requireDocker: () => true,
+    });
+    const system = items.find((item) => item.path === "/system");
+    expect(system?.children?.some((item) => item.path === "/containers")).toBe(false);
+  });
+
   test("uses preferences navigation for preferences routes", () => {
     expect(resolveNavigationItems("/preferences/profile")).toBe(preferencesNavigationItems);
   });

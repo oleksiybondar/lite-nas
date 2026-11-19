@@ -5,6 +5,11 @@
   "workspaces": [
     "apps/admin-panel",
     "apps/file-explorer",
+    "apps/docker-manager",
+    "apps/security-tasks",
+    "apps/usbguard",
+    "apps/backup-restore",
+    "apps/automation",
     "apps/moments",
     "shared/ts/theme",
     "shared/ts/profile",
