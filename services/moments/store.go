@@ -349,7 +349,7 @@ func openGalleryStore(path string) (*galleryStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate Moments job provenance: %w", err)
 	}
-	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') AND grant_token IS NULL`); err != nil {
+	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') AND grant_token IS NULL AND COALESCE(total_items,-1)<>0`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("recover Moments media jobs: %w", err)
 	}
@@ -403,10 +403,10 @@ func migrateCaptionGrants(db *sql.DB) error {
 			return err
 		}
 	}
-	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE kind='MEDIA' AND grant_token IS NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`); err != nil {
+	if _, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='interrupted by service restart' WHERE kind='MEDIA' AND grant_token IS NULL AND COALESCE(total_items,-1)<>0 AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`); err != nil {
 		return err
 	}
-	_, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='caption grant unavailable after restart' WHERE kind='CAPTION' AND grant_token IS NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`)
+	_, err := db.Exec(`UPDATE media_scan_jobs SET status='FAILED',finished_at=datetime('now'),error_summary='caption grant unavailable after restart' WHERE kind='CAPTION' AND grant_token IS NULL AND COALESCE(total_items,-1)<>0 AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED')`)
 	return err
 }
 

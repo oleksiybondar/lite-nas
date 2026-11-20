@@ -10,6 +10,9 @@
   or prune parent images.
 - `docker-manager/FR-005`: Mark LiteNAS images and containers in the inventory using the explicit
   `org.lite-nas.origin=lite-nas` Docker label.
+- `docker-manager/FR-006`: Show Docker-reported uptime for running containers and human-readable image size in
+  service-style inventory cards with accessible icon actions. Filter the loaded inventory in memory and provide an
+  icon refresh control.
 - `docker-manager/SR-001`: Permit only access tokens with a live `sudo` or `docker` host group claim. Validate the same
   rule in the gateway and UI.
 - `docker-manager/SR-002`: Reject malformed NATS payloads and invalid object IDs before any Docker operation. Bound

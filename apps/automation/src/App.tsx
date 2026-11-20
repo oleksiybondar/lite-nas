@@ -4,7 +4,8 @@ import {
   type LanguageTransport,
   useLanguage,
 } from "@lite-nas/language";
-import { Alert, Box, CssBaseline, Stack, Typography } from "@mui/material";
+import { SharedThemeProvider } from "@lite-nas/theme/SharedThemeProvider";
+import { Alert, Box, Stack, Typography } from "@mui/material";
 import { AutomationPage } from "@pages/AutomationPage";
 import { OperationalSafetyAutomationPage } from "@pages/OperationalSafetyAutomationPage";
 import { AutomationProvider } from "@providers/AutomationProvider";
@@ -106,8 +107,9 @@ const AutomationAppContent = (): ReactElement => {
 
 /** Standalone Automation app served at the shared Nginx mount. */
 export const App = (): ReactElement => (
-  <LanguageProvider userId="session" transport={languageTransport}>
-    <CssBaseline />
-    <AutomationAppContent />
-  </LanguageProvider>
+  <SharedThemeProvider>
+    <LanguageProvider userId="session" transport={languageTransport}>
+      <AutomationAppContent />
+    </LanguageProvider>
+  </SharedThemeProvider>
 );

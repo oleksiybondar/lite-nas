@@ -44,3 +44,12 @@ test("Operational Automation hides its iframe without admin access", () => {
   renderWithLanguage(<OperationalSafetyAutomationPage />);
   expect(screen.queryByTestId("operational-automation-frame")).not.toBeInTheDocument();
 });
+
+test.each([
+  ["security", AutomationPage],
+  ["operational", OperationalSafetyAutomationPage],
+])("embedded %s automation leaves the visible heading to its standalone app", (_, Page) => {
+  setRoles(true, true);
+  renderWithLanguage(<Page />);
+  expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+});

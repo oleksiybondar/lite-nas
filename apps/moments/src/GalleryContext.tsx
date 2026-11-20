@@ -12,12 +12,19 @@ import { GalleryImageQueue } from "./GalleryImageQueue";
 import { GalleryMetadataReader } from "./GalleryMetadataReader";
 import type { GalleryItem } from "./gallery-model";
 import { composeLivePhotoItems } from "./LivePhotoMetadata";
-import { defaultImageUiCooldownMs, type GalleryRecord } from "./schemas";
+import {
+  defaultCarouselMaxPreviews,
+  defaultCarouselPreloadCount,
+  defaultImageUiCooldownMs,
+  type GalleryRecord,
+} from "./schemas";
 
 /** Stable collection metadata and one image request coordinator shared by both views. */
 export type GalleryState = {
   items: readonly GalleryItem[];
   queue: GalleryImageQueue;
+  carouselMaxPreviews: number;
+  carouselPreloadCount: number;
   metadata: GalleryMetadataReader;
   collectionActions?: {
     collections: readonly GalleryRecord[];
@@ -143,7 +150,7 @@ const reduceImageBatch = (
   );
   if (updates.length === 0) return state;
   const items = { ...state.items };
-  for (const update of updates) items[update.itemId] = update;
+  for (const update of updates) items[update.itemId] = { url: update.url, status: update.status };
   return { ...state, revision: state.revision + 1, items };
 };
 
@@ -281,6 +288,26 @@ const GalleryMediaUiContext = createContext<{
   dispatch: (action: GalleryMediaUiAction) => void;
 } | null>(null);
 
+/** Releases image requests and pending media updates when a gallery closes. */
+const useGalleryCleanup = (
+  queue: GalleryImageQueue,
+  metadata: GalleryMetadataReader,
+  cooldown: React.MutableRefObject<ReturnType<typeof setTimeout> | null>,
+  pending: React.MutableRefObject<
+    Map<string, { itemId: string; url: string; status: "loading" | "ready" }>
+  >,
+): void => {
+  useEffect(
+    () => () => {
+      if (cooldown.current !== null) clearTimeout(cooldown.current);
+      pending.current.clear();
+      queue.dispose();
+      metadata.dispose();
+    },
+    [queue, metadata, cooldown, pending],
+  );
+};
+
 /**
  * Owns gallery data, download scheduling, and the reducer-backed wall/strip UI state.
  * The separate UI context keeps consumers that only need gallery data from rerendering
@@ -291,12 +318,16 @@ export const GalleryProvider = ({
   children,
   collectionActions,
   maxConcurrent = 10,
+  carouselMaxPreviews = defaultCarouselMaxPreviews,
+  carouselPreloadCount = defaultCarouselPreloadCount,
   imageUiCooldownMs = defaultImageUiCooldownMs,
 }: {
   items: readonly GalleryItem[];
   children: ReactNode;
   collectionActions?: GalleryState["collectionActions"];
   maxConcurrent?: number;
+  carouselMaxPreviews?: number;
+  carouselPreloadCount?: number;
   imageUiCooldownMs?: number;
 }): ReactElement => {
   const queue = useMemo(() => new GalleryImageQueue(maxConcurrent), [maxConcurrent]);
@@ -319,22 +350,21 @@ export const GalleryProvider = ({
   );
   const composedItems = useMemo(() => composeLivePhotoItems(items), [items]);
   const value = useMemo(
-    () => ({ items: composedItems, queue, metadata, collectionActions }),
-    [composedItems, queue, metadata, collectionActions],
+    () => ({
+      items: composedItems,
+      queue,
+      metadata,
+      collectionActions,
+      carouselMaxPreviews,
+      carouselPreloadCount,
+    }),
+    [composedItems, queue, metadata, collectionActions, carouselMaxPreviews, carouselPreloadCount],
   );
   const mediaUiValue = useMemo(
     () => ({ state: mediaUi, dispatch: dispatchMediaUi }),
     [mediaUi, dispatchMediaUi],
   );
-  useEffect(
-    () => () => {
-      if (mediaUiCooldown.current !== null) clearTimeout(mediaUiCooldown.current);
-      pendingImageUpdates.current.clear();
-      queue.dispose();
-      metadata.dispose();
-    },
-    [queue, metadata],
-  );
+  useGalleryCleanup(queue, metadata, mediaUiCooldown, pendingImageUpdates);
   return (
     <GalleryContext.Provider value={value}>
       <GalleryMediaUiContext.Provider value={mediaUiValue}>

@@ -10,12 +10,9 @@ import CloseIcon from "@mui/icons-material/Close";
 import DownloadIcon from "@mui/icons-material/Download";
 import FullscreenIcon from "@mui/icons-material/Fullscreen";
 import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import PauseIcon from "@mui/icons-material/Pause";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import VideoFileOutlinedIcon from "@mui/icons-material/VideoFileOutlined";
 import Box from "@mui/material/Box";
-import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
@@ -24,27 +21,21 @@ import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { KeyboardEvent, ReactElement } from "react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCarousel } from "./CarouselContext";
-import { useGallery, useGalleryMediaUi } from "./GalleryContext";
+import { useGallery } from "./GalleryContext";
 import type { PhotoMetadata } from "./GalleryExif";
 import { GalleryItemMenu } from "./GalleryItemMenu";
+import { GalleryPreviewStrip } from "./GalleryPreviewStrip";
 import { GalleryUploaderLabel } from "./GalleryUploaderLabel";
 import { GalleryViewerDetails } from "./GalleryViewerDetails";
 import { GalleryViewerMedia } from "./GalleryViewerMedia";
 import { galleryDownloadUrl, imageDelaySchema, videoAutoplaySchema } from "./gallery-model";
-import { useStream } from "./StreamContext";
-import { useWall } from "./WallContext";
 
 /** Presents the selected original in a modal while leaving the wall mounted. */
 export const GalleryViewer = (): ReactElement => {
   const { getLabel } = useLanguage();
   const { items, queue, metadata } = useGallery();
-  const { state: mediaUi, dispatch: dispatchMediaUi } = useGalleryMediaUi();
-  const stream = useStream();
-  const {
-    window: { visible: visibleWallItems },
-  } = useWall();
   useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const {
     current,
@@ -60,44 +51,11 @@ export const GalleryViewer = (): ReactElement => {
     navigate,
   } = useCarousel();
   const fullscreenRef = useRef<HTMLDivElement>(null);
-  const previewStripRef = useRef<HTMLDivElement>(null);
-  const selectedPreviewRef = useRef<HTMLButtonElement>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [details, setDetails] = useState<PhotoMetadata | null | undefined>(undefined);
   const downloadUrl = current ? galleryDownloadUrl(current.url) : null;
-  // Keep a generous strip window around the active item so nearby previews are
-  // already rendered as the operator steps through a large gallery.
-  const previewOffset = Math.max(12, visibleWallItems.length * 2);
-  const previewItems = items
-    .map((item, index) => ({ item, index }))
-    .filter(({ item, index }) => {
-      if (selected === null || Math.abs(index - selected) > previewOffset) return false;
-      if (index === selected) return true;
-      if (item.kind === "image")
-        return (
-          (mediaUi.items[item.id]?.url === item.url && mediaUi.items[item.id].status === "ready") ||
-          queue.status(item.url) === "ready" ||
-          (!!item.motionUrl && queue.status(item.url) === "error")
-        );
-      return true;
-    });
-  useEffect(() => {
-    const indices =
-      selected === null
-        ? []
-        : items
-            .map((_, index) => index)
-            .filter((index) => Math.abs(index - selected) <= previewOffset);
-    const ids = indices.map((index) => items[index].id);
-    dispatchMediaUi({
-      type: "carousel/selectionChanged",
-      currentIndex: selected,
-      rendered: ids,
-      visible: ids,
-    });
-  }, [dispatchMediaUi, items, previewOffset, selected]);
   useEffect(() => {
     if (!current) {
       setDetails(undefined);
@@ -124,26 +82,6 @@ export const GalleryViewer = (): ReactElement => {
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
-  // Center the active thumbnail in the strip without scrolling the whole dialog.
-  const previewItemCount = previewItems.length;
-  useLayoutEffect(() => {
-    if (fullscreen || selected === null || previewItemCount === 0 || selected >= previewItemCount)
-      return;
-    const strip = previewStripRef.current;
-    const preview = selectedPreviewRef.current;
-    if (!strip || !preview) return;
-    const stripRect = strip.getBoundingClientRect();
-    const previewRect = preview.getBoundingClientRect();
-    strip.scrollTo({
-      left:
-        strip.scrollLeft +
-        previewRect.left -
-        stripRect.left +
-        previewRect.width / 2 -
-        stripRect.width / 2,
-      behavior: "auto",
-    });
-  }, [fullscreen, selected, previewItemCount]);
   useEffect(
     () => () => {
       if (controlsTimerRef.current !== null) clearTimeout(controlsTimerRef.current);
@@ -455,62 +393,9 @@ export const GalleryViewer = (): ReactElement => {
                 >
                   <ArrowBackIosNewIcon />
                 </IconButton>
-                <Stack
-                  ref={previewStripRef}
-                  direction="row"
-                  gap={1}
-                  sx={{
-                    flex: "1 1 0%",
-                    minWidth: 0,
-                    maxWidth: "calc(100% - 112px)",
-                    overflowX: "auto",
-                    mx: "auto",
-                    "&::before, &::after": {
-                      content: '""',
-                      flex: "0 0 calc(50% - 38px)",
-                    },
-                  }}
-                >
-                  {previewItems.map(({ item, index }) => (
-                    <ButtonBase
-                      key={item.id}
-                      ref={index === selected ? selectedPreviewRef : undefined}
-                      onClick={() => {
-                        if (selected !== null) navigate(index - selected);
-                      }}
-                      aria-label={getLabel("moments.viewer.show").replace(
-                        "{filename}",
-                        item.filename,
-                      )}
-                      aria-pressed={selected === index}
-                      sx={{
-                        width: 76,
-                        height: 58,
-                        flex: "0 0 auto",
-                        overflow: "hidden",
-                        borderRadius: 1,
-                        border: selected === index ? "2px solid #90caf9" : "2px solid transparent",
-                        bgcolor: "rgba(255,255,255,0.1)",
-                        color: "white",
-                      }}
-                    >
-                      {item.kind === "image" && queue.status(item.url) === "ready" ? (
-                        <Box
-                          component="img"
-                          src={stream.image(item.url) ?? undefined}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          sx={{ width: "100%", height: "100%", objectFit: "cover" }}
-                        />
-                      ) : item.kind === "video" ? (
-                        <VideoFileOutlinedIcon />
-                      ) : (
-                        <InsertDriveFileOutlinedIcon />
-                      )}
-                    </ButtonBase>
-                  ))}
-                </Stack>
+                {selected !== null && (
+                  <GalleryPreviewStrip selected={selected} navigate={navigate} />
+                )}
                 <IconButton
                   color="inherit"
                   aria-label={getLabel("moments.viewer.next")}

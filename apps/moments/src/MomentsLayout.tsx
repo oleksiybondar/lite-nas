@@ -17,16 +17,25 @@ export const MomentsLayout = ({
       height="100dvh"
       overflow="hidden"
     >
-      {header}
       <Box
-        component="main"
-        data-testid="moments-app-main"
+        data-moments-scroll
+        data-testid="moments-app-scroll"
         display="flex"
+        flexDirection="column"
         flex={1}
         minHeight={0}
         overflow="auto"
       >
-        {children}
+        {header}
+        <Box
+          component="main"
+          data-testid="moments-app-main"
+          display="flex"
+          flex="1 0 auto"
+          flexDirection="column"
+        >
+          {children}
+        </Box>
       </Box>
     </Box>
   );

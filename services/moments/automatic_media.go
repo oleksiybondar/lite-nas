@@ -20,7 +20,11 @@ func (m *scanManager) automaticMediaToken(ctx context.Context) (string, error) {
 		}
 	} else if time.Until(expires) < 5*time.Minute {
 		if err := m.tokens.Refresh(ctx); err != nil {
-			return "", err
+			// Auth Service keeps refresh sessions in memory. A restart drops the
+			// session while Moments can still hold its old token pair.
+			if err := m.tokens.Login(ctx); err != nil {
+				return "", err
+			}
 		}
 	} else {
 		return token, nil
@@ -29,7 +33,7 @@ func (m *scanManager) automaticMediaToken(ctx context.Context) (string, error) {
 	return token, err
 }
 
-// startAutomaticMedia records an automatic album media job in the in-memory queue.
+// startAutomaticMedia persists an automatic album media job before queueing it.
 func (m *scanManager) startAutomaticMedia(ctx context.Context, galleryID, owner string) (scanJob, error) {
 	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "MEDIA", TriggeredBy: "service", Status: "PENDING", CreatedAt: timestamp()}
 	gallery, err := m.store.galleryByID(ctx, galleryID)

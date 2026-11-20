@@ -9,42 +9,37 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
-import { useGallery } from "./GalleryContext";
 import { GalleryItemMenu } from "./GalleryItemMenu";
-import type { GalleryTile } from "./GalleryLayout";
+import type { GalleryLayoutMode } from "./GalleryLayout";
 import { GalleryPhotoTile } from "./GalleryPhotoTile";
-import { GalleryVideoTile } from "./GalleryVideoTile";
+import { GalleryWallMedia } from "./GalleryWallMedia";
 import type { GalleryItem } from "./gallery-model";
 
 /** Owns one wall item's geometry, hover/focus lifecycle, and optional action area. */
 export const GalleryWallItem = ({
   item,
-  tile,
   onOpen,
+  layout,
+  index,
   hoverActions,
 }: {
   item: GalleryItem;
-  tile: GalleryTile;
   onOpen: () => void;
+  layout: GalleryLayoutMode;
+  index: number;
   hoverActions?: ReactNode;
 }): ReactElement => {
   const { getLabel } = useLanguage();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const { queue } = useGallery();
   const interested = hovered || focused;
-  const motionUrl =
-    item.kind === "image" && queue.status(item.url) === "error" ? item.motionUrl : undefined;
-  const videoItem: GalleryItem | null = motionUrl
-    ? {
-        ...item,
-        kind: "video",
-        url: motionUrl,
-        filename: decodeURIComponent(motionUrl.split("/").at(-1) ?? ""),
-      }
-    : null;
+  let rowSpan = 2;
+  if (layout === "masonry" && index % 3 === 1) rowSpan = 3;
+  if (layout === "mosaic" && index % 11 === 0) rowSpan = 4;
+  if (layout === "justified" && index % 5 === 0) rowSpan = 3;
   return (
     <Box
+      data-gallery-item-id={item.id}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
@@ -52,11 +47,10 @@ export const GalleryWallItem = ({
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
       sx={{
-        position: "absolute",
-        left: tile.x,
-        top: tile.y,
-        width: tile.width,
-        height: tile.height,
+        position: "relative",
+        minWidth: 0,
+        height: "100%",
+        gridRow: `span ${rowSpan}`,
         borderRadius: 1,
         overflow: "hidden",
         bgcolor: "background.paper",
@@ -66,10 +60,10 @@ export const GalleryWallItem = ({
         },
       }}
     >
-      {item.kind === "image" && !videoItem && (
+      {item.kind === "image" && (
         <GalleryPhotoTile item={item} onOpen={onOpen} interested={interested} />
       )}
-      {(item.kind === "video" || videoItem) && <GalleryVideoTile item={videoItem ?? item} />}
+      {item.kind === "video" && <GalleryWallMedia item={item} />}
       {item.kind === "unsupported" && (
         <Box
           component="button"
@@ -115,7 +109,7 @@ export const GalleryWallItem = ({
           },
         }}
       >
-        {(item.kind === "video" || videoItem) && (
+        {item.kind === "video" && (
           <IconButton
             onClick={onOpen}
             size="small"

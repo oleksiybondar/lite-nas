@@ -408,12 +408,20 @@ export const friendInputSchema = z.object({
   nickname: z.string().max(80),
 });
 
-/** Operator choice for parallel lazy image downloads. */
+/** Number of wall tiles mounted per timed batch. */
 export const imageConcurrencySchema = z.number().int().min(1).max(20);
 
-/** Bounds the UI-only cooldown used to batch wall and carousel image updates. */
-export const imageUiCooldownSchema = z.number().int().min(0).max(500);
-export const defaultImageUiCooldownMs = 100;
+/** Bounds carousel preview retention separately from the wall window. */
+export const carouselMaxPreviewsSchema = z.number().int().min(4).max(200);
+export const defaultCarouselMaxPreviews = 60;
+
+/** Bounds the number of following previews added each interval. */
+export const carouselPreloadCountSchema = z.number().int().min(1).max(20);
+export const defaultCarouselPreloadCount = 3;
+
+/** Bounds the gallery batch interval and viewer image UI publication interval. */
+export const imageUiCooldownSchema = z.number().int().min(0).max(5000);
+export const defaultImageUiCooldownMs = 500;
 
 /** Bounds the delay between user-submitted gallery searches. */
 export const searchSubmitCooldownSchema = z.number().int().min(0).max(60000);
@@ -431,6 +439,8 @@ export const momentsSettingsSchema = z.object({
   gallery: z.object({
     maxConcurrentImageLoads: imageConcurrencySchema,
     imageUiCooldownMs: imageUiCooldownSchema.default(defaultImageUiCooldownMs),
+    carouselMaxPreviews: carouselMaxPreviewsSchema.default(defaultCarouselMaxPreviews),
+    carouselPreloadCount: carouselPreloadCountSchema.default(defaultCarouselPreloadCount),
   }),
   featureFlags: momentsFeatureFlagsSchema.default({
     disableE5Vectors: false,

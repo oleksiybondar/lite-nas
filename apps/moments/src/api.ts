@@ -17,6 +17,10 @@ import { z } from "zod";
 import {
   aiModelStatusSchema,
   aiModelsSchema,
+  carouselMaxPreviewsSchema,
+  carouselPreloadCountSchema,
+  defaultCarouselMaxPreviews,
+  defaultCarouselPreloadCount,
   defaultImageUiCooldownMs,
   imageConcurrencySchema,
   loginSchema,
@@ -253,6 +257,8 @@ export const saveSharedMode = async (value: ThemeMode): Promise<void> => {
 type GallerySettings = {
   maxConcurrentImageLoads: number;
   imageUiCooldownMs: number;
+  carouselMaxPreviews: number;
+  carouselPreloadCount: number;
   featureFlags: ReturnType<typeof momentsFeatureFlagsSchema.parse>;
 };
 
@@ -264,6 +270,8 @@ const loadProfileGallerySettings = async (): Promise<GallerySettings | null> => 
     return {
       maxConcurrentImageLoads: settings.gallery.maxConcurrentImageLoads,
       imageUiCooldownMs: settings.gallery.imageUiCooldownMs,
+      carouselMaxPreviews: settings.gallery.carouselMaxPreviews,
+      carouselPreloadCount: settings.gallery.carouselPreloadCount,
       featureFlags: settings.featureFlags,
     };
   } catch {
@@ -271,20 +279,42 @@ const loadProfileGallerySettings = async (): Promise<GallerySettings | null> => 
   }
 };
 
-/** Loads validated gallery preferences from the user profile and browser fallback. */
-export const loadGallerySettings = async (): Promise<GallerySettings> => {
-  const profileSettings = await loadProfileGallerySettings();
-  if (profileSettings) return profileSettings;
-  const stored = Number(
-    typeof window === "undefined" ? null : window.localStorage.getItem("moments-image-concurrency"),
-  );
-  const parsed = imageConcurrencySchema.safeParse(stored);
+/** Returns a validated browser preference or its default when storage is unavailable. */
+const readLocalNumber = (key: string, schema: z.ZodType<number>, fallback: number): number => {
+  try {
+    const parsed = schema.safeParse(Number(window.localStorage.getItem(key)));
+    return parsed.success ? parsed.data : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/** Reads validated gallery preferences from browser storage when the profile is empty. */
+const loadLocalGallerySettings = (): GallerySettings => {
   return {
-    maxConcurrentImageLoads: parsed.success ? parsed.data : 10,
+    maxConcurrentImageLoads: readLocalNumber(
+      "moments-image-concurrency",
+      imageConcurrencySchema,
+      10,
+    ),
     imageUiCooldownMs: defaultImageUiCooldownMs,
+    carouselMaxPreviews: readLocalNumber(
+      "moments-carousel-max-previews",
+      carouselMaxPreviewsSchema,
+      defaultCarouselMaxPreviews,
+    ),
+    carouselPreloadCount: readLocalNumber(
+      "moments-carousel-preload-count",
+      carouselPreloadCountSchema,
+      defaultCarouselPreloadCount,
+    ),
     featureFlags: loadLocalFeatureFlags(),
   };
 };
+
+/** Loads validated gallery preferences from the user profile and browser fallback. */
+export const loadGallerySettings = async (): Promise<GallerySettings> =>
+  (await loadProfileGallerySettings()) ?? loadLocalGallerySettings();
 
 /** Loads locally persisted feature flags, using validated defaults when unavailable. */
 const loadLocalFeatureFlags = (): ReturnType<typeof momentsFeatureFlagsSchema.parse> => {
@@ -304,18 +334,33 @@ let gallerySaveQueue = Promise.resolve();
 export const saveGallerySettings = async (values: {
   maxConcurrentImageLoads: number;
   imageUiCooldownMs: number;
+  carouselMaxPreviews: number;
+  carouselPreloadCount: number;
   featureFlags?: ReturnType<typeof momentsFeatureFlagsSchema.parse>;
 }): Promise<void> => {
   const currentFeatureFlags = loadLocalFeatureFlags();
   const featureFlags = momentsFeatureFlagsSchema.parse(values.featureFlags ?? currentFeatureFlags);
   const settings = momentsSettingsSchema.parse({ gallery: values, featureFlags });
-  if (typeof window !== "undefined")
-    window.localStorage.setItem(
-      "moments-image-concurrency",
-      String(settings.gallery.maxConcurrentImageLoads),
-    );
-  if (typeof window !== "undefined")
-    window.localStorage.setItem("moments-feature-flags", JSON.stringify(settings.featureFlags));
+  try {
+    if (typeof window !== "undefined") {
+      const storage = window.localStorage;
+      storage.setItem(
+        "moments-image-concurrency",
+        String(settings.gallery.maxConcurrentImageLoads),
+      );
+      storage.setItem(
+        "moments-carousel-max-previews",
+        String(settings.gallery.carouselMaxPreviews),
+      );
+      storage.setItem(
+        "moments-carousel-preload-count",
+        String(settings.gallery.carouselPreloadCount),
+      );
+      storage.setItem("moments-feature-flags", JSON.stringify(settings.featureFlags));
+    }
+  } catch {
+    // Profile persistence remains available when browser storage is denied.
+  }
   const pending = gallerySaveQueue.then(() =>
     writeProfileDocument(
       (path, body) =>

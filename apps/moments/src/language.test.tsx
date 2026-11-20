@@ -34,7 +34,65 @@ const LanguageProbe = (): ReactElement => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+describe("embedded language", () => {
+  it("hides the selector when the parent page owns language selection", () => {
+    vi.stubGlobal("parent", {});
+    render(
+      <LanguageProvider>
+        <LanguageSelector />
+      </LanguageProvider>,
+    );
+    expect(screen.queryByTestId("language-selector")).toBeNull();
+  });
+
+  it("uses the parent's browser choice without reading a separate profile", async () => {
+    vi.stubGlobal("parent", {});
+    window.localStorage.setItem(languageStorageKey, "da");
+    const transport: LanguageTransport = {
+      read: vi.fn(async () => Response.json({ preferredMode: "dark", preferredLanguage: "uk" })),
+      write: vi.fn(async () => new Response(null, { status: 201 })),
+    };
+    await act(async () => {
+      render(
+        <LanguageProvider userId="alice" transport={transport}>
+          <LanguageProbe />
+        </LanguageProvider>,
+      );
+    });
+    expect(screen.getByRole("button").textContent).toBe("da");
+  });
+
+  it("does not request the profile from an embedded child", async () => {
+    vi.stubGlobal("parent", {});
+    const read = vi.fn(async () => Response.json({ preferredLanguage: "uk" }));
+    await act(async () => {
+      render(
+        <LanguageProvider
+          userId="alice"
+          transport={{ read, write: vi.fn(async () => new Response(null, { status: 201 })) }}
+        >
+          <LanguageProbe />
+        </LanguageProvider>,
+      );
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("updates when the parent changes its browser choice", () => {
+    vi.stubGlobal("parent", {});
+    render(
+      <LanguageProvider>
+        <LanguageProbe />
+      </LanguageProvider>,
+    );
+    window.localStorage.setItem(languageStorageKey, "uk");
+    fireEvent(window, new StorageEvent("storage", { key: languageStorageKey }));
+    expect(screen.getByRole("button").textContent).toBe("uk");
+  });
 });
 
 describe("browser language", () => {

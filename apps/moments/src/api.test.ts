@@ -227,13 +227,15 @@ test("Moments gallery settings load from the authenticated profile file", async 
         new Response(JSON.stringify({ gallery: { maxConcurrentImageLoads: 12 } }), { status: 200 }),
       ),
   );
-  await expect(loadGallerySettings()).resolves.toEqual({
+  await expect(loadGallerySettings()).resolves.toMatchObject({
     maxConcurrentImageLoads: 12,
-    imageUiCooldownMs: 100,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
   });
 });
 
-test("Moments gallery settings default old profiles to a 100 millisecond cooldown", async () => {
+test("Moments gallery settings default old profiles to a 500 millisecond interval", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(
@@ -242,9 +244,11 @@ test("Moments gallery settings default old profiles to a 100 millisecond cooldow
       }),
     ),
   );
-  await expect(loadGallerySettings()).resolves.toEqual({
+  await expect(loadGallerySettings()).resolves.toMatchObject({
     maxConcurrentImageLoads: 12,
-    imageUiCooldownMs: 100,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
   });
 });
 
@@ -260,42 +264,93 @@ test("Moments gallery settings load the saved image UI cooldown", async () => {
       ),
     ),
   );
-  await expect(loadGallerySettings()).resolves.toEqual({
+  await expect(loadGallerySettings()).resolves.toMatchObject({
     maxConcurrentImageLoads: 12,
     imageUiCooldownMs: 175,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
   });
 });
 
 test("Moments gallery settings default to ten when the profile file is absent", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
-  await expect(loadGallerySettings()).resolves.toEqual({
+  await expect(loadGallerySettings()).resolves.toMatchObject({
     maxConcurrentImageLoads: 10,
-    imageUiCooldownMs: 100,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
   });
 });
 
 test("Moments gallery settings use a validated browser value when the profile file is absent", async () => {
-  vi.stubGlobal("window", { localStorage: { getItem: () => "12" } });
+  vi.stubGlobal("window", {
+    localStorage: { getItem: (key: string) => (key === "moments-image-concurrency" ? "12" : null) },
+  });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
-  await expect(loadGallerySettings()).resolves.toEqual({
+  await expect(loadGallerySettings()).resolves.toMatchObject({
     maxConcurrentImageLoads: 12,
-    imageUiCooldownMs: 100,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
+  });
+});
+
+test("Moments loads independently saved carousel preview settings", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          gallery: {
+            maxConcurrentImageLoads: 12,
+            imageUiCooldownMs: 500,
+            carouselMaxPreviews: 48,
+            carouselPreloadCount: 5,
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  );
+  await expect(loadGallerySettings()).resolves.toMatchObject({
+    carouselMaxPreviews: 48,
+    carouselPreloadCount: 5,
+  });
+});
+
+test("Moments restores validated carousel settings from browser storage when the profile is absent", async () => {
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) =>
+        ({
+          "moments-carousel-max-previews": "48",
+          "moments-carousel-preload-count": "5",
+        })[key as "moments-carousel-max-previews" | "moments-carousel-preload-count"] ?? null,
+    },
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+  await expect(loadGallerySettings()).resolves.toMatchObject({
+    carouselMaxPreviews: 48,
+    carouselPreloadCount: 5,
   });
 });
 
 test("Moments gallery settings write a grouped document through File Service", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
   vi.stubGlobal("fetch", fetchMock);
-  await saveGallerySettings({ maxConcurrentImageLoads: 12, imageUiCooldownMs: 100 });
+  await saveGallerySettings({
+    maxConcurrentImageLoads: 12,
+    imageUiCooldownMs: 100,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
+  });
   expect(fetchMock).toHaveBeenCalledWith(
     "/f/profile/moments",
     expect.objectContaining({
       method: "PUT",
-      body: JSON.stringify({
-        document: {
-          gallery: { maxConcurrentImageLoads: 12, imageUiCooldownMs: 100 },
-        },
-      }),
+      body: expect.stringContaining(
+        '"gallery":{"maxConcurrentImageLoads":12,"imageUiCooldownMs":100,"carouselMaxPreviews":60,"carouselPreloadCount":3}',
+      ),
     }),
   );
 });
@@ -303,31 +358,103 @@ test("Moments gallery settings write a grouped document through File Service", a
 test("Moments gallery settings save the selected image UI cooldown", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
   vi.stubGlobal("fetch", fetchMock);
-  await saveGallerySettings({ maxConcurrentImageLoads: 12, imageUiCooldownMs: 175 });
+  await saveGallerySettings({
+    maxConcurrentImageLoads: 12,
+    imageUiCooldownMs: 1500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
+  });
   expect(fetchMock).toHaveBeenCalledWith(
     "/f/profile/moments",
     expect.objectContaining({
       method: "PUT",
-      body: JSON.stringify({
-        document: {
-          gallery: { maxConcurrentImageLoads: 12, imageUiCooldownMs: 175 },
-        },
-      }),
+      body: expect.stringContaining(
+        '"gallery":{"maxConcurrentImageLoads":12,"imageUiCooldownMs":1500,"carouselMaxPreviews":60,"carouselPreloadCount":3}',
+      ),
     }),
   );
+});
+
+test("Moments saves both carousel settings in the profile document", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await saveGallerySettings({
+    maxConcurrentImageLoads: 12,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 48,
+    carouselPreloadCount: 5,
+  });
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/f/profile/moments",
+    expect.objectContaining({
+      body: expect.stringContaining('"carouselMaxPreviews":48,"carouselPreloadCount":5'),
+    }),
+  );
+});
+
+test("Moments still saves the profile when browser storage is unavailable", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {
+        throw Error("denied");
+      },
+    },
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  await saveGallerySettings({
+    maxConcurrentImageLoads: 10,
+    imageUiCooldownMs: 500,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 test("Moments gallery settings reject invalid concurrency before writing", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   await expect(
-    saveGallerySettings({ maxConcurrentImageLoads: 21, imageUiCooldownMs: 100 }),
+    saveGallerySettings({
+      maxConcurrentImageLoads: 21,
+      imageUiCooldownMs: 100,
+      carouselMaxPreviews: 60,
+      carouselPreloadCount: 3,
+    }),
   ).rejects.toThrow();
 });
 
 test("Moments gallery settings reject cooldowns outside the supported range", async () => {
   await expect(
-    saveGallerySettings({ maxConcurrentImageLoads: 12, imageUiCooldownMs: 501 }),
+    saveGallerySettings({
+      maxConcurrentImageLoads: 12,
+      imageUiCooldownMs: 5001,
+      carouselMaxPreviews: 60,
+      carouselPreloadCount: 3,
+    }),
+  ).rejects.toThrow();
+});
+
+test("Moments rejects a carousel preview cap outside the supported range", async () => {
+  await expect(
+    saveGallerySettings({
+      maxConcurrentImageLoads: 10,
+      imageUiCooldownMs: 500,
+      carouselMaxPreviews: 201,
+      carouselPreloadCount: 3,
+    }),
+  ).rejects.toThrow();
+});
+
+test("Moments rejects a carousel preload count outside the supported range", async () => {
+  await expect(
+    saveGallerySettings({
+      maxConcurrentImageLoads: 10,
+      imageUiCooldownMs: 500,
+      carouselMaxPreviews: 60,
+      carouselPreloadCount: 21,
+    }),
   ).rejects.toThrow();
 });
 

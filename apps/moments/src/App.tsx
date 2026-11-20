@@ -1,15 +1,19 @@
 import { LanguageProvider, type LanguageTransport, useLanguage } from "@lite-nas/language";
 import {
-  loadLocalSharedUi,
   loadSharedUiPreference,
   loginDestination,
   loginRedirectPath,
+  sharedUiStorageKey,
 } from "@lite-nas/profile";
 import { createAppTheme, type ThemeMode } from "@lite-nas/theme";
+import { resolveThemeSettings } from "@lite-nas/theme/manager/resolveThemeSettings";
+import { themeSettingsStorageKey } from "@lite-nas/theme/manager/storage";
+import { loadSharedThemeSettings } from "@lite-nas/theme/SharedThemeProvider";
 import Box from "@mui/material/Box";
 import Container from "@mui/material/Container";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import type { ReactElement } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { BrowserRouter, Navigate, useLocation } from "react-router-dom";
@@ -33,11 +37,20 @@ const languageTransport: LanguageTransport = {
     }),
 };
 
+/** Resolves the current browser theme using the admin setting and shared fallback. */
+const browserMode = (prefersDark: boolean): ThemeMode =>
+  resolveThemeSettings(loadSharedThemeSettings(), prefersDark ? "dark" : "light").mode;
+
 /** Resolves the browser session before showing the Moments shell. */
 export const App = (): ReactElement => {
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [mode, setMode] = useState<ThemeMode>(() => loadLocalSharedUi()?.preferredMode ?? "dark");
+  const [mode, setMode] = useState<ThemeMode>(() => browserMode(prefersDark));
   const theme = useMemo(() => createAppTheme("default", mode), [mode]);
+
+  useEffect(() => {
+    setMode(browserMode(prefersDark));
+  }, [prefersDark]);
 
   useEffect(() => {
     void loadMe()
@@ -54,9 +67,19 @@ export const App = (): ReactElement => {
   useEffect(() => {
     if (!me) return;
     void loadSharedUiPreference(request).then((value) => {
-      if (value) setMode(value.preferredMode);
+      if (value && window.localStorage.getItem(themeSettingsStorageKey) === null)
+        setMode(value.preferredMode);
     });
   }, [me]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent): void => {
+      if ([themeSettingsStorageKey, sharedUiStorageKey].includes(event.key ?? ""))
+        setMode(browserMode(prefersDark));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [prefersDark]);
 
   return (
     <LanguageProvider userId={me?.user.id} transport={languageTransport}>

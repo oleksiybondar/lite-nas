@@ -11,25 +11,15 @@ import { GalleryDetail } from "./GalleryDetail";
 import { getGallery } from "./moments-data";
 import { defaultImageUiCooldownMs, type GalleryRecord } from "./schemas";
 
-/** Loads a shared gallery URL through the caller's existing API permissions. */
-export function GalleryRoute({
-  userId,
-  maxConcurrent,
-  imageUiCooldownMs = defaultImageUiCooldownMs,
-  workingDir,
-}: {
-  userId: string;
-  maxConcurrent: number;
-  imageUiCooldownMs?: number;
-  workingDir: string;
-}): ReactElement {
-  const { getLabel, language } = useLanguage();
-  const { id } = useParams();
-  const navigate = useNavigate();
+/** Loads the selected gallery and retains the previous result during refresh. */
+const useRouteGallery = (
+  id: string | undefined,
+  language: "en" | "uk" | "da",
+  getLabel: (key: string) => string,
+) => {
   const [gallery, setGallery] = useState<GalleryRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
   useEffect(() => {
     const parsed = z.uuid().safeParse(id);
     if (!parsed.success) {
@@ -56,6 +46,29 @@ export function GalleryRoute({
       active = false;
     };
   }, [getLabel, id, language]);
+  return { gallery, error, loading };
+};
+
+/** Loads a shared gallery URL through the caller's existing API permissions. */
+export function GalleryRoute({
+  userId,
+  maxConcurrent,
+  imageUiCooldownMs = defaultImageUiCooldownMs,
+  carouselMaxPreviews,
+  carouselPreloadCount,
+  workingDir,
+}: {
+  userId: string;
+  maxConcurrent: number;
+  imageUiCooldownMs?: number;
+  carouselMaxPreviews?: number;
+  carouselPreloadCount?: number;
+  workingDir: string;
+}): ReactElement {
+  const { getLabel, language } = useLanguage();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { gallery, error, loading } = useRouteGallery(id, language, getLabel);
 
   if (gallery)
     return (
@@ -65,6 +78,8 @@ export function GalleryRoute({
         userId={userId}
         maxConcurrent={maxConcurrent}
         imageUiCooldownMs={imageUiCooldownMs}
+        carouselMaxPreviews={carouselMaxPreviews}
+        carouselPreloadCount={carouselPreloadCount}
         workingDir={workingDir}
         onBack={() => navigate("/")}
       />

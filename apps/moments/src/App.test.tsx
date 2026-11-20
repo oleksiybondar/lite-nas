@@ -39,11 +39,13 @@ const me: Me = {
 };
 
 /** Gives the shell unavailable optional resources while keeping auth controlled. */
-function renderMomentsApp(concurrency = 10, imageUiCooldownMs = 100): void {
+function renderMomentsApp(concurrency = 10, imageUiCooldownMs = 500): void {
   vi.mocked(loadMomentsConfig).mockResolvedValue("/home/oleksiybondar");
   vi.mocked(loadGallerySettings).mockResolvedValue({
     maxConcurrentImageLoads: concurrency,
     imageUiCooldownMs,
+    carouselMaxPreviews: 60,
+    carouselPreloadCount: 3,
     featureFlags: {
       disableE5Vectors: false,
       disableImmediateSearch: false,
@@ -175,7 +177,7 @@ test("settings sidebar opens gallery preferences", async () => {
   renderMomentsApp();
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
-  expect(screen.getByLabelText("Maximum concurrent gallery image loads")).toBeTruthy();
+  expect(screen.getByLabelText("Wall tiles per batch")).toBeTruthy();
 });
 
 // Requirements: moments-backend/FR-010. Users can maintain their own saved-login list.
@@ -204,14 +206,16 @@ test("gallery settings save image concurrency to the user profile", async () => 
   renderMomentsApp();
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
-  fireEvent.change(screen.getByLabelText("Maximum concurrent gallery image loads"), {
+  fireEvent.change(screen.getByLabelText("Wall tiles per batch"), {
     target: { value: "12" },
   });
   await waitFor(() =>
-    expect(saveGallerySettings).toHaveBeenCalledWith({
-      maxConcurrentImageLoads: 12,
-      imageUiCooldownMs: 100,
-    }),
+    expect(saveGallerySettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxConcurrentImageLoads: 12,
+        imageUiCooldownMs: 500,
+      }),
+    ),
   );
 });
 
@@ -221,10 +225,7 @@ test("gallery settings load the user's saved concurrency", async () => {
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
   await waitFor(() =>
-    expect(screen.getByLabelText("Maximum concurrent gallery image loads")).toHaveProperty(
-      "value",
-      "12",
-    ),
+    expect(screen.getByLabelText("Wall tiles per batch")).toHaveProperty("value", "12"),
   );
 });
 
@@ -234,10 +235,7 @@ test("gallery settings use the default cooldown when a profile has no saved valu
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
   await waitFor(() =>
-    expect(screen.getByLabelText("Gallery image update cooldown (ms)")).toHaveProperty(
-      "value",
-      "100",
-    ),
+    expect(screen.getByLabelText("Gallery loading interval (ms)")).toHaveProperty("value", "500"),
   );
 });
 
@@ -247,10 +245,7 @@ test("gallery settings load the user's saved image UI cooldown", async () => {
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
   await waitFor(() =>
-    expect(screen.getByLabelText("Gallery image update cooldown (ms)")).toHaveProperty(
-      "value",
-      "175",
-    ),
+    expect(screen.getByLabelText("Gallery loading interval (ms)")).toHaveProperty("value", "175"),
   );
 });
 
@@ -259,14 +254,46 @@ test("gallery settings save the image UI cooldown with the current concurrency",
   renderMomentsApp(12, 100);
   await chooseUserAction("user-menu-application-settings-link");
   fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
-  fireEvent.change(screen.getByLabelText("Gallery image update cooldown (ms)"), {
-    target: { value: "150" },
+  fireEvent.change(screen.getByLabelText("Gallery loading interval (ms)"), {
+    target: { value: "1500" },
   });
   await waitFor(() =>
-    expect(saveGallerySettings).toHaveBeenCalledWith({
-      maxConcurrentImageLoads: 12,
-      imageUiCooldownMs: 150,
-    }),
+    expect(saveGallerySettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxConcurrentImageLoads: 12,
+        imageUiCooldownMs: 1500,
+      }),
+    ),
+  );
+});
+
+test("gallery settings save the carousel preview cap", async () => {
+  vi.mocked(loadMe).mockResolvedValue(me);
+  renderMomentsApp();
+  await chooseUserAction("user-menu-application-settings-link");
+  fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
+  fireEvent.change(screen.getByLabelText("Maximum mounted carousel previews"), {
+    target: { value: "48" },
+  });
+  await waitFor(() =>
+    expect(saveGallerySettings).toHaveBeenCalledWith(
+      expect.objectContaining({ carouselMaxPreviews: 48, carouselPreloadCount: 3 }),
+    ),
+  );
+});
+
+test("gallery settings save the carousel preview count", async () => {
+  vi.mocked(loadMe).mockResolvedValue(me);
+  renderMomentsApp();
+  await chooseUserAction("user-menu-application-settings-link");
+  fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
+  fireEvent.change(screen.getByLabelText("Next carousel previews per interval"), {
+    target: { value: "5" },
+  });
+  await waitFor(() =>
+    expect(saveGallerySettings).toHaveBeenCalledWith(
+      expect.objectContaining({ carouselMaxPreviews: 60, carouselPreloadCount: 5 }),
+    ),
   );
 });
 

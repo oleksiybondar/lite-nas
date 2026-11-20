@@ -8,6 +8,7 @@ import DeviceThermostatRoundedIcon from "@mui/icons-material/DeviceThermostatRou
 import DnsRoundedIcon from "@mui/icons-material/DnsRounded";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
 import MemoryIcon from "@mui/icons-material/Memory";
 import MemoryRoundedIcon from "@mui/icons-material/MemoryRounded";
@@ -149,12 +150,26 @@ export const buildAppNavigationItems = (
   ];
 };
 
-/** Adds Containers as a root area for host Docker group members. */
+/** Adds container and image pages under the Docker root for host group members. */
 const buildContainersNavigationItems = (
   canManageDocker: AppNavigationRbac["requireDocker"],
 ): AppNavigationItem[] =>
   canManageDocker?.()
-    ? [{ icon: <DeveloperBoardRoundedIcon />, path: "/containers", title: "Containers" }]
+    ? [
+        {
+          children: [
+            {
+              icon: <DeveloperBoardRoundedIcon />,
+              path: "/containers/containers",
+              title: "Containers",
+            },
+            { icon: <ImageRoundedIcon />, path: "/containers/images", title: "Images" },
+          ],
+          icon: <DeveloperBoardRoundedIcon />,
+          path: "/containers",
+          title: "Containers",
+        },
+      ]
     : [];
 
 /** Adds separately served applications under the Applications category. */

@@ -4,7 +4,8 @@ import {
   type LanguageTransport,
   useLanguage,
 } from "@lite-nas/language";
-import { Box, CssBaseline, Stack, Typography } from "@mui/material";
+import { SharedThemeProvider } from "@lite-nas/theme/SharedThemeProvider";
+import { Box, Stack, Typography } from "@mui/material";
 import { type ReactElement, useEffect, useState } from "react";
 import { canManageSecurity } from "./api";
 import { SecurityTasksContent } from "./SecurityTasksContent";
@@ -47,8 +48,9 @@ const SecurityTasksPage = (): ReactElement => {
 
 /** Provides the standalone AIDE and ClamAV UI with shared language preferences. */
 export const App = (): ReactElement => (
-  <LanguageProvider userId="session" transport={languageTransport}>
-    <CssBaseline />
-    <SecurityTasksPage />
-  </LanguageProvider>
+  <SharedThemeProvider>
+    <LanguageProvider userId="session" transport={languageTransport}>
+      <SecurityTasksPage />
+    </LanguageProvider>
+  </SharedThemeProvider>
 );

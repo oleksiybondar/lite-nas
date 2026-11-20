@@ -253,13 +253,13 @@ func run(ctx context.Context, path string) error {
 	if err := scans.registerQueueRPC(infra.Server, infra.Client, verifier); err != nil {
 		return err
 	}
-	if err := scans.startQueueWorker(ctx); err != nil {
-		return err
-	}
 	if err := scans.resumeGrantJobs(ctx); err != nil {
 		return err
 	}
 	if err := scans.resumeModelJobs(ctx); err != nil {
+		return err
+	}
+	if err := scans.startQueueWorker(ctx); err != nil {
 		return err
 	}
 	if err := scans.startBatchWorker(ctx); err != nil {

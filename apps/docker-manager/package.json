@@ -13,6 +13,8 @@
     "@emotion/styled": "^11.14.1",
     "@lite-nas/language": "file:../../shared/ts/language",
     "@lite-nas/profile": "file:../../shared/ts/profile",
+    "@lite-nas/theme": "file:../../shared/ts/theme",
+    "@mui/icons-material": "^7.3.9",
     "@mui/material": "^7.3.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

@@ -7,7 +7,7 @@ import type { ReactElement } from "react";
 
 /** Shows the LiteNAS brand in the same top-bar position used by the admin panel. */
 export const MomentsPublicHeader = (): ReactElement => (
-  <AppBar color="transparent" data-testid="app-top-bar" elevation={0} position="sticky">
+  <AppBar color="transparent" data-testid="app-top-bar" elevation={0} position="static">
     <Toolbar sx={{ borderBottom: 1, borderColor: "divider", gap: 1.25 }}>
       <StorageRoundedIcon color="primary" fontSize="small" />
       <Typography fontWeight={700} variant="subtitle1">

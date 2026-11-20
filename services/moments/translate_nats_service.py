@@ -18,9 +18,13 @@ async def main() -> None:
     url, tls_context = read_messaging_config("translate")
     server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
     lock = asyncio.Lock()
+    failed = asyncio.Event()
 
     async def handle(message) -> None:
         """Validate every RPC field before running language inference."""
+        fatal = False
+        operation = ""
+        inference_started = False
         try:
             if len(message.data) > 20_000:
                 raise ValueError("request too large")
@@ -40,27 +44,35 @@ async def main() -> None:
                 text = request["text"]
                 if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                     raise ValueError("invalid text")
+                inference_started = True
                 response = {"language": await asyncio.to_thread(detect_language, text)}
             elif operation == "translate" and set(request) == {"text", "source", "target"}:
                 text = request["text"]
                 if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                     raise ValueError("invalid text")
                 source, target = request["source"], request["target"]
-                if source not in LANGUAGES or target not in LANGUAGES:
+                if not isinstance(source, str) or not isinstance(target, str) or source not in LANGUAGES or target not in LANGUAGES:
                     raise ValueError("unsupported language")
                 async with lock:
+                    inference_started = True
                     value = await asyncio.to_thread(translate, text, source, target)
                 response = {"value": value, "model": MODEL_ID}
             else:
                 raise ValueError("unknown translation operation")
+        except ValueError as error:
+            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+            fatal = inference_started
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+            fatal = operation in {"detect", "translate"}
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
+        if fatal:
+            failed.set()
 
     await server.subscribe("moments.translate.rpc.*", cb=handle)
     await server.flush()
-    await run_until_signal(server)
+    await run_until_signal(server, failed)
 
 
 if __name__ == "__main__":

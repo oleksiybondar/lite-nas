@@ -27,6 +27,17 @@ test.each([
 
 // Requirements: security-apps/IR-001, security-apps/IR-002.
 test.each([
+  ["integrity", IntegrityPage],
+  ["antivirus", AntivirusPage],
+  ["usbguard", USBDevicesPage],
+])("embedded %s leaves the visible heading to its standalone app", (_, Page) => {
+  stubSecurityAccess(true);
+  render(<Page />);
+  expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+});
+
+// Requirements: security-apps/IR-001, security-apps/IR-002.
+test.each([
   ["integrity", IntegrityPage, "integrity-frame"],
   ["antivirus", AntivirusPage, "antivirus-frame"],
   ["usbguard", USBDevicesPage, "usbguard-frame"],

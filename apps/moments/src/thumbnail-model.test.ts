@@ -83,7 +83,9 @@ test("fit composition enlarges a small arrangement", () => {
 
 // Requirements: moments/FR-003. A single scattered photo spans most of the canvas.
 test("scattered single photo uses most of the canvas", () => {
+  const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   const layer = arrangeThumbnail([newThumbnailLayer(source, "Photo")], "scatter")[0];
+  random.mockRestore();
   expect(layer.width * layer.height).toBeGreaterThan(5500);
 });
 

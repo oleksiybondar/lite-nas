@@ -10,7 +10,7 @@ func (m *scanManager) resumeGrantJobs(ctx context.Context) error {
 	if err := m.cleanupFinishedPathGrants(ctx); err != nil {
 		return err
 	}
-	rows, err := m.store.db.QueryContext(ctx, `SELECT id FROM media_scan_jobs WHERE ((kind='CAPTION' AND resume_pending=1) OR kind='MEDIA') AND grant_token IS NOT NULL AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') ORDER BY created_at`)
+	rows, err := m.store.db.QueryContext(ctx, `SELECT id FROM media_scan_jobs WHERE ((kind='CAPTION' AND resume_pending=1) OR kind='MEDIA') AND (grant_token IS NOT NULL OR total_items=0) AND status IN ('PENDING','DISCOVERING','RUNNING','PAUSED') ORDER BY created_at`)
 	if err != nil {
 		return err
 	}
@@ -47,6 +47,12 @@ func (m *scanManager) resumeGrantJobs(ctx context.Context) error {
 				continue
 			}
 			deadline = created.Add(captionJobLifetime)
+		}
+		if job.Status != "PENDING" {
+			if _, err := m.store.db.ExecContext(ctx, `UPDATE media_scan_jobs SET status='PENDING',error_summary='interrupted by service restart; queued for retry' WHERE id=?`, job.ID); err != nil {
+				return err
+			}
+			job.Status = "PENDING"
 		}
 		if _, err := m.enqueueTask(queuedTask{job: job, user: user, auto: job.TriggeredBy == "service", follow: job.FollowVector, resume: job.Kind == "CAPTION", deadline: deadline}); err != nil {
 			return err
@@ -86,7 +92,7 @@ func (m *scanManager) resumeModelJobs(ctx context.Context) error {
 			return err
 		}
 		for _, id := range ids {
-			if _, err := m.store.db.ExecContext(ctx, `UPDATE `+kind.table+` SET status='PENDING',started_at=NULL,finished_at=NULL,error_summary=NULL,processed_items=0,successful_items=0,failed_items=0 WHERE id=?`, id); err != nil {
+			if _, err := m.store.db.ExecContext(ctx, `UPDATE `+kind.table+` SET status='PENDING',finished_at=NULL,error_summary='interrupted by service restart; queued for retry',processed_items=0,successful_items=0,failed_items=0 WHERE id=?`, id); err != nil {
 				return err
 			}
 			job, user, err := scanFromRow(m.store.db.QueryRowContext(ctx, `SELECT `+scanColumns+` FROM `+kind.table+` WHERE id=?`, id))

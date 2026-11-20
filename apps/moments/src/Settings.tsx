@@ -22,6 +22,8 @@ import { useState } from "react";
 import { z } from "zod";
 import { replyPasswordChange, request, startPasswordChange } from "./api";
 import {
+  carouselMaxPreviewsSchema,
+  carouselPreloadCountSchema,
   imageConcurrencySchema,
   imageUiCooldownSchema,
   type momentsFeatureFlagsSchema,
@@ -52,10 +54,14 @@ export const Settings = ({
   onSaveMode,
   maxConcurrent,
   imageUiCooldownMs,
+  carouselMaxPreviews,
+  carouselPreloadCount,
   featureFlags,
   galleryMessage,
   onMaxConcurrentChange,
   onImageUiCooldownChange,
+  onCarouselMaxPreviewsChange,
+  onCarouselPreloadCountChange,
   onFeatureFlagsChange,
 }: {
   view: SettingsView;
@@ -69,10 +75,14 @@ export const Settings = ({
   onSaveMode: (value: ThemeMode) => void;
   maxConcurrent: number;
   imageUiCooldownMs: number;
+  carouselMaxPreviews: number;
+  carouselPreloadCount: number;
   featureFlags: z.infer<typeof momentsFeatureFlagsSchema>;
   galleryMessage: string | null;
   onMaxConcurrentChange: (value: number) => void;
   onImageUiCooldownChange: (value: number) => void;
+  onCarouselMaxPreviewsChange: (value: number) => void;
+  onCarouselPreloadCountChange: (value: number) => void;
   onFeatureFlagsChange: (value: z.infer<typeof momentsFeatureFlagsSchema>) => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
@@ -205,10 +215,33 @@ export const Settings = ({
                 helperText={getLabel("moments.settings.imageUiCooldownHint")}
                 type="number"
                 value={imageUiCooldownMs}
-                inputProps={{ min: 0, max: 500, step: 25 }}
+                inputProps={{ min: 0, max: 5000, step: 100 }}
                 onChange={(event) => {
                   const result = imageUiCooldownSchema.safeParse(Number(event.target.value));
                   if (result.success) onImageUiCooldownChange(result.data);
+                }}
+                sx={{ maxWidth: 320 }}
+              />
+              <TextField
+                label={getLabel("moments.settings.carouselMaxPreviews")}
+                type="number"
+                value={carouselMaxPreviews}
+                inputProps={{ min: 4, max: 200 }}
+                onChange={(event) => {
+                  const result = carouselMaxPreviewsSchema.safeParse(Number(event.target.value));
+                  if (result.success) onCarouselMaxPreviewsChange(result.data);
+                }}
+                sx={{ maxWidth: 320 }}
+              />
+              <TextField
+                label={getLabel("moments.settings.carouselPreloadCount")}
+                helperText={getLabel("moments.settings.carouselPreloadCountHint")}
+                type="number"
+                value={carouselPreloadCount}
+                inputProps={{ min: 1, max: 20 }}
+                onChange={(event) => {
+                  const result = carouselPreloadCountSchema.safeParse(Number(event.target.value));
+                  if (result.success) onCarouselPreloadCountChange(result.data);
                 }}
                 sx={{ maxWidth: 320 }}
               />

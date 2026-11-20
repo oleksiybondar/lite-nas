@@ -22,7 +22,7 @@ const stubGateway = (role = "", profile: object | null = null, liteNAS = false):
                 image: "lite-nas/example:latest",
                 image_id: imageID,
                 state: "running",
-                status: "Up",
+                status: "Up 2 hours",
                 is_lite_nas: true,
               },
             ]
@@ -31,7 +31,9 @@ const stubGateway = (role = "", profile: object | null = null, liteNAS = false):
     "/api/docker/images": () =>
       Response.json({
         success: true,
-        data: [{ id: imageID, repo_tags: null, size: 1, in_use: false, is_lite_nas: liteNAS }],
+        data: [
+          { id: imageID, repo_tags: null, size: 1048576, in_use: false, is_lite_nas: liteNAS },
+        ],
       }),
   };
   vi.stubGlobal(
@@ -49,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
+  window.history.replaceState({}, "", "/");
 });
 
 // Requirements: docker-manager/SR-001.
@@ -69,9 +72,9 @@ test("unauthorized users cannot see management controls", async () => {
 
 // Requirements: docker-manager/FR-002.
 test("all-images inventory displays untagged images", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/images/");
   stubGateway("docker");
   render(<App />);
-  fireEvent.click(await screen.findByTestId("docker-images-tab"));
   expect(await screen.findByText("Untagged image")).toBeInTheDocument();
 });
 
@@ -84,10 +87,64 @@ test("LiteNAS containers display the ownership chip", async () => {
 
 // Requirements: docker-manager/FR-005.
 test("LiteNAS images display the ownership chip", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/images/");
   stubGateway("docker", null, true);
   render(<App />);
-  fireEvent.click(await screen.findByTestId("docker-images-tab"));
   expect(await screen.findByText("LiteNAS")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-006.
+test("running container cards show Docker-reported uptime", async () => {
+  stubGateway("docker", null, true);
+  render(<App />);
+  expect(await screen.findByText("Uptime: Up 2 hours")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-006.
+test("container icon actions retain accessible names", async () => {
+  stubGateway("docker", null, true);
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Stop /lite-nas-example" })).toBeEnabled();
+});
+
+// Requirements: docker-manager/FR-006.
+test("image cards show a readable image size", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/images/");
+  stubGateway("docker");
+  render(<App />);
+  expect(await screen.findByText("Size: 1 MiB")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-006.
+test("search filters loaded container cards in memory", async () => {
+  stubGateway("docker", null, true);
+  render(<App />);
+  await screen.findByText("Uptime: Up 2 hours");
+  fireEvent.change(screen.getByRole("textbox", { name: "Search Docker inventory" }), {
+    target: { value: "missing-container" },
+  });
+  expect(screen.getByText("No matching items.")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-006.
+test("search does not request a new inventory", async () => {
+  stubGateway("docker", null, true);
+  render(<App />);
+  await screen.findByText("Uptime: Up 2 hours");
+  fireEvent.change(screen.getByRole("textbox", { name: "Search Docker inventory" }), {
+    target: { value: "missing-container" },
+  });
+  const requests = vi
+    .mocked(fetch)
+    .mock.calls.filter(([path]) => String(path) === "/api/docker/containers");
+  expect(requests).toHaveLength(1);
+});
+
+// Requirements: docker-manager/FR-006.
+test("refresh is an accessible icon action", async () => {
+  stubGateway("docker");
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Refresh" })).toBeInTheDocument();
 });
 
 // Requirements: docker-manager/IR-003.

@@ -1,8 +1,9 @@
 import { LanguageProvider, type LanguageTransport } from "@lite-nas/language";
-import { loadLocalSharedUi, loadSharedUiPreference, sharedUiStorageKey } from "@lite-nas/profile";
+import { loadSharedUiPreference, sharedUiStorageKey } from "@lite-nas/profile";
 import { createAppTheme } from "@lite-nas/theme";
 import { resolveThemeSettings } from "@lite-nas/theme/manager/resolveThemeSettings";
-import { defaultThemeSettings } from "@lite-nas/theme/manager/storage";
+import { defaultThemeSettings, themeSettingsStorageKey } from "@lite-nas/theme/manager/storage";
+import { loadSharedThemeSettings } from "@lite-nas/theme/SharedThemeProvider";
 import { CssBaseline, useMediaQuery } from "@mui/material";
 import { ThemeProvider } from "@mui/material/styles";
 import type { ReactElement } from "react";
@@ -25,22 +26,20 @@ const languageTransport: LanguageTransport = {
 /** Applies the authenticated shared preference or its local browser fallback. */
 export function App(): ReactElement {
   const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
-  const [preferredMode, setPreferredMode] = useState(
-    () => loadLocalSharedUi()?.preferredMode ?? null,
-  );
+  const [settings, setSettings] = useState(loadSharedThemeSettings);
 
   useEffect(() => {
     let active = true;
     void loadSharedUiPreference((url) => fetch(url, { credentials: "same-origin" }))
       .then((document) => {
-        if (!active || !document) return;
-        setPreferredMode(document.preferredMode);
+        if (!active || !document || window.localStorage.getItem(themeSettingsStorageKey) !== null)
+          return;
+        setSettings({ ...defaultThemeSettings, mode: document.preferredMode, source: "user" });
       })
       .catch(() => undefined);
     const onStorage = (event: StorageEvent): void => {
-      if (event.key === sharedUiStorageKey) {
-        setPreferredMode(loadLocalSharedUi()?.preferredMode ?? null);
-      }
+      if (event.key === sharedUiStorageKey || event.key === themeSettingsStorageKey)
+        setSettings(loadSharedThemeSettings());
     };
 
     window.addEventListener("storage", onStorage);
@@ -50,9 +49,6 @@ export function App(): ReactElement {
     };
   }, []);
 
-  const settings = preferredMode
-    ? { ...defaultThemeSettings, mode: preferredMode, source: "user" as const }
-    : defaultThemeSettings;
   const { mode, templateName } = resolveThemeSettings(settings, prefersDark ? "dark" : "light");
 
   return (

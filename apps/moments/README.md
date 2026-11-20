@@ -48,18 +48,22 @@ stored by Moments. Without either, a card lazily uses the first accessible
 image from that album or collection, including HEIC previews through Stream
 Service. Empty galleries show a placeholder.
 
-The gallery wall uses its saved render strategy from Moments. Owners choose
+The gallery wall uses its saved visual style from Moments. Owners choose
 mosaic, justified rows, masonry, or an even grid when creating or editing an
 album or collection. A saved change updates the open wall and resets its scroll
-position. Without item dimensions, masonry and justified rows use deterministic
-placeholder proportions.
+position. CSS grid places each mounted batch without planning positions for
+the full gallery.
 
-The wall renders only nearby tiles, requests only images intersecting its
-viewport, pauses new image requests during scrolling, and limits active
-originals to the configured amount. Loaded image tiles rise and fade in,
-with reduced motion respected. Each tile is a `GalleryWallItem` component that
-owns its position, hover and focus state, and an optional hover action area;
-photo and video components handle their own media. Wall video tiles use native HTML5 video without
+The wall adds tiles in configurable batches, 10 every 500 ms by default, until
+60 tiles are mounted. The carousel has separate settings for its maximum mounted
+previews and previews added each interval. By default it shows the selected item
+immediately and preloads the next three previews, then adds three more per
+interval up to 60. Nearby navigation retains mounted previews; the bounded
+range slides only at an edge. At either wall scroll edge, a loading row appears
+while the next batch is added. Once full, the wall removes a batch from the
+opposite edge to keep DOM and media use bounded. Each tile's media handles its
+own error and shows a placeholder or the paired Live Photo movie.
+Wall video tiles use native HTML5 video without
 an initial source or autoplay; pressing Play starts the original. Opening the
 viewer pauses wall playback. The viewer has previous/next controls, a position counter, a browser fullscreen
 button, slideshow Play/Pause with 1/3/5-second image intervals, and an

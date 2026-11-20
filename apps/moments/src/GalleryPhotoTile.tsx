@@ -14,16 +14,17 @@ import TabletAndroidOutlinedIcon from "@mui/icons-material/TabletAndroidOutlined
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
-import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useCarousel } from "./CarouselContext";
-import { useGallery, useGalleryMediaUi } from "./GalleryContext";
+import { useGallery } from "./GalleryContext";
 import type { PhotoMetadata } from "./GalleryExif";
 import { googleMapsPlaceUrl, googleMapsUrl } from "./GalleryMaps";
+import { GalleryVideoTile } from "./GalleryVideoTile";
+import { GalleryWallMedia } from "./GalleryWallMedia";
 import type { GalleryItem } from "./gallery-model";
 import { useStream } from "./StreamContext";
 import { useWall } from "./WallContext";
@@ -46,33 +47,14 @@ export const GalleryPhotoTile = ({
   interested: boolean;
 }): ReactElement => {
   const { getLabel } = useLanguage();
-  const { queue, metadata: reader } = useGallery();
-  const { state: mediaUi, dispatch: dispatchMediaUi } = useGalleryMediaUi();
+  const { metadata: reader } = useGallery();
   const stream = useStream();
   const { selected } = useCarousel();
   const { activeVideoId, setActiveVideoId } = useWall();
-  const uiStatus = mediaUi.items[item.id]?.url === item.url ? mediaUi.items[item.id].status : null;
-  const status = uiStatus ?? queue.status(item.url);
-  const attempt = queue.attempt(item.url);
-  const imageRef = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    if (
-      status === "queued" ||
-      status === "error" ||
-      !imageRef.current?.complete ||
-      !imageRef.current.naturalWidth
-    )
-      return;
-    if (queue.complete(item.url, true, attempt) || queue.status(item.url) === "ready")
-      dispatchMediaUi({ type: "image/ready", itemId: item.id, url: item.url });
-  }, [attempt, dispatchMediaUi, item.id, item.url, queue, status]);
-  useEffect(() => {
-    if (status === "loading")
-      dispatchMediaUi({ type: "image/loading", itemId: item.id, url: item.url });
-  }, [dispatchMediaUi, item.id, item.url, status]);
   const motionRef = useRef<HTMLVideoElement>(null);
   const [motionPlaying, setMotionPlaying] = useState(false);
   const [motionError, setMotionError] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const [details, setDetails] = useState<PhotoMetadata | null | undefined>(() =>
     reader.cached(item.url),
   );
@@ -179,43 +161,23 @@ export const GalleryPhotoTile = ({
           },
         }}
       >
-        {(status === "ready" || status === "loading") && (
-          <Box
-            component="img"
-            ref={imageRef}
-            src={stream.image(item.url) ?? undefined}
-            alt={item.filename}
-            onLoad={() => {
-              if (queue.complete(item.url, true, attempt) || queue.status(item.url) === "ready")
-                dispatchMediaUi({ type: "image/ready", itemId: item.id, url: item.url });
-            }}
-            onError={() => queue.fail(item.url, attempt)}
-            sx={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              opacity: status === "ready" ? 1 : 0,
-              transform: status === "ready" ? "translateY(0)" : "translateY(35px)",
-              transition: "opacity 320ms ease-out, transform 320ms ease-out",
-              "@media (prefers-reduced-motion: reduce)": { transition: "none", transform: "none" },
-            }}
-          />
-        )}
-        {status !== "error" && status !== "ready" && (
-          <Skeleton
-            variant="rectangular"
-            width="100%"
-            height="100%"
-            sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}
-          />
-        )}
-        {status === "error" && (
-          <Typography sx={{ p: 2 }}>{getLabel("moments.gallery.imageUnavailable")}</Typography>
+        {(!imageFailed || !item.motionUrl) && (
+          <GalleryWallMedia item={item} onFailure={() => setImageFailed(true)} />
         )}
       </Box>
-      {item.motionUrl && (
+      {imageFailed && item.motionUrl && (
+        <Box sx={{ position: "absolute", inset: 0, zIndex: 1 }}>
+          <GalleryVideoTile
+            item={{
+              ...item,
+              kind: "video",
+              url: item.motionUrl,
+              filename: decodeURIComponent(item.motionUrl.split("/").at(-1) ?? ""),
+            }}
+          />
+        </Box>
+      )}
+      {item.motionUrl && !imageFailed && (
         <Box
           sx={{
             display: motionPlaying ? "block" : "none",
@@ -240,7 +202,7 @@ export const GalleryPhotoTile = ({
           />
         </Box>
       )}
-      {item.motionUrl && status === "ready" && (
+      {item.motionUrl && !imageFailed && (
         <Button
           size="small"
           variant="contained"

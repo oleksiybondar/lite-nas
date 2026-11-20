@@ -28,6 +28,49 @@ func (serviceTokenReply) Request(_ context.Context, subject string, _ any, respo
 	return nil
 }
 
+// expiredRefreshReply simulates Auth Service losing its in-memory refresh session.
+type expiredRefreshReply struct{ logins, refreshes int }
+
+// Request serves a fresh login after rejecting the saved refresh token.
+func (reply *expiredRefreshReply) Request(_ context.Context, subject string, _ any, response any) error {
+	if subject == authcontract.ServiceTokenRefreshRPCSubject {
+		reply.refreshes++
+		return errors.New("refresh session unavailable")
+	}
+	if subject != authcontract.ServiceTokenLoginRPCSubject {
+		return errors.New("unexpected service token RPC")
+	}
+	reply.logins++
+	expires := time.Now().Add(time.Hour)
+	if reply.logins == 1 {
+		expires = time.Now().Add(time.Minute)
+	}
+	*response.(*authcontract.ServiceTokenLoginResponse) = authcontract.ServiceTokenLoginResponse{
+		AccessToken: "renewed-token", RefreshToken: "renewed-refresh", ExpiresAt: expires,
+	}
+	return nil
+}
+
+// TestAutomaticMediaTokenRecoversAfterAuthRestart verifies a lost refresh session triggers login.
+func TestAutomaticMediaTokenRecoversAfterAuthRestart(t *testing.T) {
+	reply := &expiredRefreshReply{}
+	manager := newScanManager(nil, nil, fileServiceClient{})
+	var err error
+	manager.tokens, err = servicetoken.NewManager(reply, servicetoken.Options{Service: "lite-nas-moments"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.tokens.Login(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.automaticMediaToken(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if reply.refreshes != 1 || reply.logins != 2 {
+		t.Fatalf("refreshes = %d, logins = %d", reply.refreshes, reply.logins)
+	}
+}
+
 // TestAutomaticMediaScansAllOwners verifies the idle pass uses the Moments system identity.
 func TestAutomaticMediaScansAllOwners(t *testing.T) {
 	store, err := openGalleryStore(filepath.Join(t.TempDir(), "moments.db"))

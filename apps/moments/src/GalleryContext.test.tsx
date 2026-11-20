@@ -56,7 +56,7 @@ const MediaUiProbe = (): ReactElement => {
 /** Mounts the media UI reducer with an empty gallery collection. */
 const renderProbe = (): void => {
   render(
-    <GalleryProvider items={[]}>
+    <GalleryProvider items={[]} imageUiCooldownMs={100}>
       <MediaUiProbe />
     </GalleryProvider>,
   );

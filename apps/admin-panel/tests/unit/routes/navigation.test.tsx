@@ -23,6 +23,15 @@ describe("resolveSelectedNavigationPath", () => {
     { pathname: "/system/performance/network", selectedPath: "/system/performance/network" },
     { pathname: "/system/processes/processes", selectedPath: "/system/processes/processes" },
     { pathname: "/system/processes/services/logs", selectedPath: "/system/processes/services" },
+    {
+      pathname: "/containers/images",
+      selectedPath: "/containers/images",
+      items: buildAppNavigationItems({
+        requireOperator: () => false,
+        requireSecurity: () => false,
+        requireDocker: () => true,
+      }),
+    },
     { pathname: "/system/sensors/temperature", selectedPath: "/system/sensors" },
     {
       pathname: "/system/sensors/temperature/history",
@@ -59,6 +68,13 @@ describe("containers routes", () => {
     const route = systemRoutes.find((item) => item.path === "/system/containers");
     expect(route?.element).toMatchObject({ props: { replace: true, to: "/containers" } });
   });
+
+  test.each(["/containers/containers", "/containers/images"])(
+    "owns the %s inventory URL",
+    (path) => {
+      expect(containersRoutes.some((route) => route.path === path)).toBe(true);
+    },
+  );
 });
 
 describe("resolveNavigationItems", () => {
@@ -69,6 +85,16 @@ describe("resolveNavigationItems", () => {
       requireDocker: () => true,
     });
     expect(items.some((item) => item.path === "/containers")).toBe(true);
+  });
+  test("shows two inventory submenus for docker members", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => false,
+      requireSecurity: () => false,
+      requireDocker: () => true,
+    });
+    expect(
+      items.find((item) => item.path === "/containers")?.children?.map((item) => item.path),
+    ).toEqual(["/containers/containers", "/containers/images"]);
   });
   test("keeps Containers outside the System branch", () => {
     const items = buildAppNavigationItems({

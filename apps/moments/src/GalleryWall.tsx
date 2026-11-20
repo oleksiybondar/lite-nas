@@ -1,59 +1,35 @@
-// biome-ignore-all lint/complexity/noExcessiveLinesPerFunction: wall request coordination and virtualized rendering share one viewport state.
-
 import { useLanguage } from "@lite-nas/language";
 import Box from "@mui/material/Box";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useCarousel } from "./CarouselContext";
-import { useGallery, useGalleryMediaUi } from "./GalleryContext";
+import { useGallery } from "./GalleryContext";
 import { GalleryWallItem } from "./GalleryWallItem";
-import { wallImageRequests } from "./GalleryWindow";
 import { useWall } from "./WallContext";
 
-/** Materializes a small wall window and coordinates viewport-only image requests. */
+/** Holds the scroll edge while the next timed batch is prepared. */
+const LoadingTilesRow = ({ edge }: { edge: "up" | "down" }): ReactElement => (
+  <Stack data-testid={`moments-loading-${edge}`} direction="row" gap={1} py={1}>
+    {(["first", "second", "third"] as const).map((slot) => (
+      <Skeleton key={slot} variant="rectangular" sx={{ flex: 1, height: 180, borderRadius: 1 }} />
+    ))}
+  </Stack>
+);
+
+/** Renders a bounded flow of tiles and a loading row at the active edge. */
 export const GalleryWall = (): ReactElement => {
   const { getLabel } = useLanguage();
   const { items, queue } = useGallery();
-  const { dispatch: dispatchMediaUi } = useGalleryMediaUi();
-  const { wallRef, onScroll, layoutHeight, window: wallWindow, scrolling, scrollTop } = useWall();
-  const { selected, current, open } = useCarousel();
-  const imageVersion = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
-  const previousScrollTop = useRef(0);
+  const { wallRef, start, end, loading, layout } = useWall();
+  const { current, open } = useCarousel();
   useEffect(() => {
-    const top = scrollTop;
-    let direction: "up" | "down" | "idle" = "idle";
-    if (top > previousScrollTop.current) direction = "down";
-    if (top < previousScrollTop.current) direction = "up";
-    previousScrollTop.current = top;
-    dispatchMediaUi({
-      type: "wall/windowChanged",
-      rendered: wallWindow.rendered.map((tile) => items[tile.index].id),
-      visible: wallWindow.visible.map((tile) => items[tile.index].id),
-      direction,
-    });
-  }, [dispatchMediaUi, items, scrollTop, wallWindow]);
-  useEffect(() => {
-    const retained = wallWindow.rendered
-      .filter((tile) => items[tile.index].kind === "image")
-      .map((tile) => items[tile.index].url);
-    if (current?.kind === "image") retained.push(current.url);
-    queue.retain(retained);
-  }, [current, items, queue, wallWindow.rendered]);
-  // Queue snapshots recalculate requests after image slots complete.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: queue status is read inside the request planner callback.
-  useEffect(() => {
-    if (current?.kind === "image") {
-      queue.want([current.url]);
-      return;
-    }
-    if (selected !== null || scrolling) {
-      queue.want([]);
-      return;
-    }
-    queue.want(wallImageRequests(items, wallWindow.visible, queue.status, queue.maxConcurrent));
-  }, [current, imageVersion, items, queue, scrolling, selected, wallWindow.visible]);
+    queue.want(current?.kind === "image" ? [current.url] : []);
+    queue.retain(current?.kind === "image" ? [current.url] : []);
+  }, [current, queue]);
+  const visible = items.slice(start, end);
   return (
     <Box data-testid="moments-gallery" sx={{ width: "100%" }}>
       <Stack
@@ -72,27 +48,33 @@ export const GalleryWall = (): ReactElement => {
       </Stack>
       <Box
         ref={wallRef}
-        onScroll={onScroll}
         sx={{
-          height: "min(70dvh, 850px)",
           minHeight: 360,
-          overflowY: "auto",
-          overflowX: "hidden",
           borderRadius: 2,
           bgcolor: "action.hover",
-          position: "relative",
         }}
       >
-        <Box sx={{ height: layoutHeight, position: "relative" }}>
-          {wallWindow.rendered.map((tile) => (
+        {loading === "up" && <LoadingTilesRow edge="up" />}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 210px), 1fr))",
+            gap: 1,
+            gridAutoRows: 105,
+            alignItems: "stretch",
+          }}
+        >
+          {visible.map((item, offset) => (
             <GalleryWallItem
-              key={items[tile.index].id}
-              item={items[tile.index]}
-              tile={tile}
-              onOpen={() => open(tile.index)}
+              key={item.id}
+              item={item}
+              layout={layout}
+              index={start + offset}
+              onOpen={() => open(start + offset)}
             />
           ))}
         </Box>
+        {loading === "down" && <LoadingTilesRow edge="down" />}
       </Box>
     </Box>
   );

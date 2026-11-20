@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DockerContainer, DockerImage } from "./schemas";
 import {
   dockerContainerIDSchema,
   dockerContainersResponseSchema,
@@ -43,17 +44,18 @@ export const canManageDocker = async (): Promise<boolean> => {
   return roles.includes("sudo") || roles.includes("docker");
 };
 
-/** Fetches and validates running/stopped containers and all images. */
-export const fetchInventory = async () => {
-  const [containers, images] = await Promise.all([
-    apiRequest("/api/docker/containers"),
-    apiRequest("/api/docker/images"),
-  ]);
-  if (!containers.ok || !images.ok) throw new Error("Docker inventory request failed");
-  return {
-    containers: dockerContainersResponseSchema.parse(await containers.json()).data,
-    images: dockerImagesResponseSchema.parse(await images.json()).data,
-  };
+/** Fetches and validates running and stopped containers. */
+export const fetchContainers = async (): Promise<DockerContainer[]> => {
+  const containers = await apiRequest("/api/docker/containers");
+  if (!containers.ok) throw new Error(`/api/docker/containers: HTTP ${containers.status}`);
+  return dockerContainersResponseSchema.parse(await containers.json()).data;
+};
+
+/** Fetches and validates all Docker images. */
+export const fetchImages = async (): Promise<DockerImage[]> => {
+  const images = await apiRequest("/api/docker/images");
+  if (!images.ok) throw new Error(`/api/docker/images: HTTP ${images.status}`);
+  return dockerImagesResponseSchema.parse(await images.json()).data;
 };
 
 /** Validates a full Docker ID before sending one fixed management action. */

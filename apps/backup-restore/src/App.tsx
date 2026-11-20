@@ -4,7 +4,8 @@ import {
   type LanguageTransport,
   useLanguage,
 } from "@lite-nas/language";
-import { Alert, Box, CssBaseline, Stack, Typography } from "@mui/material";
+import { SharedThemeProvider } from "@lite-nas/theme/SharedThemeProvider";
+import { Alert, Box, Stack, Typography } from "@mui/material";
 import { BackupRestorePage } from "@pages/BackupRestorePage";
 import { type ReactElement, useEffect, useState } from "react";
 import { z } from "zod";
@@ -63,8 +64,9 @@ const BackupRestoreAppContent = (): ReactElement => {
 
 /** Standalone Backup and Restore application mounted by Nginx. */
 export const App = (): ReactElement => (
-  <LanguageProvider userId="session" transport={languageTransport}>
-    <CssBaseline />
-    <BackupRestoreAppContent />
-  </LanguageProvider>
+  <SharedThemeProvider>
+    <LanguageProvider userId="session" transport={languageTransport}>
+      <BackupRestoreAppContent />
+    </LanguageProvider>
+  </SharedThemeProvider>
 );

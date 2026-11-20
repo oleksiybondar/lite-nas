@@ -15,16 +15,33 @@ const stubDockerAccess = (allowed: boolean): void => {
 // Requirements: docker-manager/IR-003.
 test("authorized users see the separately shipped Docker app", () => {
   stubDockerAccess(true);
-  render(<DockerManagerPage />);
+  render(<DockerManagerPage view="containers" />);
   expect(screen.getByTestId("docker-manager-frame")).toHaveAttribute(
     "src",
-    "/apps/docker-manager/",
+    "/apps/docker-manager/containers/",
   );
+});
+
+// Requirements: docker-manager/IR-003.
+test("images route embeds the images page", () => {
+  stubDockerAccess(true);
+  render(<DockerManagerPage view="images" />);
+  expect(screen.getByTestId("docker-manager-frame")).toHaveAttribute(
+    "src",
+    "/apps/docker-manager/images/",
+  );
+});
+
+// Requirements: docker-manager/IR-003.
+test("embedded page leaves the inventory heading to the iframe", () => {
+  stubDockerAccess(true);
+  render(<DockerManagerPage view="containers" />);
+  expect(screen.queryByTestId("docker-manager-title")).not.toBeInTheDocument();
 });
 
 // Requirements: docker-manager/SR-001, docker-manager/IR-003.
 test("other users cannot open the embedded Docker app", () => {
   stubDockerAccess(false);
-  render(<DockerManagerPage />);
+  render(<DockerManagerPage view="containers" />);
   expect(screen.queryByTestId("docker-manager-frame")).not.toBeInTheDocument();
 });

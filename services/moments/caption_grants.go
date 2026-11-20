@@ -68,8 +68,6 @@ func (m *scanManager) saveCaptionGrant(ctx context.Context, job scanJob, grant s
 	var storedGrant any
 	if grant != "" {
 		storedGrant = grant
-	} else {
-		resume = 0
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE media_scan_jobs SET grant_token=?,resume_pending=?,total_items=? WHERE id=?`, storedGrant, resume, len(paths), job.ID); err != nil {
 		return err

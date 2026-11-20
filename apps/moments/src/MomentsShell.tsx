@@ -24,6 +24,10 @@ import { MomentsLayout } from "./MomentsLayout";
 import { Settings, type SettingsView } from "./Settings";
 import type { Me } from "./schemas";
 import {
+  carouselMaxPreviewsSchema,
+  carouselPreloadCountSchema,
+  defaultCarouselMaxPreviews,
+  defaultCarouselPreloadCount,
   defaultImageUiCooldownMs,
   imageConcurrencySchema,
   imageUiCooldownSchema,
@@ -73,6 +77,8 @@ export const MomentsShell = ({
     return parsed.success ? parsed.data : 10;
   });
   const [imageUiCooldownMs, setImageUiCooldownMs] = useState(defaultImageUiCooldownMs);
+  const [carouselMaxPreviews, setCarouselMaxPreviews] = useState(defaultCarouselMaxPreviews);
+  const [carouselPreloadCount, setCarouselPreloadCount] = useState(defaultCarouselPreloadCount);
   const [featureFlags, setFeatureFlags] = useState(() => momentsFeatureFlagsSchema.parse({}));
   const [message, setMessage] = useState<string | null>(null);
   const [galleryMessage, setGalleryMessage] = useState<string | null>(null);
@@ -102,6 +108,8 @@ export const MomentsShell = ({
       if (active && !galleryChanged.current) {
         setMaxConcurrent(settings.maxConcurrentImageLoads);
         setImageUiCooldownMs(settings.imageUiCooldownMs);
+        setCarouselMaxPreviews(settings.carouselMaxPreviews);
+        setCarouselPreloadCount(settings.carouselPreloadCount);
         setFeatureFlags(settings.featureFlags);
       }
     });
@@ -155,7 +163,7 @@ export const MomentsShell = ({
         sx={{
           py: 2,
           width: "100%",
-          height: "100%",
+          flex: "1 0 auto",
           minHeight: 0,
           boxSizing: "border-box",
           display: "flex",
@@ -207,6 +215,8 @@ export const MomentsShell = ({
                 userId={me.user.id}
                 maxConcurrent={maxConcurrent}
                 imageUiCooldownMs={imageUiCooldownMs}
+                carouselMaxPreviews={carouselMaxPreviews}
+                carouselPreloadCount={carouselPreloadCount}
                 workingDir={workingDir ?? "/home"}
               />
             }
@@ -230,6 +240,8 @@ export const MomentsShell = ({
                   onSaveMode={(value) => void saveMode(value)}
                   maxConcurrent={maxConcurrent}
                   imageUiCooldownMs={imageUiCooldownMs}
+                  carouselMaxPreviews={carouselMaxPreviews}
+                  carouselPreloadCount={carouselPreloadCount}
                   featureFlags={featureFlags}
                   galleryMessage={galleryMessage}
                   onMaxConcurrentChange={(value) => {
@@ -238,6 +250,8 @@ export const MomentsShell = ({
                     void saveGallerySettings({
                       maxConcurrentImageLoads: value,
                       imageUiCooldownMs,
+                      carouselMaxPreviews,
+                      carouselPreloadCount,
                       featureFlags,
                     })
                       .then(() => setGalleryMessage(null))
@@ -251,6 +265,38 @@ export const MomentsShell = ({
                     void saveGallerySettings({
                       maxConcurrentImageLoads: maxConcurrent,
                       imageUiCooldownMs: parsed.data,
+                      carouselMaxPreviews,
+                      carouselPreloadCount,
+                      featureFlags,
+                    })
+                      .then(() => setGalleryMessage(null))
+                      .catch(() => setGalleryMessage(getLabel("language.saveFailed")));
+                  }}
+                  onCarouselMaxPreviewsChange={(value) => {
+                    const parsed = carouselMaxPreviewsSchema.safeParse(value);
+                    if (!parsed.success) return;
+                    galleryChanged.current = true;
+                    setCarouselMaxPreviews(parsed.data);
+                    void saveGallerySettings({
+                      maxConcurrentImageLoads: maxConcurrent,
+                      imageUiCooldownMs,
+                      carouselMaxPreviews: parsed.data,
+                      carouselPreloadCount,
+                      featureFlags,
+                    })
+                      .then(() => setGalleryMessage(null))
+                      .catch(() => setGalleryMessage(getLabel("language.saveFailed")));
+                  }}
+                  onCarouselPreloadCountChange={(value) => {
+                    const parsed = carouselPreloadCountSchema.safeParse(value);
+                    if (!parsed.success) return;
+                    galleryChanged.current = true;
+                    setCarouselPreloadCount(parsed.data);
+                    void saveGallerySettings({
+                      maxConcurrentImageLoads: maxConcurrent,
+                      imageUiCooldownMs,
+                      carouselMaxPreviews,
+                      carouselPreloadCount: parsed.data,
                       featureFlags,
                     })
                       .then(() => setGalleryMessage(null))
@@ -263,6 +309,8 @@ export const MomentsShell = ({
                     void saveGallerySettings({
                       maxConcurrentImageLoads: maxConcurrent,
                       imageUiCooldownMs,
+                      carouselMaxPreviews,
+                      carouselPreloadCount,
                       featureFlags: parsed.data,
                     })
                       .then(() => setGalleryMessage(null))

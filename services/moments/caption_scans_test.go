@@ -181,7 +181,7 @@ func TestCaptionJobResumesAtNextImage(t *testing.T) {
 // mustPendingCaptionJob persists a resumable job for restart policy tests.
 func mustPendingCaptionJob(t *testing.T, manager *scanManager, galleryID string, paths []string) scanJob {
 	t.Helper()
-	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, CreatedAt: timestamp()}
+	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "CAPTION", CreatedAt: timestamp()}
 	if _, err := manager.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,kind,status,created_at) VALUES(?,?,?,?,?,?)`, job.ID, galleryID, "alice", "CAPTION", "RUNNING", job.CreatedAt); err != nil {
 		t.Fatal(err)
 	}

@@ -113,10 +113,14 @@ async def caption_service() -> None:
 
     url, tls_context = read_messaging_config("captions")
     server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
+    failed = asyncio.Event()
 
     async def handle(message) -> None:
         """Validate one RPC operation and answer its NATS reply inbox."""
         nonlocal processor, model
+        fatal = False
+        operation = ""
+        inference_started = False
         try:
             request = json.loads(message.data)
             operation = message.subject.rsplit(".", 1)[-1]
@@ -133,6 +137,7 @@ async def caption_service() -> None:
                     output = model.generate(**inputs, max_new_tokens=40)
                     return processor.decode(output[0], skip_special_tokens=True).strip()
 
+                inference_started = True
                 caption = await asyncio.to_thread(infer_caption)
                 response = {"caption": caption}
             elif operation == "status":
@@ -165,14 +170,18 @@ async def caption_service() -> None:
                 response = {"caption": "", "grant_rejected": True}
             else:
                 response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+                fatal = inference_started
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+            fatal = operation == "caption" and configured
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
+        if fatal:
+            failed.set()
 
     await server.subscribe(f"{CAPTION_SUBJECT}.>", cb=handle)
     await server.flush()
-    await run_until_signal(server)
+    await run_until_signal(server, failed)
 
 
 async def vector_service() -> None:
@@ -192,6 +201,7 @@ async def vector_service() -> None:
     upgrade_error = ""
     url, tls_context = read_messaging_config("vectors")
     server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
+    failed = asyncio.Event()
 
     async def run_upgrade() -> None:
         """Fetch and validate outside the inference lock, then atomically activate."""
@@ -213,6 +223,9 @@ async def vector_service() -> None:
     async def handle(message) -> None:
         """Validate and answer a bounded text embedding request."""
         nonlocal loaded, upgrade_task, upgrade_status, upgrade_error
+        fatal = False
+        operation = ""
+        inference_started = False
         try:
             operation = message.subject.rsplit(".", 1)[-1]
             if operation == "embed":
@@ -223,6 +236,7 @@ async def vector_service() -> None:
                 request = json.loads(message.data)
                 texts = embed_text.validate_request(request, model_name)
                 async with model_lock:
+                    inference_started = True
                     response = {
                         "vectors": await asyncio.to_thread(
                             embed_text.embed, texts, model_name, loaded
@@ -291,24 +305,42 @@ async def vector_service() -> None:
                 }
             else:
                 raise ValueError("unknown vector operation")
+        except ValueError as error:
+            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+            fatal = inference_started
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+            fatal = operation == "embed" and configured
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
+        if fatal:
+            failed.set()
 
     await server.subscribe(f"{VECTOR_SUBJECT}.*", cb=handle)
     await server.flush()
-    await run_until_signal(server)
+    await run_until_signal(server, failed)
 
 
-async def run_until_signal(server) -> None:
-    """Drain NATS subscriptions after SIGTERM or SIGINT."""
+async def run_until_signal(server, failed=None) -> None:
+    """Drain subscriptions on shutdown and fail the process after inference failure."""
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
     for received in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(received, stopped.set)
-    await stopped.wait()
+    if failed is None:
+        await stopped.wait()
+    else:
+        signal_wait = asyncio.create_task(stopped.wait())
+        failure_wait = asyncio.create_task(failed.wait())
+        _, pending = await asyncio.wait(
+            {signal_wait, failure_wait}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     await server.drain()
+    if failed is not None and failed.is_set():
+        raise RuntimeError("model inference failed; restarting service")
 
 
 def main() -> None:

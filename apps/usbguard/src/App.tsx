@@ -4,7 +4,8 @@ import {
   type LanguageTransport,
   useLanguage,
 } from "@lite-nas/language";
-import { Alert, Box, CircularProgress, CssBaseline, Stack, Typography } from "@mui/material";
+import { SharedThemeProvider } from "@lite-nas/theme/SharedThemeProvider";
+import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { type ReactElement, useEffect, useState } from "react";
 import { canManageUSBGuard } from "./api";
 import { USBDevicesPageContent } from "./USBDevicesPageContent";
@@ -46,8 +47,9 @@ const USBGuardPage = (): ReactElement => {
 
 /** Provides the standalone USBGuard UI with shared language preferences. */
 export const App = (): ReactElement => (
-  <LanguageProvider userId="session" transport={languageTransport}>
-    <CssBaseline />
-    <USBGuardPage />
-  </LanguageProvider>
+  <SharedThemeProvider>
+    <LanguageProvider userId="session" transport={languageTransport}>
+      <USBGuardPage />
+    </LanguageProvider>
+  </SharedThemeProvider>
 );

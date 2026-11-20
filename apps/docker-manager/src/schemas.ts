@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+/** Inventory views accepted from the standalone app's URL. */
+export const dockerViewSchema = z.enum(["containers", "images"]);
+
+/** Validated inventory view selected by the app URL. */
+export type DockerView = z.infer<typeof dockerViewSchema>;
+
 /** Full Docker container IDs accepted at the browser request boundary. */
 export const dockerContainerIDSchema = z.string().regex(/^[a-f0-9]{64}$/);
 

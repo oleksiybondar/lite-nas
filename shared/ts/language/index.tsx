@@ -76,6 +76,9 @@ export interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
+/** Returns whether this same-origin application is hosted inside a parent page. */
+const isEmbedded = (): boolean => typeof window !== "undefined" && window.parent !== window;
+
 /** Shares language selection and syncs signed-in changes to the existing UI profile file. */
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: Keep local state and its profile synchronization together.
 export const LanguageProvider = ({
@@ -84,6 +87,7 @@ export const LanguageProvider = ({
   transport,
 }: PropsWithChildren<{ userId?: string | null; transport?: LanguageTransport }>): ReactElement => {
   const [language, setLanguageState] = useState<Language>(loadLocalLanguage);
+  const embedded = isEmbedded();
   const [error, setError] = useState<string | null>(null);
   const selectionVersion = useRef(0);
   const saveQueue = useRef(Promise.resolve());
@@ -91,7 +95,7 @@ export const LanguageProvider = ({
   currentUserId.current = userId;
 
   useEffect(() => {
-    if (!userId || !transport) return;
+    if (embedded || !userId || !transport) return;
     let active = true;
     const version = selectionVersion.current;
     void readProfileDocument(transport.read, "ui", sharedUiSchema)
@@ -104,7 +108,7 @@ export const LanguageProvider = ({
     return () => {
       active = false;
     };
-  }, [userId, transport]);
+  }, [embedded, userId, transport]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -120,6 +124,7 @@ export const LanguageProvider = ({
 
   const setLanguage = useCallback(
     (value: Language): void => {
+      if (embedded) return;
       const validated = languageSchema.parse(value);
       selectionVersion.current += 1;
       const version = selectionVersion.current;
@@ -146,7 +151,7 @@ export const LanguageProvider = ({
       });
       saveQueue.current = pending;
     },
-    [userId, transport],
+    [embedded, userId, transport],
   );
 
   const value = useMemo<LanguageContextValue>(
@@ -169,7 +174,7 @@ export const useLanguage = (): LanguageContextValue => {
 };
 
 /** Compact selector shared by public and authenticated application headers. */
-export const LanguageSelector = (): ReactElement => {
+export const LanguageSelector = (): ReactElement | null => {
   const { language, setLanguage, getLabel, error } = useLanguage();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
@@ -178,6 +183,8 @@ export const LanguageSelector = (): ReactElement => {
     setLanguage(value);
     setAnchor(null);
   };
+
+  if (isEmbedded()) return null;
 
   return (
     <Box sx={{ display: "inline-flex", flexDirection: "column", alignItems: "center" }}>

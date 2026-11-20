@@ -74,6 +74,8 @@ export function GalleryDetail({
   userId,
   maxConcurrent,
   imageUiCooldownMs = defaultImageUiCooldownMs,
+  carouselMaxPreviews,
+  carouselPreloadCount,
   workingDir,
   onBack,
 }: {
@@ -81,6 +83,8 @@ export function GalleryDetail({
   userId: string;
   maxConcurrent: number;
   imageUiCooldownMs?: number;
+  carouselMaxPreviews?: number;
+  carouselPreloadCount?: number;
   workingDir: string;
   onBack: () => void;
 }): ReactElement {
@@ -363,6 +367,8 @@ export function GalleryDetail({
           collectionActions={actions}
           maxConcurrent={maxConcurrent}
           imageUiCooldownMs={imageUiCooldownMs}
+          carouselMaxPreviews={carouselMaxPreviews}
+          carouselPreloadCount={carouselPreloadCount}
         />
       )}
       {owned && (

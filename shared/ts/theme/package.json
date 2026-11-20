@@ -5,8 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./SharedThemeProvider": "./SharedThemeProvider.tsx",
     "./manager/resolveThemeSettings": "./manager/resolveThemeSettings.ts",
     "./manager/storage": "./manager/storage.ts"
+  },
+  "dependencies": {
+    "@lite-nas/profile": "file:../profile"
   },
   "peerDependencies": {
     "@mui/material": "^7.3.9",

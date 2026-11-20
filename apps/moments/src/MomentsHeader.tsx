@@ -34,7 +34,7 @@ export const MomentsHeader = ({
 }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
-    <AppBar color="transparent" data-testid="app-top-bar" elevation={0} position="sticky">
+    <AppBar color="transparent" data-testid="app-top-bar" elevation={0} position="static">
       <Toolbar sx={{ borderBottom: 1, borderColor: "divider", flexWrap: "wrap", gap: 2 }}>
         <Link
           color="inherit"

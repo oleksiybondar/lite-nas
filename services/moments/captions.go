@@ -227,31 +227,22 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	return &caption
 }
 
-// requestModelService retries idempotent inference while a crashed model service restarts.
-// Other RPC failures return to the caller, and the original operation deadline still applies.
+// requestModelService retries idempotent inference while systemd restarts a failed model service.
+// The original operation deadline bounds retries, including repeated model errors.
 func requestModelService(ctx context.Context, client messaging.Client, subject string, request, response any, timeout time.Duration) error {
 	deadlineCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	statusSubject := ""
+	retryInference := false
 	if strings.HasPrefix(subject, "moments.captions.rpc.caption") {
-		statusSubject = "moments.captions.rpc.status"
+		retryInference = true
 	} else if strings.HasPrefix(subject, "moments.vectors.rpc.embed") {
-		statusSubject = "moments.vectors.rpc.status"
+		retryInference = true
 	} else if subject == "moments.translate.rpc.detect" || subject == "moments.translate.rpc.translate" {
-		statusSubject = "moments.translate.rpc.status"
+		retryInference = true
 	}
 	for {
 		err := client.Request(deadlineCtx, subject, request, response)
-		if err == nil || statusSubject == "" || deadlineCtx.Err() != nil {
-			return err
-		}
-		var status struct {
-			Ready bool `json:"ready"`
-		}
-		probeCtx, stop := context.WithTimeout(deadlineCtx, 5*time.Second)
-		probeErr := client.Request(probeCtx, statusSubject, struct{}{}, &status)
-		stop()
-		if probeErr == nil && status.Ready {
+		if err == nil || !retryInference || deadlineCtx.Err() != nil {
 			return err
 		}
 		select {

@@ -237,6 +237,12 @@ force setting are stored in SQLite, so queued media and caption jobs can resume
 after a service restart without browser polling. Browser logout does not cancel
 an active job. Completion, cancellation, or replacement revokes its grant, with
 retry after service restart.
+Jobs use `PENDING` while queued and `DISCOVERING` or `RUNNING` after a worker
+starts them. The `startedAt` field records when execution began. On restart,
+unfinished jobs return to `PENDING` with an interruption reason; their saved
+start time remains visible until the retry starts. Unexpected model inference
+failures terminate the model service so systemd restarts it; Moments retries
+the affected inference after a delay within the operation deadline.
 A successful scan reconciles the
 gallery's discovered files and shared path-keyed metadata in one SQLite
 transaction. A previously linked path absent from discovery is retained unless
