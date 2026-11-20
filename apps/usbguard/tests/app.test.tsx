@@ -52,6 +52,14 @@ test("authorized users see the USBGuard device inventory", async () => {
 });
 
 // Requirements: security-apps/IR-002.
+test("authorized users see one USB devices heading", async () => {
+  stubGateway("lite-nas-security");
+  render(<App />);
+  await screen.findByText("USB Drive");
+  expect(screen.getAllByRole("heading", { name: "USB devices" })).toHaveLength(1);
+});
+
+// Requirements: security-apps/IR-002.
 test("USBGuard action posts a validated decision", async () => {
   stubGateway("sudo");
   render(<App />);

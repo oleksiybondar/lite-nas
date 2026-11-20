@@ -51,7 +51,9 @@ const BackupRestoreAppContent = (): ReactElement => {
   return (
     <Stack spacing={2} sx={{ p: 2 }} data-testid="backup-restore-app">
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2 }}>
-        <Typography variant="h4">{getLabel("admin.backup.title")}</Typography>
+        <Typography component="h1" variant="h4">
+          {getLabel("admin.backup.title")}
+        </Typography>
         <LanguageSelector />
       </Box>
       {access === "checking" && <Typography>{getLabel("common.loading")}</Typography>}

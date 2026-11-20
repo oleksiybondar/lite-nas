@@ -239,7 +239,7 @@ function TaskControls({
   }
   return (
     <Stack spacing={2} data-testid={`${kind}-page`}>
-      <Typography variant="h1">{label}</Typography>
+      {kind === "baseline" && <Typography variant="h2">{label}</Typography>}
       {statusAlert}
       {infoError && <Alert severity="error">{getLabel("admin.securityTasks.infoFailed")}</Alert>}
       {info && "details" in info && info.details && (

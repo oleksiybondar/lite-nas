@@ -56,11 +56,28 @@ test("authorized integrity page renders the AIDE workflow", async () => {
 });
 
 // Requirements: security-apps/IR-001.
+test("authorized integrity page shows one Integrity heading", async () => {
+  stubGateway("lite-nas-security");
+  render(<App />);
+  await screen.findByText("Generate new baseline");
+  expect(screen.getAllByRole("heading", { name: "Integrity" })).toHaveLength(1);
+});
+
+// Requirements: security-apps/IR-001.
 test("authorized antivirus page renders the ClamAV workflow", async () => {
   window.history.replaceState({}, "", "/apps/security-tasks/antivirus/");
   stubGateway("sudo");
   render(<App />);
   expect(await screen.findByText("Update antivirus signatures")).toBeInTheDocument();
+});
+
+// Requirements: security-apps/IR-001.
+test("authorized antivirus page shows one Antivirus heading", async () => {
+  window.history.replaceState({}, "", "/apps/security-tasks/antivirus/");
+  stubGateway("sudo");
+  render(<App />);
+  await screen.findByText("Update antivirus signatures");
+  expect(screen.getAllByRole("heading", { name: "Antivirus" })).toHaveLength(1);
 });
 
 // Requirements: security-apps/IR-001.

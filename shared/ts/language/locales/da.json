@@ -20,6 +20,7 @@
     "status": "Status",
     "uptime": "Oppetid",
     "lastStatus": "Seneste status",
+    "id": "ID",
     "size": "Størrelse",
     "untagged": "Image uden tag",
     "inUse": "I brug",

@@ -46,6 +46,13 @@ test.each(["admin", "sudo"])("%s users can mount the backup workflow", async (ro
   expect(await screen.findByTestId("backup-workflow")).toBeInTheDocument();
 });
 
+test("authorized users see one Backup and restore heading", async () => {
+  stubGateway("admin");
+  render(<App />);
+  await screen.findByTestId("backup-workflow");
+  expect(screen.getAllByRole("heading", { name: "Backup and restore" })).toHaveLength(1);
+});
+
 test("language selector switches to Ukrainian", async () => {
   stubGateway();
   render(<App />);

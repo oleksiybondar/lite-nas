@@ -34,7 +34,9 @@ const USBGuardPage = (): ReactElement => {
   return (
     <Stack spacing={2} sx={{ p: 2 }} data-testid="usbguard-app">
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2 }}>
-        <Typography variant="h4">{getLabel("navigation.USBDevices")}</Typography>
+        <Typography component="h1" variant="h4">
+          {getLabel("navigation.USBDevices")}
+        </Typography>
         <LanguageSelector />
       </Box>
       {access === "checking" && <CircularProgress aria-label={getLabel("common.loading")} />}

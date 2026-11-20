@@ -144,9 +144,6 @@ export const BackupRestorePageContent = (): ReactElement => {
   const content = contents[selectedPath];
   return (
     <Stack data-testid="backup-restore-page" spacing={3}>
-      <Typography variant="h1" data-testid="backup-restore-title">
-        {getLabel("admin.backup.title")}
-      </Typography>
       <Typography>{getLabel("admin.backup.summary")}</Typography>
       {busy && (
         <Box aria-live="polite" data-testid="backup-operation-progress">

@@ -56,19 +56,26 @@ const ImageCard = ({
       sx={{ p: 2 }}
     >
       <Stack spacing={1.5}>
-        <Stack
-          alignItems={{ md: "center", xs: "flex-start" }}
-          direction={{ md: "row", xs: "column" }}
-          justifyContent="space-between"
-          spacing={1.5}
-        >
-          <Stack minWidth={0} spacing={0.25}>
+        <Stack alignItems="center" direction="row" justifyContent="space-between" gap={1.5}>
+          <Stack
+            alignItems="center"
+            direction="row"
+            flexWrap="wrap"
+            gap={1}
+            minWidth={0}
+            useFlexGap
+          >
             <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>
               {name}
             </Typography>
-            <Typography color="text.secondary" variant="body2">
-              {image.id.slice(7, 19)}
-            </Typography>
+            {image.is_lite_nas && (
+              <Chip size="small" color="primary" label={getLabel("docker.liteNAS")} />
+            )}
+            <Chip
+              size="small"
+              color={image.in_use ? "success" : "default"}
+              label={getLabel(image.in_use ? "docker.inUse" : "docker.unused")}
+            />
           </Stack>
           <Tooltip title={getLabel("docker.deleteImage")}>
             <span>
@@ -85,17 +92,10 @@ const ImageCard = ({
             </span>
           </Tooltip>
         </Stack>
-        <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap>
-          <Chip
-            size="small"
-            color={image.in_use ? "success" : "default"}
-            label={getLabel(image.in_use ? "docker.inUse" : "docker.unused")}
-          />
-          {image.is_lite_nas && (
-            <Chip size="small" color="primary" label={getLabel("docker.liteNAS")} />
-          )}
-        </Stack>
-        <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap>
+        <Stack alignItems="center" direction="row" flexWrap="wrap" gap={1} useFlexGap>
+          <Typography color="text.secondary" variant="body2">
+            {getLabel("docker.id")}: {image.id.slice(7, 19)}
+          </Typography>
           <Chip
             size="small"
             variant="outlined"

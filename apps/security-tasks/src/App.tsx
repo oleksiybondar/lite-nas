@@ -38,7 +38,9 @@ const SecurityTasksPage = (): ReactElement => {
   return (
     <Stack spacing={2} sx={{ p: 2 }} data-testid="security-tasks-app">
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2 }}>
-        <Typography variant="h4">{title}</Typography>
+        <Typography component="h1" variant="h4">
+          {title}
+        </Typography>
         <LanguageSelector />
       </Box>
       <SecurityTasksContent access={access} antivirus={antivirus} />

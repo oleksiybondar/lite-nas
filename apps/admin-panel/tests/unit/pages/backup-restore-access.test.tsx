@@ -56,4 +56,14 @@ describe("backup and restore administrator access", () => {
       "/apps/backup-restore/",
     );
   });
+
+  test("does not repeat the embedded backup page heading", () => {
+    vi.mocked(useRbac).mockReturnValue({ requireAdmin: () => true } as ReturnType<typeof useRbac>);
+    renderWithLanguage(
+      <MemoryRouter>
+        <BackupRestorePage />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("heading", { name: "Backup and restore" })).not.toBeInTheDocument();
+  });
 });

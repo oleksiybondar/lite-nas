@@ -47,12 +47,8 @@ export const USBDevicesPageContent = (): ReactElement => {
   } = useUSBDevices();
   return (
     <Stack data-testid="usb-devices-page" spacing={3}>
-      <Typography variant="h1" data-testid="usb-devices-title">
-        {getLabel("navigation.USBDevices")}
-      </Typography>
       <Paper sx={{ p: 3 }}>
         <Stack spacing={2}>
-          <Typography variant="h2">{getLabel("admin.usbDevices.title")}</Typography>
           <TextField
             data-testid="usb-devices-search"
             label={getLabel("admin.usbDevices.search")}
