@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+import logging
 import os
 
 import nats
 
-from model_nats_service import read_messaging_config, run_until_signal
+from model_nats_service import configure_worker_logging, read_messaging_config, run_until_signal
 from install_translation_models import FILES, REVISIONS
 from translate_text import LANGUAGES, MODEL_ID, MODEL_ROOT, detect_language, translate
 
@@ -62,9 +63,14 @@ async def main() -> None:
         except ValueError as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
             fatal = inference_started
+            if inference_started:
+                logging.warning("translation RPC failed during inference")
+            else:
+                logging.warning("security_audit event=invalid_translation_request")
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
             fatal = operation in {"detect", "translate"}
+            logging.exception("translation RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:
@@ -76,4 +82,10 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    configure_worker_logging("translate")
+    logging.info("translation worker starting")
+    try:
+        asyncio.run(main())
+    except Exception:
+        logging.exception("translation worker stopped with error")
+        raise

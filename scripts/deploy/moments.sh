@@ -38,8 +38,18 @@ deploy.moments.deploy() {
 	if ! id lite-nas-moments >/dev/null 2>&1; then
 		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid lite-nas-moments --groups lite-nas lite-nas-moments
 	fi
-	deploy.moments.writeModelGroupEnvironment lite-nas-moments /etc/lite-nas/moments.env "$api_image_tag" lite-nas-moments || return 1
-	deploy.moments.writeModelGroupEnvironment lite-nas-moments-media-processor /etc/lite-nas/moments-media-processor.env "$processor_image_tag" || return 1
+	local model_user model_group
+	for model_user in lite-nas-moments-processor lite-nas-moments-captions lite-nas-moments-vectors lite-nas-moments-translate; do
+		model_group="$model_user"
+		if [ "$model_user" = lite-nas-moments-processor ]; then
+			model_group=lite-nas-moments-media-processor
+		fi
+		if ! id "$model_user" >/dev/null 2>&1; then
+			useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid "$model_group" "$model_user" || return 1
+		fi
+	done
+	deploy.moments.writeModelGroupEnvironment lite-nas-moments /etc/lite-nas/moments.env "$api_image_tag" || return 1
+	deploy.moments.writeModelGroupEnvironment lite-nas-moments-media-processor /etc/lite-nas/moments-media-processor.env "$processor_image_tag" lite-nas-moments-processor || return 1
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-captions /etc/lite-nas/moments-captions.env "$captions_image_tag" || return 1
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-vectors /etc/lite-nas/moments-vectors.env "$vectors_image_tag" || return 1
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-translate /etc/lite-nas/moments-translate.env "$translate_image_tag" || return 1
@@ -47,6 +57,14 @@ deploy.moments.deploy() {
 		lite-nas-moments lite-nas
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments-media-processor.conf" /etc/lite-nas/moments-media-processor.conf \
 		root lite-nas-moments-media-processor || return 1
+	# Merged upgrades retain the old stderr default; move that default to the
+	# mounted host log and require its configured path to match the file mount.
+	sed -i 's/^output=stderr$/output=file/' /etc/lite-nas/moments-media-processor.conf || return 1
+	if ! grep -Fxq 'output=file' /etc/lite-nas/moments-media-processor.conf ||
+		! grep -Fxq 'file_path=/var/log/lite-nas/moments-media-processor.log' /etc/lite-nas/moments-media-processor.conf; then
+		log.error "Moments media processor logging must use its host file mount."
+		return 1
+	fi
 	# Existing configs can retain ACL entries for an unrelated group across upgrades.
 	# Only the processor group needs to read this container-mounted config.
 	setfacl -b /etc/lite-nas/moments-media-processor.conf || return 1
@@ -55,10 +73,42 @@ deploy.moments.deploy() {
 	setfacl -m g:lite-nas-moments-captions:r,g:lite-nas-moments-vectors:r,g:lite-nas-moments-translate:r /etc/lite-nas/moments.conf
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments
 	install -d -m 0750 -o lite-nas-moments -g lite-nas-moments /var/lib/lite-nas/moments/thumbnails
-	install -d -m 0751 /var/log/lite-nas
-	if [ ! -f /var/log/lite-nas/moments.log ]; then
-		install -D -m 0640 -o lite-nas-moments -g lite-nas-moments /dev/null /var/log/lite-nas/moments.log
-	fi
+	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas || return 1
+	local log_path log_owner log_group
+	for log_path in \
+		/var/log/lite-nas/moments.log \
+		/var/log/lite-nas/moments-media-processor.log \
+		/var/log/lite-nas/moments-captions.log \
+		/var/log/lite-nas/moments-vectors.log \
+		/var/log/lite-nas/moments-translate.log; do
+		if [ -L "$log_path" ] || { [ -e "$log_path" ] && [ ! -f "$log_path" ]; }; then
+			log.error "Expected a regular host log file: $log_path"
+			return 1
+		fi
+		log_owner=lite-nas-moments
+		log_group=lite-nas-moments
+		if [ "$log_path" = /var/log/lite-nas/moments-media-processor.log ]; then
+			log_owner=lite-nas-moments-processor
+			log_group=lite-nas-moments-media-processor
+		elif [ "$log_path" = /var/log/lite-nas/moments-captions.log ]; then
+			log_owner=lite-nas-moments-captions
+			log_group=lite-nas-moments-captions
+		elif [ "$log_path" = /var/log/lite-nas/moments-vectors.log ]; then
+			log_owner=lite-nas-moments-vectors
+			log_group=lite-nas-moments-vectors
+		elif [ "$log_path" = /var/log/lite-nas/moments-translate.log ]; then
+			log_owner=lite-nas-moments-translate
+			log_group=lite-nas-moments-translate
+		fi
+		if [ ! -e "$log_path" ]; then
+			install -m 0640 -o "$log_owner" -g "$log_group" /dev/null "$log_path" || return 1
+		fi
+		chown "$log_owner:$log_group" "$log_path" || return 1
+		chmod 0640 "$log_path" || return 1
+		if getent passwd syslog >/dev/null; then
+			setfacl -m u:syslog:r "$log_path" || return 1
+		fi
+	done
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-media-processor.service" /etc/systemd/system/lite-nas-moments-media-processor.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-captions.service" /etc/systemd/system/lite-nas-moments-captions.service
@@ -109,6 +159,7 @@ deploy.moments.deploy() {
 			--dependency python3-onnxruntime
 		)
 		"$LITE_NAS_REPO_ROOT/scripts/deploy/containerized-service-migration.sh" "${migration_args[@]}" || return 1
+		deploy.moments.removeLegacyAppArmorProfile || return 1
 		if ! deploy.moments.installCaptionModel "$captions_image_tag"; then
 			log.warn "BLIP caption setup failed; Moments will keep scanning media without generated captions."
 		fi
@@ -128,6 +179,30 @@ deploy.moments.deploy() {
 		deploy.nginx.enableAndStart
 		deploy.moments.removeOldImages "$api_image_tag" "$processor_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	fi
+}
+
+# Unload the obsolete host-binary profile after migration has stopped its unit.
+deploy.moments.removeLegacyAppArmorProfile() {
+	local legacy_profile=/etc/apparmor.d/usr.libexec.lite-nas.moments
+	local loaded_profiles=/sys/kernel/security/apparmor/profiles
+	[ -f "$legacy_profile" ] || return 0
+	if [ -r "$loaded_profiles" ]; then
+		if grep -q '^/usr/libexec/lite-nas/moments (' "$loaded_profiles"; then
+			apparmor_parser -R -I /etc/apparmor.d "$legacy_profile" || return 1
+		else
+			case "$?" in
+			1) ;;
+			*)
+				log.error "Could not inspect loaded AppArmor profiles."
+				return 1
+				;;
+			esac
+		fi
+	else
+		apparmor_parser -R -I /etc/apparmor.d "$legacy_profile" || return 1
+	fi
+	log.info "Removing obsolete Moments host AppArmor profile."
+	rm -f -- "$legacy_profile"
 }
 
 # Remove obsolete Moments image tags after their replacement services have started.
@@ -168,13 +243,13 @@ deploy.moments.removeOldImages() {
 	done <<<"$image_references"
 }
 
-# Store the host model-group ID for Docker's supplemental group mapping.
+# Store host service IDs for Docker's runtime user and group mapping.
 deploy.moments.writeModelGroupEnvironment() {
 	local group_name="$1"
 	local environment_file="$2"
 	local model_image_tag="$3"
-	local user_name="${4:-}"
-	local group_id user_id litenas_group_id temporary_file
+	local user_name="${4:-$group_name}"
+	local group_id user_id primary_group_id litenas_group_id temporary_file
 	if [[ ! "$model_image_tag" =~ ^lite-nas/moments(-(media-processor|captions|vectors|translate))?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
 		log.error "Invalid Moments Docker image tag."
 		return 64
@@ -186,19 +261,33 @@ deploy.moments.writeModelGroupEnvironment() {
 		return 1
 		;;
 	esac
+	user_id="$(id -u "$user_name")" || return 1
+	primary_group_id="$(id -g "$user_name")" || return 1
+	if [[ ! "$user_id" =~ ^[0-9]+$ ]] || [ "$user_id" = 0 ]; then
+		return 1
+	fi
+	if [ "$primary_group_id" != "$group_id" ]; then
+		log.error "Primary group for $user_name does not match $group_name."
+		return 1
+	fi
 	temporary_file="$(mktemp)" || return 1
-	if ! printf 'MODEL_GROUP_ID=%s\nMODEL_IMAGE=%s\n' "$group_id" "$model_image_tag" >"$temporary_file"; then
+	if ! printf 'MODEL_USER_ID=%s\nMODEL_GROUP_ID=%s\nMODEL_IMAGE=%s\n' "$user_id" "$group_id" "$model_image_tag" >"$temporary_file"; then
 		rm -f -- "$temporary_file"
 		return 1
 	fi
-	if [ -n "$user_name" ]; then
-		user_id="$(id -u "$user_name")" || return 1
-		litenas_group_id="$(getent group lite-nas | cut -d: -f3)" || return 1
-		if [[ ! "$user_id" =~ ^[0-9]+$ ]] || [ "$user_id" = 0 ] || [[ ! "$litenas_group_id" =~ ^[0-9]+$ ]]; then
+	if [ "$group_name" = lite-nas-moments ]; then
+		litenas_group_id="$(getent group lite-nas | cut -d: -f3)" || {
+			rm -f -- "$temporary_file"
+			return 1
+		}
+		if [[ ! "$litenas_group_id" =~ ^[0-9]+$ ]]; then
 			rm -f -- "$temporary_file"
 			return 1
 		fi
-		printf 'MODEL_USER_ID=%s\nLITE_NAS_GROUP_ID=%s\n' "$user_id" "$litenas_group_id" >>"$temporary_file" || return 1
+		if ! printf 'LITE_NAS_GROUP_ID=%s\n' "$litenas_group_id" >>"$temporary_file"; then
+			rm -f -- "$temporary_file"
+			return 1
+		fi
 	fi
 	if ! install -D -m 0600 -o root -g root "$temporary_file" "$environment_file"; then
 		rm -f -- "$temporary_file"
@@ -291,15 +380,16 @@ deploy.moments.smokeTestEmbedding() {
 	local image_tag="$1"
 	local model_dir="$2"
 	local model="$3"
-	local model_group_id
+	local model_group_id model_user_id
 	local container_model_dir=/usr/local/lib/lite-nas/moments/e5-model
 	if [ "$model" = embeddinggemma ]; then
 		container_model_dir=/usr/local/lib/lite-nas/moments/embeddinggemma-model
 	fi
 	model_group_id="$(getent group lite-nas-moments-vectors | cut -d: -f3)" || return 1
+	model_user_id="$(id -u lite-nas-moments-vectors)" || return 1
 	docker run --rm --network none --read-only --cap-drop=ALL \
 		--security-opt=no-new-privileges --pids-limit=64 --memory=2500m --cpus=1.0 \
-		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --user 10001:10001 --group-add "$model_group_id" \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --user "$model_user_id:$model_group_id" \
 		--volume "$model_dir:$container_model_dir:ro" \
 		--entrypoint /opt/lite-nas-models/bin/python \
 		"$image_tag" /opt/lite-nas/smoke_embedding_model.py "$model"

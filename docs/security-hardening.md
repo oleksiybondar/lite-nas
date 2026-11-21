@@ -38,6 +38,39 @@ This baseline is designed to move the host closer to a secure dedicated NAS
 profile immediately after installation, while still allowing later
 environment-specific refinement.
 
+## Container and Host Control Boundary
+
+LiteNAS service images include their application code and runtime dependencies.
+Compatible images extend the hardened LiteNAS base; documented exceptions use
+another base. The long-running Docker units start with a read-only container
+root filesystem, dropped capabilities, `no-new-privileges`, and a service
+AppArmor profile. Specific services retain documented host privileges. Logs,
+state, model updates, and required host resources use explicit bind mounts;
+these writable mounts remain mutable even when the container root is read-only.
+
+LiteNAS runs its integrity and log-audit controls on the host rather than
+installing AIDE or rsyslog in each image. Host AIDE checks covered Docker image
+storage against an operator-approved baseline, including containerd image
+blobs and the selected classic `overlay2` image layers. The read-only root
+filesystem blocks application writes to image-backed paths during normal
+container operation. AIDE can report unexpected changes to the covered stored
+image bytes; it does not prevent tampering, prove which image a running unit
+started, or cover writable container and bind-mount state. Approved image
+updates require a reviewed AIDE baseline change.
+
+Each container writes its application audit events to a dedicated host log
+file. Host rsyslog reads those files through file-specific permissions and
+forwards selected events to the same Log Analysis pipeline used for host
+records. Rules select the exact container tag and explicit security event
+marker. Container stdout and stderr also reach the host systemd journal;
+they are a separate output from the application audit files.
+
+Disk encryption, including BitLocker on a Windows host or a Linux storage
+encryption scheme, belongs to the host or underlying storage, not to the
+container image. LiteNAS does not configure BitLocker or LUKS as part of its
+container deployment. An operator must assess and configure encryption for
+the actual host and storage if required.
+
 ## Runtime Hardening Model
 
 After installation, operators review the host's security posture, use OpenSCAP
@@ -67,6 +100,7 @@ exception should capture:
 - [Post-Installation Hardening](./post-installation-hardening.md)
 - [Security Tooling](./security-tooling.md)
 - [Security Policy Exceptions](./security-policy-exceptions.md)
+- [Dockerized Services](./docker.md)
 
 ## Moments Contact Avatar Lookup
 

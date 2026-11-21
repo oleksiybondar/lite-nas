@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"time"
 
 	contract "lite-nas/shared/contracts/dockermanager"
 	"lite-nas/shared/messaging"
@@ -12,6 +13,8 @@ type DockerManagementService interface {
 	Containers(context.Context, string) ([]contract.Container, error)
 	Images(context.Context, string) ([]contract.Image, error)
 	Action(context.Context, string, string, string) error
+	Prune(context.Context, string, string) error
+	Create(context.Context, contract.CreateRequest) error
 }
 
 // dockerManagementService forwards browser requests over NATS.
@@ -45,6 +48,39 @@ func (s dockerManagementService) Action(ctx context.Context, token, id, action s
 	}
 	var response contract.ActionResponse
 	if err := s.client.Request(ctx, subject, contract.ActionRequest{AccessToken: token, ID: id}, &response); err != nil {
+		return err
+	}
+	if !response.Completed {
+		return ErrManagementActionFailed
+	}
+	return nil
+}
+
+// Prune removes stopped containers or unused images through a fixed RPC subject.
+func (s dockerManagementService) Prune(ctx context.Context, token, kind string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	subjects := map[string]string{"containers": contract.PruneContainersSubject, "images": contract.PruneImagesSubject}
+	subject, ok := subjects[kind]
+	if !ok {
+		return ErrManagementActionFailed
+	}
+	var response contract.ActionResponse
+	if err := s.client.Request(ctx, subject, contract.ListRequest{AccessToken: token}, &response); err != nil {
+		return err
+	}
+	if !response.Completed {
+		return ErrManagementActionFailed
+	}
+	return nil
+}
+
+// Create requests a new container from the validated service-owned settings.
+func (s dockerManagementService) Create(ctx context.Context, request contract.CreateRequest) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	var response contract.ActionResponse
+	if err := s.client.Request(ctx, contract.CreateSubject, request, &response); err != nil {
 		return err
 	}
 	if !response.Completed {

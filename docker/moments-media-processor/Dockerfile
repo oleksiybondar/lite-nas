@@ -7,5 +7,9 @@ LABEL org.opencontainers.image.title="LiteNAS Moments media processor" \
 
 COPY --chown=lite-nas:lite-nas moments-media-processor /opt/lite-nas/moments-media-processor
 
-USER 10001:10001
+USER 0:0
+RUN sed -i 's/^lite-nas:/lite-nas-moments-processor:/' /etc/passwd \
+    && sed -i 's/^lite-nas:/lite-nas-moments-media-processor:/' /etc/group
+
+USER lite-nas-moments-processor:lite-nas-moments-media-processor
 ENTRYPOINT ["/opt/lite-nas/moments-media-processor"]

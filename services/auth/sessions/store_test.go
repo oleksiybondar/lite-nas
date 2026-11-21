@@ -149,6 +149,16 @@ func TestStoreRevokeDeletesToken(t *testing.T) {
 	}
 }
 
+// TestRevokeLoginSessionsInvalidatesAccessToken checks account role revocation.
+func TestRevokeLoginSessionsInvalidatesAccessToken(t *testing.T) {
+	store := NewStore(time.Now, StoreOptions{})
+	_, record := mustCreate(t, store)
+	store.RevokeLoginSessions("alice")
+	if !store.IsRevoked(record.SessionID) {
+		t.Fatal("account access token remained active")
+	}
+}
+
 // TestListReturnsActiveSession lets administrators discover a revocation target.
 func TestListReturnsActiveSession(t *testing.T) {
 	store := NewStore(time.Now, StoreOptions{})

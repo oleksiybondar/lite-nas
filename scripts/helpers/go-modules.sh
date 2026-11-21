@@ -100,8 +100,12 @@ readonly LITE_NAS_SERVICE_WATCHDOG_MODULE
 
 export LITE_NAS_SERVICES_MANAGER_MODULE="./services/services-manager"
 export LITE_NAS_DOCKER_MANAGER_MODULE="./services/docker-manager"
+export LITE_NAS_ZFS_MANAGER_MODULE="./services/zfs-manager"
+export LITE_NAS_USERS_MANAGER_MODULE="./services/users-manager"
 readonly LITE_NAS_SERVICES_MANAGER_MODULE
 readonly LITE_NAS_DOCKER_MANAGER_MODULE
+readonly LITE_NAS_ZFS_MANAGER_MODULE
+readonly LITE_NAS_USERS_MANAGER_MODULE
 
 export LITE_NAS_SESSION_MANAGER_MODULE="./services/session-manager"
 readonly LITE_NAS_SESSION_MANAGER_MODULE

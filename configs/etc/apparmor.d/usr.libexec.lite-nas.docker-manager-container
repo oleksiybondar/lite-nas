@@ -13,6 +13,7 @@ profile lite-nas-docker-manager flags=(attach_disconnected,mediate_deleted) {
   /etc/lite-nas/certificates/transport/root-ca.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-docker-manager/client.{crt,key} r,
   /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/lite-nas/docker-manager.log rw,
   /run/docker.sock rw,
   /var/run/docker.sock rw,
   /proc/** r,

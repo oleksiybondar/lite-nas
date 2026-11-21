@@ -1,3 +1,4 @@
+import { accountsRoutes } from "@routes/accounts/routes";
 import { containersRoutes } from "@routes/containers/routes";
 import {
   appNavigationItems,
@@ -6,7 +7,77 @@ import {
   resolveNavigationItems,
   resolveSelectedNavigationPath,
 } from "@routes/navigation";
+import { storageRoutes } from "@routes/storage/routes";
 import { systemRoutes } from "@routes/system/routes";
+
+describe("Storage routes", () => {
+  test.each([
+    "/storage",
+    "/storage/zfs",
+    "/storage/zfs/pools",
+    "/storage/zfs/datasets",
+    "/storage/zfs/volumes",
+    "/storage/zfs/snapshots",
+  ])("owns %s", (path) => {
+    expect(storageRoutes.some((route) => route.path === path)).toBe(true);
+  });
+
+  test("shows the ZFS branch to administrators", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => false,
+      requireSecurity: () => false,
+      requireAdmin: () => true,
+    });
+    expect(
+      items
+        .find((item) => item.path === "/storage")
+        ?.children?.[0]?.children?.map((item) => item.path),
+    ).toEqual([
+      "/storage/zfs/pools",
+      "/storage/zfs/datasets",
+      "/storage/zfs/volumes",
+      "/storage/zfs/snapshots",
+    ]);
+  });
+
+  test("hides Storage from non-administrators", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => true,
+      requireSecurity: () => false,
+      requireAdmin: () => false,
+    });
+    expect(items.some((item) => item.path === "/storage")).toBe(false);
+  });
+});
+
+describe("Accounts routes", () => {
+  test.each(["/accounts", "/accounts/users", "/accounts/system-users", "/accounts/groups"])(
+    "owns %s",
+    (path) => {
+      expect(accountsRoutes.some((route) => route.path === path)).toBe(true);
+    },
+  );
+
+  test("shows Accounts to security officers", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => false,
+      requireSecurity: () => true,
+      requireAdmin: () => false,
+    });
+    expect(
+      items.find((item) => item.path === "/accounts")?.children?.map((item) => item.path),
+    ).toEqual(["/accounts/users", "/accounts/system-users", "/accounts/groups"]);
+  });
+
+  test("hides Accounts from operators", () => {
+    const items = buildAppNavigationItems({
+      requireOperator: () => true,
+      requireSecurity: () => false,
+      requireAdmin: () => false,
+    });
+    expect(items.some((item) => item.path === "/accounts")).toBe(false);
+  });
+});
 
 describe("resolveSelectedNavigationPath", () => {
   test.each([

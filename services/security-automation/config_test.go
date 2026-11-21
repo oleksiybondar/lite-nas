@@ -30,7 +30,7 @@ func TestPackagedAutomationConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Mode != "permissive" || cfg.RulesFile != "/etc/lite-nas/security-automation/rules.json" {
+	if cfg.Mode != "permissive" || cfg.RulesFile != "/etc/lite-nas/security-automation/rules.d" {
 		t.Fatalf("packaged automation config = %+v", cfg)
 	}
 }
@@ -47,7 +47,7 @@ func TestAutomationConfigRejectsInvalidMode(t *testing.T) {
 // Requirements: security-automation/OR-001.
 // TestAutomationConfigRejectsRelativeRules checks startup never resolves rules against process working directory.
 func TestAutomationConfigRejectsRelativeRules(t *testing.T) {
-	path := mustConfigCopy(t, "rules_file=/etc/lite-nas/security-automation/rules.json", "rules_file=rules.json")
+	path := mustConfigCopy(t, "rules_file=/etc/lite-nas/security-automation/rules.d", "rules_file=rules.json")
 	if _, err := loadAutomationConfig(path); err == nil {
 		t.Fatal("relative rules path accepted")
 	}

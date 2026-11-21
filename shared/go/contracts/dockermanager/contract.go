@@ -2,12 +2,15 @@
 package dockermanager
 
 const (
-	ContainersSubject  = "docker-manager.rpc.containers"
-	ImagesSubject      = "docker-manager.rpc.images"
-	StartSubject       = "docker-manager.rpc.start"
-	StopSubject        = "docker-manager.rpc.stop"
-	RemoveSubject      = "docker-manager.rpc.remove"
-	DeleteImageSubject = "docker-manager.rpc.delete-image"
+	ContainersSubject      = "docker-manager.rpc.containers"
+	ImagesSubject          = "docker-manager.rpc.images"
+	StartSubject           = "docker-manager.rpc.start"
+	StopSubject            = "docker-manager.rpc.stop"
+	RemoveSubject          = "docker-manager.rpc.remove"
+	DeleteImageSubject     = "docker-manager.rpc.delete-image"
+	PruneContainersSubject = "docker-manager.rpc.prune-containers"
+	PruneImagesSubject     = "docker-manager.rpc.prune-images"
+	CreateSubject          = "docker-manager.rpc.create"
 )
 
 // ListRequest authenticates an inventory request.
@@ -19,6 +22,33 @@ type ListRequest struct {
 type ActionRequest struct {
 	AccessToken string `json:"access_token" validate:"required,max=8192"`
 	ID          string `json:"id" validate:"required,max=71"`
+}
+
+// PortMapping publishes one container TCP or UDP port on the host.
+type PortMapping struct {
+	Host      uint16 `json:"host" validate:"required"`
+	Container uint16 `json:"container" validate:"required"`
+	Protocol  string `json:"protocol" validate:"required,oneof=tcp udp"`
+}
+
+// BindMount maps a host path or named volume into a container.
+type BindMount struct {
+	Source   string `json:"source" validate:"required,max=255"`
+	Target   string `json:"target" validate:"required,max=255"`
+	ReadOnly bool   `json:"read_only"`
+}
+
+// CreateRequest describes a new detached container and authenticates the request.
+type CreateRequest struct {
+	AccessToken   string        `json:"access_token" validate:"required,max=8192"`
+	Image         string        `json:"image" validate:"required,max=255"`
+	Name          string        `json:"name" validate:"omitempty,max=128"`
+	Command       []string      `json:"command" validate:"max=32,dive,required,max=1024"`
+	Environment   []string      `json:"environment" validate:"max=64,dive,required,max=4096"`
+	Ports         []PortMapping `json:"ports" validate:"max=32,dive"`
+	Mounts        []BindMount   `json:"mounts" validate:"max=32,dive"`
+	RestartPolicy string        `json:"restart_policy" validate:"required,oneof=no always unless-stopped on-failure"`
+	Interactive   bool          `json:"interactive"`
 }
 
 // Container describes a running or stopped Docker container.

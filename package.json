@@ -6,6 +6,8 @@
     "apps/admin-panel",
     "apps/file-explorer",
     "apps/docker-manager",
+    "apps/zfs-manager",
+    "apps/users-manager",
     "apps/security-tasks",
     "apps/usbguard",
     "apps/backup-restore",

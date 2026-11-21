@@ -77,3 +77,20 @@ existing browser-session requirements remain in
   same-origin OpenAPI documents and browser API references. Moments uses the
   same Scalar reference as web-gateway; File Service and Stream
   Service continue to bundle Swagger UI assets.
+- **moments-backend/IR-003:** Run the Moments API, media processor, caption,
+  vector, and translation services from application files installed in their
+  images under dedicated host UID/GID mappings and container AppArmor profiles.
+  Mount only each service's configuration, transport trust and client identity,
+  and required data: the API's signing certificate, offline city data, SQLite
+  state, and `moments.log`; the media processor's own host log file; and the
+  caption, vector, and translation workers' respective model directories and
+  individual host log files. Keep configuration and certificates read-only,
+  and grant writes only to the API state/log, processor and model worker logs,
+  and vector model paths that require them. Use the host user namespace so
+  numeric service UIDs/GIDs reach host ACLs unchanged. Keep uncaught Python
+  model errors visible through the host journal.
+- **moments-backend/IR-004:** Run each container's application in the foreground
+  through a direct, exec-form Dockerfile `ENTRYPOINT`, with attached `docker run`
+  so systemd receives its output and exit status. Preserve non-root image
+  defaults and pass the host service UID, primary GID, and required
+  supplementary GIDs at runtime.

@@ -1,0 +1,48 @@
+[Unit]
+Description=LiteNAS Users Manager
+Requires=docker.service nats-server.service lite-nas-auth.service
+After=docker.service nats-server.service lite-nas-auth.service
+
+[Service]
+Type=simple
+User=root
+Environment=USERS_MANAGER_IMAGE=lite-nas/users-manager:local
+# Host /etc is writable so shadow utilities can atomically replace passwd,
+# group and shadow files. Host /home receives newly created account homes.
+# PAM policy, account state, and transport credentials come from host /etc.
+# This root runtime is limited by its dedicated AppArmor profile and caps.
+# The image-installed binary runs attached; its log is one writable host file.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-users-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CHOWN \
+    --cap-add=DAC_OVERRIDE \
+    --cap-add=FOWNER \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --security-opt=apparmor=lite-nas-users-manager \
+    --user=0:0 \
+    --volume /etc:/etc:rw \
+    --volume /home:/home:rw \
+    --volume /var/cache/cracklib:/var/cache/cracklib:ro \
+    --volume /var/lib/faillock:/var/lib/faillock:rw \
+    --volume /var/log/lite-nas/users-manager.log:/var/log/lite-nas/users-manager.log:rw \
+    ${USERS_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-users-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-users-manager
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

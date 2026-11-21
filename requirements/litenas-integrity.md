@@ -489,7 +489,8 @@ not own a host assessment or remediation engine.
 
 - LiteNAS does not replace Debian's main AIDE configuration
 - Home, virtual filesystems, removable mounts, Snap mounts, and mutable state
-  under `/var` (including `/var/lib/lite-nas/moments`) are not traversed
+  under `/var` (including `/var/lib/lite-nas/moments`) are not traversed;
+  Docker image blobs and image layers are the narrow exception
 - `/etc`, `/boot`, executable and library directories, and LiteNAS executables
   are monitored without scanning source trees, headers, or shared package data
 - LiteNAS drop-ins are root-owned and not group- or world-writable so AIDE
@@ -497,6 +498,9 @@ not own a host assessment or remediation engine.
 - The AIDE drop-ins are included in the Debian package, deployed with the
   system configuration, and included in the integrity backup specification
 - The deployed AIDE configuration passes `aide --config-check`
+- Containerd image blobs are selected by their content-addressed paths; the
+  classic `overlay2` rule list is regenerated from Docker's image layer database
+  after LiteNAS image loads and builds, without selecting container writable layers
 
 ---
 

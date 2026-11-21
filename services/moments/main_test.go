@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +16,27 @@ import (
 
 	"lite-nas/shared/browserauth"
 	authcontract "lite-nas/shared/contracts/auth"
+	sharedlogger "lite-nas/shared/logger"
+	"lite-nas/shared/logger/formatters/rfc5424"
 )
+
+// Requirements: security-monitoring/FR-011.
+// TestAuditDeniedRequestsWritesSecurityEvent verifies the HTTP boundary emits
+// the fixed marker consumed by the Moments container rule.
+func TestAuditDeniedRequestsWritesSecurityEvent(t *testing.T) {
+	var output bytes.Buffer
+	log, err := sharedlogger.New(sharedlogger.Config{ServiceName: "lite-nas-moments", Hostname: "nas", Writer: &output, Formatter: rfc5424.New(rfc5424.Config{}), MinimumLevel: slog.LevelWarn})
+	if err != nil {
+		t.Fatalf("construct test logger: %v", err)
+	}
+	handler := auditDeniedRequests(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusForbidden)
+	}), log)
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/secret", nil))
+	if !strings.Contains(output.String(), "security_audit event=http_access_denied status=403") {
+		t.Fatalf("security audit entry missing: %q", output.String())
+	}
+}
 
 // authStub supplies controlled shared auth outcomes for router boundary tests.
 type authStub struct {

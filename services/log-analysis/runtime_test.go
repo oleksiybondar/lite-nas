@@ -12,7 +12,7 @@ import (
 // Requirements: security-monitoring/FR-001.
 func TestSampleRulesLoad(t *testing.T) {
 	t.Parallel()
-	path := "../../configs/etc/lite-nas/log-analysis/rules.json"
+	path := "../../configs/etc/lite-nas/log-analysis/rules.d"
 	if _, err := loadRulesFile(path); err != nil {
 		t.Fatalf("sample rules: %v", err)
 	}
@@ -24,6 +24,79 @@ func TestFileAccessRuleMatchesDenial(t *testing.T) {
 	rule := mustSampleRule(t, "file_access_denied")
 	if !rule.matches("<12>1 now nas file-service 1 FILE_SERVICE - access_denied user=alice") {
 		t.Fatal("file access denial did not match")
+	}
+}
+
+// Requirements: security-monitoring/FR-011.
+// TestDockerAuditRulesSelectTheirContainer checks the shipped imfile selectors
+// and fixed event patterns for every deployed Docker service.
+func TestDockerAuditRulesSelectTheirContainer(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		container string
+		event     string
+	}{
+		{"lite-nas-auth", "account_session_revocation_rejected"},
+		{"lite-nas-docker-manager", "authorization_denied"},
+		{"lite-nas-moments", "http_access_denied"},
+		{"lite-nas-moments-media-processor", "invalid_media_request"},
+		{"lite-nas-moments-captions", "caption_grant_rejected"},
+		{"lite-nas-moments-vectors", "invalid_vector_request"},
+		{"lite-nas-moments-translate", "invalid_translation_request"},
+		{"lite-nas-zfs-manager", "authorization_denied"},
+		{"lite-nas-users-manager", "authorization_denied"},
+	}
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.container, func(t *testing.T) {
+			t.Parallel()
+			sourceID := "container_" + strings.ReplaceAll(strings.TrimPrefix(testCase.container, "lite-nas-"), "-", "_")
+			for _, source := range spec.Sources {
+				if source.ID != sourceID {
+					continue
+				}
+				record := rsyslogRecord{Facility: "local0", Input: "imfile", Program: testCase.container}
+				if !source.selects(record) {
+					t.Fatal("container imfile record was not selected")
+				}
+				return
+			}
+			t.Fatal("container source was not configured")
+		})
+		t.Run(testCase.container+" rule", func(t *testing.T) {
+			t.Parallel()
+			id := "container_" + strings.ReplaceAll(strings.TrimPrefix(testCase.container, "lite-nas-"), "-", "_") + "_security_rejection"
+			rule := mustSampleRule(t, id)
+			if !rule.matches("<12>1 now nas app 1 - - security_audit event=" + testCase.event) {
+				t.Fatal("explicit container security event did not match")
+			}
+		})
+		t.Run(testCase.container+" ignores embedded marker", func(t *testing.T) {
+			t.Parallel()
+			id := "container_" + strings.ReplaceAll(strings.TrimPrefix(testCase.container, "lite-nas-"), "-", "_") + "_security_rejection"
+			rule := mustSampleRule(t, id)
+			if rule.matches("<12>1 now nas app 1 - - ordinary error=security_audit event=" + testCase.event) {
+				t.Fatal("embedded audit marker matched")
+			}
+		})
+		t.Run(testCase.container+" rejects another tag", func(t *testing.T) {
+			t.Parallel()
+			sourceID := "container_" + strings.ReplaceAll(strings.TrimPrefix(testCase.container, "lite-nas-"), "-", "_")
+			for _, source := range spec.Sources {
+				if source.ID != sourceID {
+					continue
+				}
+				record := rsyslogRecord{Facility: "local0", Input: "imfile", Program: "another-container"}
+				if source.selects(record) {
+					t.Fatal("another container tag was accepted")
+				}
+				return
+			}
+			t.Fatal("container source was not configured")
+		})
 	}
 }
 
@@ -83,7 +156,7 @@ func TestSampleUSBRuleMatchesConnectedDevice(t *testing.T) {
 // mustSampleRule compiles one enabled rule from the packaged rules file.
 func mustSampleRule(t *testing.T, id string) compiledRule {
 	t.Helper()
-	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.json")
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
 	if err != nil {
 		t.Fatalf("sample rules: %v", err)
 	}

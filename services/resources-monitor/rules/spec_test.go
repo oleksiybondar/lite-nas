@@ -114,6 +114,18 @@ func TestLoadRulesRejectsMissingFiles(t *testing.T) {
 	}
 }
 
+// TestLoadRulesDiscoversDropin verifies a new JSON file needs no config edit.
+func TestLoadRulesDiscoversDropin(t *testing.T) {
+	path := writeRulesFile(t, `[{"event":"system.metrics.events.snapshot","event_prefix":"syscpu","field":"snapshot.cpu.totalUsagePct","condition":">=","values":90,"message":"cpu high","category":"system.metrics.cpu.total","severity":"warning","priority":2,"source":"system-metrics"}]`)
+	loaded, err := LoadRules([]string{filepath.Dir(path)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 1 {
+		t.Fatalf("loaded %d rules, want 1", len(loaded))
+	}
+}
+
 func writeRulesFile(t *testing.T, content string) string {
 	t.Helper()
 

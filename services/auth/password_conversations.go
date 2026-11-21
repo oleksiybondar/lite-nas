@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"lite-nas/services/auth/pamauth"
 	authcontract "lite-nas/shared/contracts/auth"
 	"lite-nas/shared/logger"
+	"lite-nas/shared/pamauth"
 	"lite-nas/shared/workers"
 )
 

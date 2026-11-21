@@ -21,6 +21,8 @@ log.popTask
 
 log.pushTask "Running Docker Manager UI unit tests"
 "$LITE_NAS_REPO_ROOT/scripts/test-docker-manager-ui.sh"
+"$LITE_NAS_REPO_ROOT/scripts/test-zfs-manager-ui.sh"
+"$LITE_NAS_REPO_ROOT/scripts/test-users-manager-ui.sh"
 log.popTask
 
 log.pushTask "Running Security Tasks UI unit tests"

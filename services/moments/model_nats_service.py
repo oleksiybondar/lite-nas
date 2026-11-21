@@ -3,11 +3,14 @@
 import asyncio
 import base64
 import configparser
+import datetime
 import json
+import logging
 import os
 import pathlib
 import posixpath
 import signal
+import socket
 import ssl
 import sys
 
@@ -19,6 +22,61 @@ FILE_CHUNK_BYTES = 8 * 1024 * 1024
 CAPTION_SUBJECT = "moments.captions.rpc"
 VECTOR_SUBJECT = "moments.vectors.rpc"
 CONFIG_PATH = "/etc/lite-nas/moments.conf"
+WORKER_LOG_FILES = {
+    "captions": "/var/log/lite-nas/moments-captions.log",
+    "vectors": "/var/log/lite-nas/moments-vectors.log",
+    "translate": "/var/log/lite-nas/moments-translate.log",
+}
+
+
+class WorkerLogFormatter(logging.Formatter):
+    """Render one worker record as a single-line RFC 5424 host log entry."""
+
+    def __init__(self, service: str):
+        """Bind the process header to the worker's fixed service name."""
+        super().__init__()
+        self.service = f"moments-{service}"
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Format severity, UTC timestamp, process identity, and safe message text."""
+        if record.levelno >= logging.ERROR:
+            severity = 3
+        elif record.levelno >= logging.WARNING:
+            severity = 4
+        elif record.levelno >= logging.INFO:
+            severity = 6
+        else:
+            severity = 7
+        timestamp = datetime.datetime.fromtimestamp(
+            record.created, datetime.timezone.utc
+        ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        message = record.getMessage()
+        if record.exc_info:
+            message += " " + self.formatException(record.exc_info)
+        message = " ".join(message.split())
+        host = "_".join(socket.gethostname().split()) or "-"
+        return f"<{8 + severity}>1 {timestamp} {host} {self.service} {os.getpid()} - - {message}"
+
+
+def configure_worker_logging(service: str) -> None:
+    """Open only this worker's pre-created host log and apply shared log level."""
+    if service not in WORKER_LOG_FILES:
+        raise ValueError("unknown Moments model worker")
+    section = read_config()["logging"]
+    if section.get("format", "rfc5424").lower() != "rfc5424":
+        raise ValueError("unsupported Moments model log format")
+    level = section.get("level", "warn").lower()
+    levels = {
+        "debug": logging.DEBUG,
+        "info": logging.INFO,
+        "warn": logging.WARNING,
+        "error": logging.ERROR,
+    }
+    if level not in levels:
+        raise ValueError("unsupported Moments model log level")
+    handler = logging.FileHandler(WORKER_LOG_FILES[service], encoding="utf-8")
+    handler.setFormatter(WorkerLogFormatter(service))
+    logging.basicConfig(level=levels[level], handlers=[handler], force=True)
 
 
 def read_config() -> configparser.ConfigParser:
@@ -168,12 +226,18 @@ async def caption_service() -> None:
         except ValueError as error:
             if str(error) == "caption grant rejected":
                 response = {"caption": "", "grant_rejected": True}
+                logging.warning("security_audit event=caption_grant_rejected")
             else:
                 response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
                 fatal = inference_started
+                if inference_started:
+                    logging.warning("caption RPC failed during inference")
+                else:
+                    logging.warning("security_audit event=invalid_caption_request")
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
             fatal = operation == "caption" and configured
+            logging.exception("caption RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:
@@ -219,6 +283,7 @@ async def vector_service() -> None:
         except Exception as error:
             upgrade_status = "failed"
             upgrade_error = f"{type(error).__name__}: {error}"[:512]
+            logging.exception("vector model upgrade failed")
 
     async def handle(message) -> None:
         """Validate and answer a bounded text embedding request."""
@@ -308,9 +373,14 @@ async def vector_service() -> None:
         except ValueError as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
             fatal = inference_started
+            if inference_started:
+                logging.warning("vector RPC failed during inference")
+            else:
+                logging.warning("security_audit event=invalid_vector_request")
         except Exception as error:
             response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
             fatal = operation == "embed" and configured
+            logging.exception("vector RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:
@@ -350,9 +420,15 @@ def main() -> None:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    configure_worker_logging(sys.argv[1])
     if sys.argv[1] == "vectors":
         os.umask(0o007)
-    asyncio.run(caption_service() if sys.argv[1] == "captions" else vector_service())
+    logging.info("model worker starting")
+    try:
+        asyncio.run(caption_service() if sys.argv[1] == "captions" else vector_service())
+    except Exception:
+        logging.exception("model worker stopped with error")
+        raise
 
 
 if __name__ == "__main__":

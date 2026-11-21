@@ -49,6 +49,11 @@ antivirus_binary_path=""
 system_service_monitor_binary_path=""
 service_watchdog_binary_path=""
 services_manager_binary_path=""
+docker_manager_binary_path=""
+zfs_manager_binary_path=""
+users_manager_binary_path=""
+docker_manager_image_archive_path=""
+zfs_manager_image_archive_path=""
 session_manager_binary_path=""
 journal_manager_binary_path=""
 usb_manager_binary_path=""
@@ -58,6 +63,9 @@ operational_safety_automation_binary_path=""
 security_automation_cli_binary_path=""
 admin_panel_assets_path=""
 file_explorer_assets_path=""
+docker_manager_ui_assets_path=""
+zfs_manager_ui_assets_path=""
+users_manager_ui_assets_path=""
 output_dir="$LITE_NAS_REPO_ROOT/.build/packages"
 package_template_dir="$LITE_NAS_REPO_ROOT/packaging/debian/$package_name"
 package_root=""
@@ -107,6 +115,10 @@ Options:
   --system-service-monitor-binary=PATH  Use an existing system-service-monitor binary.
   --service-watchdog-binary=PATH  Use an existing service-watchdog binary.
   --services-manager-binary=PATH  Use an existing services-manager binary.
+  --docker-manager-binary=PATH    Use an existing docker-manager binary.
+  --zfs-manager-binary=PATH       Use an existing zfs-manager binary.
+  --users-manager-binary=PATH     Use an existing users-manager binary.
+  --users-manager-ui-assets=PATH  Use existing Users Manager Vite build output.
   --session-manager-binary=PATH  Use an existing session-manager binary.
   --journal-manager-binary=PATH  Use an existing journal-manager binary.
   --usb-manager-binary=PATH  Use an existing usb-manager binary.
@@ -117,14 +129,16 @@ Options:
   --security-automation-cli-binary=PATH Use an existing security-automation CLI binary.
   --admin-panel-assets=PATH          Use an existing admin-panel Vite build output directory.
   --file-explorer-assets=PATH        Include File Explorer Vite assets in this package.
+  --docker-manager-ui-assets=PATH    Include Docker Manager Vite assets in this package.
+  --zfs-manager-ui-assets=PATH       Include ZFS Manager Vite assets in this package.
   --output-dir=PATH                  Directory where the package and build root will be written.
   -h, --help                         Show this help.
 MSG
 }
 
 args.parse "$@"
-if ! args.assertKnown version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h; then
-	log.error "Unknown option: --$(args.unknownKeys version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets output-dir help h | head -n 1)"
+if ! args.assertKnown version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary docker-manager-binary zfs-manager-binary users-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets docker-manager-ui-assets zfs-manager-ui-assets users-manager-ui-assets output-dir help h; then
+	log.error "Unknown option: --$(args.unknownKeys version auth-service-binary rbac-service-binary system-logging-manager-binary security-logging-manager-binary system-email-notifier-binary security-email-notifier-binary network-metrics-binary sensor-monitor-binary process-metrics-binary disk-metrics-binary service-metrics-binary system-metrics-binary zfs-metrics-binary system-logging-manager-cli-binary security-logging-manager-cli-binary system-metrics-cli-binary network-metrics-cli-binary zfs-metrics-cli-binary file-writer-binary file-service-binary stream-service-binary web-gateway-binary backup-restore-binary backup-restore-cli-binary moments-assets moments-model-images resources-monitor-binary litenas-integrity-binary mount-monitor-binary antivirus-binary system-service-monitor-binary service-watchdog-binary services-manager-binary docker-manager-binary zfs-manager-binary users-manager-binary session-manager-binary journal-manager-binary usb-manager-binary log-analysis-binary network-security-binary security-automation-binary operational-safety-automation-binary security-automation-cli-binary admin-panel-assets file-explorer-assets docker-manager-ui-assets zfs-manager-ui-assets users-manager-ui-assets output-dir help h | head -n 1)"
 	usage >&2
 	exit 64
 fi
@@ -289,6 +303,18 @@ if args.has services-manager-binary && ! services_manager_binary_path="$(args.re
 	log.error "Missing value for --services-manager-binary"
 	exit 64
 fi
+if args.has docker-manager-binary && ! docker_manager_binary_path="$(args.require_arg docker-manager-binary)"; then
+	log.error "Missing value for --docker-manager-binary"
+	exit 64
+fi
+if args.has zfs-manager-binary && ! zfs_manager_binary_path="$(args.require_arg zfs-manager-binary)"; then
+	log.error "Missing value for --zfs-manager-binary"
+	exit 64
+fi
+if args.has users-manager-binary && ! users_manager_binary_path="$(args.require_arg users-manager-binary)"; then
+	log.error "Missing value for --users-manager-binary"
+	exit 64
+fi
 if args.has session-manager-binary && ! session_manager_binary_path="$(args.require_arg session-manager-binary)"; then
 	log.error "Missing value for --session-manager-binary"
 	exit 64
@@ -334,6 +360,18 @@ fi
 if args.has file-explorer-assets && ! file_explorer_assets_path="$(args.require_arg file-explorer-assets)"; then
 	log.error "Missing value for --file-explorer-assets"
 	usage >&2
+	exit 64
+fi
+if args.has docker-manager-ui-assets && ! docker_manager_ui_assets_path="$(args.require_arg docker-manager-ui-assets)"; then
+	log.error "Missing value for --docker-manager-ui-assets"
+	exit 64
+fi
+if args.has zfs-manager-ui-assets && ! zfs_manager_ui_assets_path="$(args.require_arg zfs-manager-ui-assets)"; then
+	log.error "Missing value for --zfs-manager-ui-assets"
+	exit 64
+fi
+if args.has users-manager-ui-assets && ! users_manager_ui_assets_path="$(args.require_arg users-manager-ui-assets)"; then
+	log.error "Missing value for --users-manager-ui-assets"
 	exit 64
 fi
 if args.has output-dir && ! output_dir="$(args.require_arg output-dir)"; then
@@ -521,6 +559,18 @@ if [ -z "$services_manager_binary_path" ]; then
 	services_manager_binary_path="$output_dir/${package_name}-${package_arch}/services-manager"
 	"$LITE_NAS_REPO_ROOT/scripts/build-services-manager-binary.sh" "--output=$services_manager_binary_path"
 fi
+if [ -z "$docker_manager_binary_path" ]; then
+	docker_manager_binary_path="$output_dir/${package_name}-${package_arch}/docker-manager"
+	"$LITE_NAS_REPO_ROOT/scripts/build-docker-manager-binary.sh" "--output=$docker_manager_binary_path"
+fi
+if [ -z "$zfs_manager_binary_path" ]; then
+	zfs_manager_binary_path="$output_dir/${package_name}-${package_arch}/zfs-manager"
+	"$LITE_NAS_REPO_ROOT/scripts/build-zfs-manager-binary.sh" "--output=$zfs_manager_binary_path"
+fi
+if [ -z "$users_manager_binary_path" ]; then
+	users_manager_binary_path="$output_dir/${package_name}-${package_arch}/users-manager"
+	"$LITE_NAS_REPO_ROOT/scripts/build-users-manager-binary.sh" "--output=$users_manager_binary_path"
+fi
 if [ -z "$session_manager_binary_path" ]; then
 	session_manager_binary_path="$output_dir/${package_name}-${package_arch}/session-manager"
 	"$LITE_NAS_REPO_ROOT/scripts/build-session-manager-binary.sh" "--output=$session_manager_binary_path"
@@ -569,6 +619,19 @@ if [ -z "$file_explorer_assets_path" ]; then
 	file_explorer_assets_path="$output_dir/${package_name}-${package_arch}/file-explorer-assets"
 	"$LITE_NAS_REPO_ROOT/scripts/build-file-explorer.sh" \
 		"--output-dir=${file_explorer_assets_path}"
+fi
+if [ -z "$docker_manager_ui_assets_path" ]; then
+	docker_manager_ui_assets_path="$output_dir/${package_name}-${package_arch}/docker-manager-ui"
+	"$LITE_NAS_REPO_ROOT/scripts/build-docker-manager-ui.sh" "--output-dir=$docker_manager_ui_assets_path"
+fi
+if [ -z "$zfs_manager_ui_assets_path" ]; then
+	zfs_manager_ui_assets_path="$output_dir/${package_name}-${package_arch}/zfs-manager-ui"
+	"$LITE_NAS_REPO_ROOT/scripts/build-zfs-manager-ui.sh" "--output-dir=$zfs_manager_ui_assets_path"
+fi
+
+if [ -z "$users_manager_ui_assets_path" ]; then
+	users_manager_ui_assets_path="$output_dir/${package_name}-${package_arch}/users-manager-ui"
+	"$LITE_NAS_REPO_ROOT/scripts/build-users-manager-ui.sh" "--output-dir=$users_manager_ui_assets_path"
 fi
 
 if [ ! -f "$auth_service_binary_path" ]; then
@@ -707,6 +770,54 @@ if [ ! -f "$services_manager_binary_path" ] || [ ! -f "$session_manager_binary_p
 	log.error "Missing host-manager binary"
 	exit 1
 fi
+if [ ! -f "$docker_manager_binary_path" ]; then
+	log.error "Missing Docker Manager binary: $docker_manager_binary_path"
+	exit 1
+fi
+if [ ! -f "$zfs_manager_binary_path" ]; then
+	log.error "Missing zfs-manager binary: $zfs_manager_binary_path"
+	exit 1
+fi
+if [ ! -f "$users_manager_binary_path" ]; then
+	log.error "Missing users-manager binary: $users_manager_binary_path"
+	exit 1
+fi
+docker_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/docker-manager-image.tar"
+mkdir -p -- "$(dirname -- "$docker_manager_image_archive_path")"
+docker_manager_image_build_dir="$(mktemp -d)"
+install -m 0755 -- "$docker_manager_binary_path" "$docker_manager_image_build_dir/docker-manager"
+install -m 0644 -- "$LITE_NAS_REPO_ROOT/docker/docker-manager/passwd" "$docker_manager_image_build_dir/passwd"
+install -m 0644 -- "$LITE_NAS_REPO_ROOT/docker/docker-manager/group" "$docker_manager_image_build_dir/group"
+docker build --platform "linux/$package_arch" --tag lite-nas/docker-manager:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/docker-manager/Dockerfile" "$docker_manager_image_build_dir"
+docker save --output "$docker_manager_image_archive_path" lite-nas/docker-manager:local
+rm -rf "$docker_manager_image_build_dir"
+zfs_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/zfs-manager-image.tar"
+mkdir -p -- "$(dirname -- "$zfs_manager_image_archive_path")"
+zfs_manager_image_build_dir="$(mktemp -d)"
+install -m 0755 -- "$zfs_manager_binary_path" "$zfs_manager_image_build_dir/zfs-manager"
+# The Moments archive exports service images, so build the shared base tag here
+# before assembling the Auth, ZFS, and Users Manager images for the package.
+docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-base:1.0.0 \
+	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
+auth_service_image_archive_path="$output_dir/${package_name}-${package_arch}/auth-service-image.tar"
+auth_service_image_build_dir="$(mktemp -d)"
+install -m 0755 -- "$auth_service_binary_path" "$auth_service_image_build_dir/auth-service"
+docker build --platform "linux/$package_arch" --tag lite-nas/auth-service:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/auth-service/Dockerfile" "$auth_service_image_build_dir"
+docker save --output "$auth_service_image_archive_path" lite-nas/auth-service:local
+rm -rf "$auth_service_image_build_dir"
+docker build --platform "linux/$package_arch" --tag lite-nas/zfs-manager:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/zfs-manager/Dockerfile" "$zfs_manager_image_build_dir"
+docker save --output "$zfs_manager_image_archive_path" lite-nas/zfs-manager:local
+rm -rf "$zfs_manager_image_build_dir"
+users_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/users-manager-image.tar"
+users_manager_image_build_dir="$(mktemp -d)"
+install -m 0755 -- "$users_manager_binary_path" "$users_manager_image_build_dir/users-manager"
+docker build --platform "linux/$package_arch" --tag lite-nas/users-manager:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/users-manager/Dockerfile" "$users_manager_image_build_dir"
+docker save --output "$users_manager_image_archive_path" lite-nas/users-manager:local
+rm -rf "$users_manager_image_build_dir"
 if [ ! -f "$log_analysis_binary_path" ]; then
 	log.error "Missing log-analysis binary: $log_analysis_binary_path"
 	exit 1
@@ -734,6 +845,16 @@ if [ ! -f "$file_explorer_assets_path/index.html" ] || [ ! -d "$file_explorer_as
 	exit 1
 fi
 file_explorer_assets_path="$(realpath -- "$file_explorer_assets_path")"
+if [ ! -f "$docker_manager_ui_assets_path/index.html" ] || [ ! -d "$docker_manager_ui_assets_path/assets" ]; then
+	log.error "Missing Docker Manager Vite assets in: $docker_manager_ui_assets_path"
+	exit 1
+fi
+docker_manager_ui_assets_path="$(realpath -- "$docker_manager_ui_assets_path")"
+if [ ! -f "$zfs_manager_ui_assets_path/index.html" ] || [ ! -d "$zfs_manager_ui_assets_path/assets" ]; then
+	log.error "Missing ZFS Manager Vite assets in: $zfs_manager_ui_assets_path"
+	exit 1
+fi
+zfs_manager_ui_assets_path="$(realpath -- "$zfs_manager_ui_assets_path")"
 
 package_root="$output_dir/${package_name}_${package_version}_${package_arch}.root"
 deb_path="$output_dir/${package_name}_${package_version}_${package_arch}.deb"
@@ -751,14 +872,15 @@ done
 
 package.copyTree "$package_template_dir/usr/share" "$package_root/usr/share"
 gzip -n -9 "$package_root/usr/share/doc/$package_name/changelog.Debian"
-mv "$package_root/usr/share/doc/$package_name/changelog.Debian.gz" \
-	"$package_root/usr/share/doc/$package_name/changelog.gz"
 
 package.copyTree "$LITE_NAS_REPO_ROOT/configs" "$package_root/usr/libexec/lite-nas/configs"
 package.copyTree "$LITE_NAS_REPO_ROOT/scripts/config" "$package_root/usr/libexec/lite-nas/scripts/config"
 package.copyTree "$LITE_NAS_REPO_ROOT/scripts/helpers" "$package_root/usr/libexec/lite-nas/scripts/helpers"
 package.copyTree "$LITE_NAS_REPO_ROOT/scripts/deploy" "$package_root/usr/libexec/lite-nas/scripts/deploy"
 package.copyTree "$LITE_NAS_REPO_ROOT/scripts/runtime" "$package_root/usr/libexec/lite-nas/scripts/runtime"
+# Local validation can create Python bytecode beside deploy helpers; it is not package source.
+find "$package_root/usr/libexec/lite-nas" -type d -name __pycache__ -prune -exec rm -r -- {} +
+find "$package_root/usr/libexec/lite-nas" -type f -name '*.pyc' -delete
 install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/deploy-configs.sh"
 install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/install-runtime-dependencies.sh" \
@@ -773,6 +895,7 @@ install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-user-password.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-user-password.sh"
 install -D -m 0755 "$auth_service_binary_path" \
 	"$package_root/usr/libexec/lite-nas/auth-service"
+install -D -m 0644 -- "$auth_service_image_archive_path" "$package_root/usr/libexec/lite-nas/auth-service-image.tar"
 install -D -m 0755 "$rbac_service_binary_path" \
 	"$package_root/usr/libexec/lite-nas/rbac-service"
 install -D -m 0755 "$system_logging_manager_binary_path" \
@@ -859,6 +982,11 @@ install -D -m 0755 "$antivirus_binary_path" "$package_root/usr/libexec/lite-nas/
 install -D -m 0755 "$system_service_monitor_binary_path" "$package_root/usr/libexec/lite-nas/system-service-monitor"
 install -D -m 0755 "$service_watchdog_binary_path" "$package_root/usr/libexec/lite-nas/service-watchdog"
 install -D -m 0755 "$services_manager_binary_path" "$package_root/usr/libexec/lite-nas/services-manager"
+install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
+install -D -m 0755 -- "$zfs_manager_binary_path" "$package_root/usr/libexec/lite-nas/zfs-manager"
+install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-manager-image.tar"
+install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/lite-nas/users-manager"
+install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/users-manager-image.tar"
 install -D -m 0755 "$session_manager_binary_path" "$package_root/usr/libexec/lite-nas/session-manager"
 install -D -m 0755 "$journal_manager_binary_path" "$package_root/usr/libexec/lite-nas/journal-manager"
 install -D -m 0755 "$usb_manager_binary_path" "$package_root/usr/libexec/lite-nas/usb-manager"
@@ -876,6 +1004,18 @@ adminPanelAssets.installFlat \
 	"$package_root/usr/share/lite-nas/web-gateway/assets"
 package.copyTree "$file_explorer_assets_path" \
 	"$package_root/usr/share/lite-nas/file-explorer"
+package.copyTree "$docker_manager_ui_assets_path" \
+	"$package_root/usr/share/lite-nas/docker-manager"
+install -D -m 0644 "$LITE_NAS_REPO_ROOT/apps/docker-manager/nginx/docker-manager.conf" \
+	"$package_root/usr/share/lite-nas/docker-manager/nginx/docker-manager.conf"
+package.copyTree "$users_manager_ui_assets_path" \
+	"$package_root/usr/share/lite-nas/users-manager"
+install -D -m 0644 "$LITE_NAS_REPO_ROOT/apps/users-manager/nginx/users-manager.conf" \
+	"$package_root/usr/share/lite-nas/users-manager/nginx/users-manager.conf"
+package.copyTree "$zfs_manager_ui_assets_path" \
+	"$package_root/usr/share/lite-nas/zfs-manager"
+install -D -m 0644 "$LITE_NAS_REPO_ROOT/apps/zfs-manager/nginx/zfs-manager.conf" \
+	"$package_root/usr/share/lite-nas/zfs-manager/nginx/zfs-manager.conf"
 install -D -m 0644 \
 	"$LITE_NAS_REPO_ROOT/packaging/debian/lite-nas-file-explorer/nginx/file-explorer.conf" \
 	"$package_root/usr/share/lite-nas/file-explorer/nginx/file-explorer.conf"
@@ -906,6 +1046,8 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/system-service-monitor" \
 	"$package_root/usr/libexec/lite-nas/service-watchdog" \
 	"$package_root/usr/libexec/lite-nas/services-manager" \
+	"$package_root/usr/libexec/lite-nas/zfs-manager" \
+	"$package_root/usr/libexec/lite-nas/users-manager" \
 	"$package_root/usr/libexec/lite-nas/session-manager" \
 	"$package_root/usr/libexec/lite-nas/journal-manager" \
 	"$package_root/usr/libexec/lite-nas/usb-manager" \

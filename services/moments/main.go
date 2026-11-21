@@ -18,6 +18,7 @@ import (
 	sharedconfig "lite-nas/shared/config"
 	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/fileio"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/servicetoken"
 
@@ -272,7 +273,7 @@ func run(ctx context.Context, path string) error {
 	}
 	server := &http.Server{
 		Addr:              cfg.HTTP.Address,
-		Handler:           newRouterWithScanManager(auth, cfg.CookieDomain, store, files, cfg.ThumbnailDir, cfg.WorkingDir, infra.Client, scans),
+		Handler:           auditDeniedRequests(newRouterWithScanManager(auth, cfg.CookieDomain, store, files, cfg.ThumbnailDir, cfg.WorkingDir, infra.Client, scans), infra.Logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		// Semantic queries may wait behind one serialized resident-model request.
@@ -293,6 +294,34 @@ func run(ctx context.Context, path string) error {
 	case err := <-results:
 		return err
 	}
+}
+
+// auditStatusWriter records only the HTTP status for a security audit entry.
+type auditStatusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+// WriteHeader retains the status while preserving the original response.
+func (writer *auditStatusWriter) WriteHeader(status int) {
+	writer.status = status
+	writer.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap preserves access to the original writer for HTTP response controllers.
+func (writer *auditStatusWriter) Unwrap() http.ResponseWriter {
+	return writer.ResponseWriter
+}
+
+// auditDeniedRequests logs rejected access without request paths or credentials.
+func auditDeniedRequests(next http.Handler, log logger.Logger) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		observed := &auditStatusWriter{ResponseWriter: writer}
+		next.ServeHTTP(observed, request)
+		if observed.status == http.StatusUnauthorized || observed.status == http.StatusForbidden {
+			log.Warn("security_audit event=http_access_denied", "status", observed.status)
+		}
+	})
 }
 
 // newRouter mounts the shared browser session flow for the Moments shell.

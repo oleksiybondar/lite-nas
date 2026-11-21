@@ -36,6 +36,12 @@ func (d *recordingDocker) action(_ context.Context, action, id string) error {
 	return nil
 }
 
+// create records an authorized container creation request.
+func (d *recordingDocker) create(_ context.Context, request contract.CreateRequest) error {
+	d.actionName, d.id = "create", request.Image
+	return nil
+}
+
 // newTestManager supplies a real verifier and an in-memory Docker boundary.
 func newTestManager(t *testing.T, roles []string) (*manager, string, *recordingDocker) {
 	t.Helper()
@@ -103,7 +109,7 @@ func TestRegisterBindsEveryDockerRPC(t *testing.T) {
 		got = append(got, subject)
 	}
 	sort.Strings(got)
-	want := []string{contract.ContainersSubject, contract.ImagesSubject, contract.StartSubject, contract.StopSubject, contract.RemoveSubject, contract.DeleteImageSubject}
+	want := []string{contract.ContainersSubject, contract.ImagesSubject, contract.StartSubject, contract.StopSubject, contract.RemoveSubject, contract.DeleteImageSubject, contract.PruneContainersSubject, contract.PruneImagesSubject, contract.CreateSubject}
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("registered subjects = %v", got)
@@ -120,6 +126,16 @@ func TestDockerRoleAuthorizesInventory(t *testing.T) {
 	response, err := m.handle(ctx, messagingtest.MustEnvelope(t, contract.ListRequest{AccessToken: token}), "containers")
 	if err != nil || len(response.(contract.ContainersResponse).Containers) != 1 {
 		t.Fatalf("inventory = %#v, %v", response, err)
+	}
+}
+
+// TestCreateRejectsMalformedImageBeforeQueueing verifies the NATS create boundary.
+// Requirements: docker-manager/FR-008, docker-manager/SR-002.
+func TestCreateRejectsMalformedImageBeforeQueueing(t *testing.T) {
+	m, token, docker := newTestManager(t, []string{"docker"})
+	_, err := m.handle(t.Context(), messagingtest.MustEnvelope(t, contract.CreateRequest{AccessToken: token, Image: "--bad", RestartPolicy: "no"}), "create")
+	if err == nil || docker.actionName != "" {
+		t.Fatalf("invalid image reached Docker: error=%v action=%q", err, docker.actionName)
 	}
 }
 

@@ -115,6 +115,28 @@ validate_sudoers_drop_ins() {
 }
 
 log.pushTask "Deploying etc configs"
+# postinst reaches this entrypoint through deploy-package-runtime. Migrate
+# before copying packaged configs, which would otherwise create rules.d and
+# make the one-time migration skip the existing monolithic rules.json.
+for rule_service in log-analysis security-automation operational-safety-automation; do
+	legacy_rules="$target_dir/lite-nas/$rule_service/rules.json"
+	packaged_rules="$source_dir/lite-nas/$rule_service/rules.d"
+	dropin_rules="$target_dir/lite-nas/$rule_service/rules.d"
+	if [ -f "$legacy_rules" ] && [ ! -d "$dropin_rules" ]; then
+		case "$rule_service" in
+		log-analysis)
+			if ! grep -q '"rsyslog_auth"' "$legacy_rules"; then
+				python3 "$SCRIPT_DIR/deploy/merge-security-action-rules.py" log-analysis "$legacy_rules" "$packaged_rules"
+			fi
+			;;
+		security-automation)
+			python3 "$SCRIPT_DIR/deploy/merge-security-action-rules.py" security-automation "$legacy_rules" "$packaged_rules"
+			;;
+		esac
+	fi
+	python3 "$SCRIPT_DIR/deploy/migrate-rule-dropins.py" \
+		"$legacy_rules" "$packaged_rules" "$dropin_rules"
+done
 security_monitor_saved="$(mktemp -d)"
 service_configs_saved="$(mktemp -d)"
 backup_specs_saved="$(mktemp -d)"
@@ -132,6 +154,9 @@ for config_file in "$target_dir/lite-nas/"*.conf; do
 done
 if [ -d "$target_dir/lite-nas/log-analysis" ]; then
 	cp -a "$target_dir/lite-nas/log-analysis" "$security_monitor_saved/log-analysis"
+fi
+if [ -d "$target_dir/lite-nas/security-automation" ]; then
+	cp -a "$target_dir/lite-nas/security-automation" "$security_monitor_saved/security-automation"
 fi
 if [ -d "$target_dir/lite-nas/operational-safety-automation" ]; then
 	cp -a "$target_dir/lite-nas/operational-safety-automation" "$security_monitor_saved/operational-safety-automation"
@@ -169,6 +194,9 @@ done
 if [ -d "$security_monitor_saved/log-analysis" ]; then
 	cp -a "$security_monitor_saved/log-analysis" "$target_dir/lite-nas/"
 fi
+if [ -d "$security_monitor_saved/security-automation" ]; then
+	cp -a "$security_monitor_saved/security-automation" "$target_dir/lite-nas/"
+fi
 if [ -d "$security_monitor_saved/operational-safety-automation" ]; then
 	cp -a "$security_monitor_saved/operational-safety-automation" "$target_dir/lite-nas/"
 fi
@@ -186,6 +214,10 @@ log.popTask
 
 # visudo checks the live sudoers include directory ownership during validation.
 deploy.normalizeEtcPermissions "$target_dir"
+
+if [ "$target_dir" = /etc ]; then
+	deploy.refreshDockerAideRules
+fi
 
 validate_sudoers_drop_ins "$target_dir/sudoers.d"
 

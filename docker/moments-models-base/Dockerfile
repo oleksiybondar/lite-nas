@@ -1,4 +1,4 @@
-FROM ubuntu:26.04
+FROM lite-nas/lite-nas-base:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments models base" \
@@ -17,10 +17,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 COPY models/base-requirements.txt /tmp/requirements.txt
 
+USER 0:0
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y ca-certificates=20260816ubuntu0.26.04.2 python3=3.14.3-0ubuntu2 python3-pip=25.1.1+dfsg-1ubuntu2 python3-venv=3.14.3-0ubuntu2 python3-numpy=1:2.3.5+ds-3ubuntu1 passwd=1:4.17.4-2ubuntu3 \
-    && groupadd --gid 10001 moments-model \
-    && useradd --uid 10001 --gid moments-model --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moments-model \
+    && apt-get install --no-install-recommends -y python3=3.14.3-0ubuntu2 python3-pip=25.1.1+dfsg-1ubuntu2 python3-venv=3.14.3-0ubuntu2 python3-numpy=1:2.3.5+ds-3ubuntu1 \
+    && sed -i 's/^lite-nas:/moments-model:/' /etc/passwd /etc/group \
     && python3 -m venv --system-site-packages /opt/lite-nas-models \
     && /opt/lite-nas-models/bin/pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
@@ -29,4 +29,4 @@ RUN apt-get update \
     && /opt/lite-nas-models/bin/pip --version \
     && /opt/lite-nas-models/bin/python -c 'import huggingface_hub, nats, numpy, onnxruntime, transformers'
 
-USER 10001:10001
+USER moments-model:moments-model

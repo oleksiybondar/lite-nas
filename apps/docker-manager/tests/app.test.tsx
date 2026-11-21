@@ -1,5 +1,5 @@
 import { languageStorageKey } from "@lite-nas/language";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
 
@@ -145,6 +145,52 @@ test("refresh is an accessible icon action", async () => {
   stubGateway("docker");
   render(<App />);
   expect(await screen.findByRole("button", { name: "Refresh" })).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-007.
+test("cleanup does not call Docker until confirmed", async () => {
+  stubGateway("docker");
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => false),
+  );
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Clean up stopped containers" }));
+  expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).endsWith("/prune"))).toBe(false);
+});
+
+// Requirements: docker-manager/FR-008.
+test("container view opens the create form", async () => {
+  stubGateway("docker");
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create container" }));
+  expect(screen.getByRole("textbox", { name: "Image reference" })).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-008.
+test("create form sends a selected image", async () => {
+  stubGateway("docker");
+  const inventoryFetch = fetch;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) =>
+    String(input) === "/api/docker/containers" && options?.method === "POST"
+      ? Response.json({ success: true, completed: true })
+      : inventoryFetch(input, options),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create container" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Image reference" }), {
+    target: { value: "example/image:latest" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create and start" }));
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(
+        ([path, options]) =>
+          String(path) === "/api/docker/containers" && options?.method === "POST",
+      ),
+    ).toBe(true),
+  );
 });
 
 // Requirements: docker-manager/IR-003.

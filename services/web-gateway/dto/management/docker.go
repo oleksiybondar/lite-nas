@@ -17,6 +17,37 @@ type DockerImageInput struct {
 	ID string `path:"id" minLength:"71" maxLength:"71" pattern:"^sha256:[a-f0-9]{64}$"`
 }
 
+// DockerCreateInput validates one container creation request at the HTTP boundary.
+type DockerCreateInput struct {
+	Body DockerCreateBody
+}
+
+// DockerCreateBody contains the user-selected image and detached run settings.
+type DockerCreateBody struct {
+	Image         string            `json:"image" minLength:"1" maxLength:"255" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$"`
+	Name          string            `json:"name" maxLength:"128" pattern:"^$|^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"`
+	Command       []string          `json:"command" maxItems:"32"`
+	Environment   []string          `json:"environment" maxItems:"64"`
+	Ports         []DockerPortBody  `json:"ports" maxItems:"32"`
+	Mounts        []DockerMountBody `json:"mounts" maxItems:"32"`
+	RestartPolicy string            `json:"restart_policy" enum:"no,always,unless-stopped,on-failure"`
+	Interactive   bool              `json:"interactive"`
+}
+
+// DockerPortBody bounds one published host port and its container destination.
+type DockerPortBody struct {
+	Host      uint16 `json:"host" minimum:"1"`
+	Container uint16 `json:"container" minimum:"1"`
+	Protocol  string `json:"protocol" enum:"tcp,udp"`
+}
+
+// DockerMountBody bounds one selected host path or named volume mount.
+type DockerMountBody struct {
+	Source   string `json:"source" minLength:"1" maxLength:"255"`
+	Target   string `json:"target" minLength:"1" maxLength:"255" pattern:"^/"`
+	ReadOnly bool   `json:"read_only"`
+}
+
 // DockerContainersOutput returns the complete container inventory.
 type DockerContainersOutput struct{ Body DockerContainersBody }
 

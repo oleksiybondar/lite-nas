@@ -1,0 +1,49 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-auth-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include <abstractions/authentication>
+
+  capability chown,
+  capability dac_override,
+
+  /usr/libexec/lite-nas/auth-service ix,
+  /usr/lib/** mr,
+  /lib/** mr,
+  /etc/ rw,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/shadow rwk,
+  /etc/.pwd.lock rwk,
+  /etc/.pam.shadow* rwk,
+  /etc/nshadow rwk,
+  /etc/pam.d/** r,
+  /etc/security/** r,
+  /etc/security/opasswd rwk,
+  /etc/lite-nas/auth.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-auth-service/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.{crt,key} r,
+  /var/cache/cracklib/ r,
+  /var/cache/cracklib/cracklib_dict.{hwm,pwd,pwi} r,
+  /var/lib/faillock/ rw,
+  /var/lib/faillock/** rwk,
+  /var/lib/lite-nas-auth/ rw,
+  /var/lib/lite-nas-auth/lockdown.json rwk,
+  /var/lib/lite-nas-auth/.lockdown-* rwk,
+  /var/lib/lite-nas-auth/caption-grants.json rwk,
+  /var/lib/lite-nas-auth/.caption-grants-* rwk,
+  /var/log/lite-nas/auth-service.log rw,
+  /dev/null rw,
+  /dev/stdout w,
+  /dev/stderr w,
+  network inet stream,
+  network inet6 stream,
+
+  include if exists <local/usr.libexec.lite-nas.auth-container>
+}

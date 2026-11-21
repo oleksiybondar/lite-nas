@@ -148,7 +148,7 @@ cd tests
 
 An existing installation may retain older configuration during local redeploys.
 The current authentication tests require `event_id_prefix` to be `secauth` in
-`/etc/lite-nas/log-analysis/rules.json`; a newly detected `SEC_...` event means
+`/etc/lite-nas/log-analysis/rules.d`; a newly detected `SEC_...` event means
 the installed rules still use the older prefix. Update that setting and restart
 `lite-nas-log-analysis` before rerunning. Historical stored IDs remain unchanged.
 The EICAR tests also require `ext4` in the installed Antivirus `scan.fs_types`
@@ -167,7 +167,7 @@ minute before alert polling starts.
 
 The gateway authorization and rule-list cases run against the normal installed
 service. The UFW and SSH effect cases require a dedicated test host with the
-relevant rules permanently enrolled in its installed `rules.json` and the
+relevant rules permanently enrolled in its installed `rules.d` and the
 service restarted. Set `LITENAS_AUTOMATION_ENROLLMENT=1` only after the host has
 verified `network_reconnaissance` (single scan alert, source IP block and exact
 rollback) and `repeated_sudo_denial` (SSH session attribution and one-way
@@ -178,7 +178,7 @@ passwordless `sudo -n /usr/sbin/ufw status` for read-only effect checks. The
 packaged host-changing candidate rules are disabled; the current service does
 not yet execute or restore host effects, so the effect suite remains gated
 until enrollment. The two alert-only startup defaults can be temporarily
-suspended and resumed through the operator UI without changing `rules.json`.
+suspended and resumed through the operator UI without changing `rules.d`.
 
 ## UI Page Objects
 

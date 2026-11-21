@@ -12,6 +12,69 @@ readability, maintenance, and consistent review quality.
 - Keep changes focused. Avoid mixing unrelated cleanup with feature work unless
   the cleanup is necessary to make the change correct and maintainable.
 
+## Docker Service Identity
+
+- Keep host service accounts, groups, and filesystem ACLs as the authority for
+  access to host resources. Container isolation adds a boundary but does not
+  replace those permissions.
+- Give each service image a corresponding named, non-root default account. At
+  runtime, resolve the dedicated host service account and pass its numeric UID
+  and primary GID with `docker run --user=UID:GID`. The image default protects
+  direct runs; the runtime IDs determine host ACL access. A fixed image account
+  does not provide name lookup for a different host-assigned UID.
+- Pass each required supplementary host group by numeric GID with
+  `--group-add=GID`. Include only groups needed for mounted files, devices, or
+  sockets. Resolve IDs when deploying so images do not assume host-assigned
+  system IDs are fixed.
+- Use `--userns host` when a container's numeric runtime UID/GID must match
+  host bind-mount ownership or ACLs, including the current service units.
+  This reduces user namespace isolation; document and review that tradeoff
+  and any container that must run as root or use other host namespaces or
+  elevated capabilities. See [docs/docker.md](docs/docker.md) for current
+  service mappings and exceptions.
+- Keep the systemd Docker launcher separate from the service process identity.
+  `User=` changes the Docker client identity, and `%U` in a system unit expands
+  to the systemd manager's UID, not that `User=` value. Do not grant ordinary
+  service accounts Docker socket access just to launch their containers.
+
+## Container Images and Process Lifecycle
+
+- Package each containerized application's executable, scripts, and runtime
+  dependencies in its image. Mount only host configuration, credentials, data,
+  devices, and sockets required at runtime; do not mount an application binary
+  from the host.
+- Extend the hardened `lite-nas/lite-nas-base` image for compatible service
+  images. Keep application packages and the named service account in the child
+  image. Record and review exceptions when a different base is necessary.
+- Run the application in the foreground. If an entrypoint script is needed,
+  make it end with `exec` of the application and pass arguments as separate
+  words. Do not daemonize, redirect the process's stdout or stderr, or use
+  Docker's interactive TTY flags for systemd services. An application logger
+  may separately write its configured host log file.
+- Keep `docker run` attached in the systemd unit so the Docker client exits
+  when the container exits and forwards its stdout/stderr and exit status to
+  systemd. A Docker logging driver controls any separate Docker log storage.
+- Write long `ExecStart=` Docker commands with systemd `\` line continuations.
+  Keep Docker options before the image reference and put application arguments
+  after it; omit application arguments when the image entrypoint and mounted
+  config already select the service behavior.
+- For application file logging, bind-mount only the required writable log file
+  under `/var/log/lite-nas`, create it on the host with the runtime account's
+  ownership (root for documented exceptions), reject non-regular files, repair
+  ownership and mode on upgrade, and allow only that path in AppArmor. Keep
+  stdout and stderr attached so startup failures and uncaught errors reach
+  the unit journal. Record handled service and RPC failures through the
+  application logger as well; a response sent to a caller is not a host log.
+- When adding a Docker image, wire its application audit log into Log Analysis:
+  add one `imfile` input and exact container-name forwarding condition to the
+  rsyslog drop-in, one file read grant to the rsyslog AppArmor include, and a
+  `syslog` read ACL after deployment creates or repairs the host log file.
+  Add a container-specific source and rules in Log Analysis `rules.d` for
+  security events the service actually emits. Keep unrelated errors out of
+  security alert rules, and verify an emitted event reaches its rule.
+- Follow the new-service steps in [docs/docker.md](docs/docker.md) for image,
+  deployment, AppArmor, backup/restore, and validation changes together.
+
 ## Modules and Runtime Wiring
 
 - Prefer a module-based construction approach for service wiring when bootstrap

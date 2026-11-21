@@ -13,14 +13,15 @@ import (
 	"time"
 
 	"lite-nas/services/auth/modules"
-	"lite-nas/services/auth/pamauth"
 	"lite-nas/services/auth/sessions"
 	"lite-nas/shared/authtoken"
 	sharedconfig "lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
 	authcontract "lite-nas/shared/contracts/auth"
 	rbaccontract "lite-nas/shared/contracts/rbac"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
+	"lite-nas/shared/pamauth"
 	"lite-nas/shared/roleauth"
 )
 
@@ -70,6 +71,7 @@ func run(ctx context.Context) error {
 		Client:            infra.Client,
 		Lockdown:          lockdown,
 		Conversations:     newPasswordConversations(ctx, pamServiceName, infra.Logger),
+		Log:               infra.Logger,
 	}
 	if err := lockdown.replayPending(ctx, infra.Client); err != nil {
 		return err
@@ -107,6 +109,7 @@ type authRuntime struct {
 	Client            messaging.Client
 	Lockdown          *lockdownStore
 	Conversations     *passwordConversations
+	Log               logger.Logger
 }
 
 type authTokenRuntime struct {
@@ -259,6 +262,11 @@ func registerUserRPCHandlers(server messaging.Server, runtimeDeps authRuntime) e
 	}
 	if err := server.RegisterRPC(authcontract.RevokeSessionRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
 		return handleRevokeSessionRPC(runtimeDeps, envelope)
+	}); err != nil {
+		return err
+	}
+	if err := server.RegisterRPC(authcontract.RevokeLoginSessionsRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		return handleRevokeLoginSessionsRPC(runtimeDeps, envelope)
 	}); err != nil {
 		return err
 	}
@@ -579,6 +587,19 @@ func handleRevokeSessionRPC(runtimeDeps authRuntime, envelope messaging.Envelope
 		return authcontract.RevokeSessionResponse{}, nil
 	}
 	return authcontract.RevokeSessionResponse{Revoked: runtimeDeps.RefreshStore.RevokeSession(request.SessionID)}, nil
+}
+
+// handleRevokeLoginSessionsRPC accepts a NATS-identity-restricted invalidation
+// before Users Manager changes or removes the host account.
+func handleRevokeLoginSessionsRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (authcontract.RevokeLoginSessionsResponse, error) {
+	var request authcontract.RevokeLoginSessionsRequest
+	if !decodeRPCRequest(envelope, &request, runtimeDeps.Validator) || runtimeDeps.RefreshStore == nil {
+		if runtimeDeps.Log != nil {
+			runtimeDeps.Log.Warn("security_audit event=account_session_revocation_rejected")
+		}
+		return authcontract.RevokeLoginSessionsResponse{}, nil
+	}
+	return authcontract.RevokeLoginSessionsResponse{OK: true, Revoked: runtimeDeps.RefreshStore.RevokeLoginSessions(request.Username)}, nil
 }
 
 // handleListSessionsRPC returns active login sessions to an administrator.

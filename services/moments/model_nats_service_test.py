@@ -4,6 +4,7 @@ import asyncio
 import base64
 import importlib.util
 import json
+import logging
 import pathlib
 import sys
 import types
@@ -62,6 +63,17 @@ class ModelCaptionSourceTests(unittest.TestCase):
             asyncio.run(module.read_caption_source(
                 FileReplyServer(b"image"), {"path": "/photos/../image.jpg", "grant": "g" * 43}
             ))
+
+
+class WorkerLoggingTests(unittest.TestCase):
+    """Verify the format used by dedicated model worker host log files."""
+
+    def test_worker_formats_rfc5424_warning(self):
+        """A warning becomes one RFC 5424 line with the worker identity."""
+        module = load_model_service()
+        record = logging.LogRecord("moments", logging.WARNING, __file__, 1, "warning", (), None)
+        output = module.WorkerLogFormatter("captions").format(record)
+        self.assertRegex(output, r"^<12>1 \S+ \S+ moments-captions \d+ - - warning$")
 
 
 if __name__ == "__main__":

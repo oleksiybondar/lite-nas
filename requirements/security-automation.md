@@ -86,7 +86,7 @@ repeated sudo denial, and repeated USB connection rules have targeted automatic 
 sequences publish security alerts without host effects. SSH and other generic network alerts do not prove direct HTTPS
 ingress. An authorized operator may request a scoped direct HTTPS UFW action. `integrity_service_disruption` is
 disabled. The UI and CLI may temporarily suspend or resume a startup-enabled rule in memory; they never write
-`rules.json`. An administrator changes persistent enablement manually and restarts the service, since AIDE monitors that
+`rules.d`. An administrator changes persistent enablement manually and restarts the service, since AIDE monitors that
 file.
 
 ### Temporary rule disablement
@@ -184,7 +184,7 @@ helper with a narrow validated request contract. No generic `sudo <configured ex
 
 The executable rule schema is documented in [Security Automation action and FSM
 reference](../docs/security-automation-reference.md) and packaged under
-`configs/etc/lite-nas/security-automation/rules.json`. The following earlier sketch remains a readability example only;
+`configs/etc/lite-nas/security-automation/rules.d`. The following earlier sketch remains a readability example only;
 use the packaged schema for actual configuration. `source_ip` is a named capture from alert text; a future structured
 alert field would be preferable.
 

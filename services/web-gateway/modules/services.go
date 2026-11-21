@@ -11,6 +11,8 @@ import (
 // as logically read-only by the runtime after construction.
 type Services struct {
 	DockerManagement   services.DockerManagementService
+	ZFSManagement      services.ZFSManagementService
+	UsersManagement    services.UsersManagementService
 	ServicesManagement services.ServicesManagementService
 	SessionsManagement services.SessionsManagementService
 	AuthSessions       services.AuthSessionsService
@@ -43,6 +45,8 @@ type Services struct {
 func NewServicesModule(client messaging.Client, authVerifier services.AccessTokenVerifier) Services {
 	return Services{
 		DockerManagement:   services.NewDockerManagementService(client),
+		ZFSManagement:      services.NewZFSManagementService(client),
+		UsersManagement:    services.NewUsersManagementService(client),
 		ServicesManagement: services.NewServicesManagementService(client),
 		SessionsManagement: services.NewSessionsManagementService(client),
 		AuthSessions:       services.NewAuthSessionsService(client),

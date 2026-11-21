@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"lite-nas/services/auth/modules"
-	"lite-nas/services/auth/pamauth"
 	"lite-nas/services/auth/sessions"
 	"lite-nas/shared/authtoken"
 	authcontract "lite-nas/shared/contracts/auth"
 	rbaccontract "lite-nas/shared/contracts/rbac"
 	"lite-nas/shared/messaging"
+	"lite-nas/shared/pamauth"
 	"lite-nas/shared/testutil/cryptotest"
 )
 
@@ -640,6 +640,7 @@ func TestRegisterRPCHandlersRegistersAuthSubjects(t *testing.T) {
 		authcontract.RefreshRPCSubject,
 		authcontract.LogoutRPCSubject,
 		authcontract.ValidateAccessTokenRPCSubject,
+		authcontract.RevokeLoginSessionsRPCSubject,
 		authcontract.ServiceTokenLoginRPCSubject,
 		authcontract.ServiceTokenRefreshRPCSubject,
 	} {

@@ -22,6 +22,8 @@ const (
 	ValidateAccessTokenRPCSubject = "auth.rpc.token.validate"
 	// RevokeSessionRPCSubject invalidates one browser login session.
 	RevokeSessionRPCSubject = "auth.rpc.session.revoke"
+	// RevokeLoginSessionsRPCSubject is published only by Users Manager.
+	RevokeLoginSessionsRPCSubject = "auth.rpc.session.revoke-login"
 	// RevokeMatchedSessionsRPCSubject is restricted to Security Automation's
 	// NATS identity and revokes only exact account-and-address matches.
 	RevokeMatchedSessionsRPCSubject = "auth.rpc.session.revoke-matched"

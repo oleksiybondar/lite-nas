@@ -4,7 +4,7 @@ These services form the implemented LiteNAS SIEM path: validated host records
 and observations feed detection rules, alert storage, and optional email
 delivery. The shipped rules and compiled plugins are the current scope. More
 rules and plugin types may be added in later releases after implementation and
-verification; the active rules file is preserved across upgrades.
+verification; active rule drop-ins are preserved across upgrades.
 
 ## Capability references
 
@@ -72,8 +72,8 @@ discards only records for this action; it does not stall host logging. The rsysl
 Log Analysis accepts a datagram only when the kernel-attached sender UID belongs to an account in
 `sender_users` (default `syslog,root`; missing accounts are skipped). It rejects unknown JSON fields, trailing
 data, NUL bytes, malformed timestamps and records longer than 4 KiB, then logs the rejection. Each `sources`
-entry in `rules.json` selects records by `facilities`, `inputs` and `programs`. Every non-empty list must match,
-and `format` (`auth` or `kernel`) chooses the compiled field extraction. The shipped `kernel` source selects
+entry in `rules.d` selects records by `facilities`, `inputs` and `programs`. Every non-empty list must match,
+and `format` (`auth`, `kernel`, or `access`) chooses the compiled field extraction. The shipped `kernel` source selects
 `inputs: ["imklog"]` rather than the `kern` facility, because local processes can claim a facility but not the
 input module. Authentication-facility records can still be written by any local process through `logger`, as
 with the previous file source.
@@ -86,7 +86,7 @@ is skipped.
 
 ### Rule and plugin configuration
 
-`rules.json` has three lists. A `source` selects forwarded rsyslog records; a
+`rules.d` has three lists. A `source` selects forwarded rsyslog records; a
 `rule` matches a source record and produces an observation; an `instance`
 applies one compiled FSM plugin to those observations. Add a rule that names an
 existing instance when its timing and key policy fit. Add another instance of
@@ -175,7 +175,7 @@ Log Analysis deployment (`deploy-all.sh`, `deploy-log-analysis.sh`, and the Debi
 and the rsyslogd AppArmor include as `root:root`. It then recreates the socket, starts the service, validates the
 full rsyslog configuration with `rsyslogd -N1`, reloads the rsyslogd profile when it is loaded, and restarts
 rsyslog. Active rules that still use the removed `rsyslog_auth` file source are moved to
-`rules.json.pre-rsyslog-socket` and replaced by the packaged default.
+`rules.json.pre-rsyslog-socket` and replaced by the packaged drop-ins.
 
 The shipped authentication rules, all critical and emailed unless noted:
 
@@ -209,13 +209,23 @@ host common stacks, including LiteNAS, SSH password authentication, login,
 su, and sudo password authentication. SSH public-key logins and sudo commands
 that skip password authentication do not create password failures.
 
+The Docker service audit rules are in `rules.d/docker-audit.json`. Each current
+container has a separate `imfile` input, an exact container-name tag, and a
+source that requires `local0`, `imfile`, and that tag. The service logs a fixed
+`security_audit event=...` marker when it rejects an authorization or validated
+request. The matching rule alerts once per rejection burst with a one-minute
+cooldown. rsyslog reads only the listed host log files through its AppArmor
+include and `syslog` read ACLs. These rules do not treat ordinary application
+errors as security incidents.
+
 The Log Analysis rules count the one `pam_faillock` record emitted when a new
 lockout begins. Rejected retries during an existing lockout are not counted.
 The fifth-lockout rule resets its count if 75 minutes elapse before the fifth
-lockout. Existing installed rule files
-are preserved during deployment; merge the two new instances and rules from
-the packaged `rules.json` into the active file to enable these alerts on an
-existing installation. A CIS/OpenSCAP result depends on the selected
+lockout. The first package upgrade from `rules.json` migrates existing settings
+to `rules.d`, adds newly packaged rules, and archives the old file as
+`rules.json.pre-dropins`. Later upgrades preserve installed drop-ins, so new
+IDs added to an existing subsystem file still need operator review. A
+CIS/OpenSCAP result depends on the selected
 distribution benchmark and the installed host configuration. For example,
 the Ubuntu 24.04 CIS OpenSCAP profile requires a 14-character minimum and no
 more than four failures before lockout, so the requested nine-character and
@@ -228,7 +238,7 @@ are tuned. The kernel prints its taint notice only once per boot, and out-of-tre
 boot, so a later unsigned module would not be reported.
 
 To process more records, extend the selection condition in the rsyslog drop-in, add a matching source and rules
-to the active `rules.json`, then restart rsyslog and Log Analysis. Records that no source selects are ignored.
+to the active `rules.d` directory, then restart rsyslog and Log Analysis. Records that no source selects are ignored.
 
 Network Security receives the separate, validated `network.security.events.firewall_attempt` event
 for each UFW blocked TCP probe selected from trusted `imklog` records. Three
@@ -293,7 +303,7 @@ Monitor event IDs follow the resources monitor's readable prefix and eight-digit
 `sysmnt_00000001` for mounts, `syssvc_00000001` for service availability,
 `secauth_00000001` for authentication, `secusb_00000001` for USB devices, `secav_00000001` for antivirus,
 and `secnet_00000001` for network scans.
-Log Analysis uses the configurable `event_id_prefix` in `rules.json` (shipped as `secauth`); an instance may
+Log Analysis uses the configurable `event_id_prefix` in `rules.d` (shipped as `secauth`); an instance may
 override it with its own `event_id_prefix` (shipped as `secusb` for USB devices). One counter is shared across
 detector instances. Counters use the existing startup-time seed
 and are volatile; they do not guarantee uniqueness across restarts. Mount correlation is kept
@@ -307,11 +317,16 @@ the binaries, NATS and auth identity certificates, dedicated users, systemd unit
 exact Watchdog sudoers drop-in. ClamAV and USBGuard are package dependencies because the default deployment
 enables Antivirus and protects USBGuard. Service `.conf` files and the live Log Analysis rules preserve
 administrator edits across local deploys and Debian package upgrades. The packaged default is
-`configs/etc/lite-nas/log-analysis/rules.json`; the active rules are
-`/etc/lite-nas/log-analysis/rules.json`. Edit the active JSON file to add or change audit detections, then
+`configs/etc/lite-nas/log-analysis/rules.d`; the active rules are
+`/etc/lite-nas/log-analysis/rules.d`. Edit the relevant subsystem JSON drop-in to add or change audit detections, then
 restart Log Analysis with `sudo systemctl restart lite-nas-log-analysis.service`. On a fresh install, deployment
-copies the packaged default into `/etc`; on later deployments, it leaves the active rules alone. To review a
-new packaged default against local rules, compare those two files before deciding whether to merge changes.
+copies the packaged drop-ins into `/etc`; later deployments preserve installed
+files and add newly packaged subsystem files. To review a new packaged rule,
+compare its drop-in with the installed file before merging changes.
+`common.json` holds the shared event ID prefix and source selectors. Other
+JSON files hold instances and detections by subsystem. Additional regular
+`*.json` files are loaded automatically at startup; duplicate IDs or invalid
+cross-file references stop startup.
 No embedded passwords or keys are in sample configs. Mount
 Monitor and System Service Monitor have the operator group needed for system alerts; Antivirus has operator and
 security groups; Watchdog, Log Analysis, and Network Security have the security group. Network Security runs

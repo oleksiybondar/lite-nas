@@ -10,7 +10,7 @@ separate Operational Safety CLI is not implemented.
 ## Packaged configuration
 
 The default `/etc/lite-nas/operational-safety-automation.conf` names
-`/etc/lite-nas/operational-safety-automation/rules.json`. Its packaged `rules` array is empty. The backup spec
+`/etc/lite-nas/operational-safety-automation/rules.d`. Its packaged `rules` array is empty. The backup spec
 selects the config and entire rules directory. Config deployment preserves an installed rules directory across
 updates. Startup accepts an empty rule set and leaves the host CPU policy unchanged.
 

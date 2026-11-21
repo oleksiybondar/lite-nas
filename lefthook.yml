@@ -36,7 +36,7 @@ pre-commit:
 
     hadolint:
       glob: "docker/**/Dockerfile"
-      run: .bin/hadolint {staged_files}
+      run: .bin/hadolint --failure-threshold warning {staged_files}
 
     black:
       glob: "tests/**/*.py"

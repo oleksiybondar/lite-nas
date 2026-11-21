@@ -162,6 +162,27 @@ func (s *Store) RevokeSession(sessionID string) bool {
 	return found
 }
 
+// RevokeLoginSessions atomically invalidates every active session for one login.
+// Users Manager calls this before changing or removing a local account.
+func (s *Store) RevokeLoginSessions(login string) int {
+	if login == "" {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make(map[string]struct{})
+	for hash, record := range s.records {
+		if record.Login == login {
+			delete(s.records, hash)
+			ids[record.SessionID] = struct{}{}
+		}
+	}
+	for id := range ids {
+		s.revokeLocked(id)
+	}
+	return len(ids)
+}
+
 // RevokeMatchedBrowserSessions atomically revokes active Admin Panel sessions
 // whose recorded login and client address both match verified evidence.
 func (s *Store) RevokeMatchedBrowserSessions(login, clientIP string) int {

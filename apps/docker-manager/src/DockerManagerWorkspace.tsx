@@ -1,8 +1,10 @@
 import { useLanguage } from "@lite-nas/language";
+import CleaningServicesIcon from "@mui/icons-material/CleaningServices";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import SearchIcon from "@mui/icons-material/Search";
 import {
   Alert,
+  Button,
   CircularProgress,
   IconButton,
   InputAdornment,
@@ -13,6 +15,7 @@ import {
 } from "@mui/material";
 import type { ReactElement } from "react";
 import { DockerContainerList } from "./DockerContainerList";
+import { DockerCreateDialog } from "./DockerCreateDialog";
 import { DockerImageList } from "./DockerImageList";
 import { useDockerManager } from "./DockerManagerContext";
 import type { DockerView } from "./schemas";
@@ -23,7 +26,7 @@ export const DockerManagerWorkspace = ({ view }: { view: DockerView }): ReactEle
   const { loading, errorKey, errorDetail } = useDockerManager();
   return (
     <Stack spacing={2} data-testid="docker-manager-workspace">
-      <DockerInventoryControls />
+      <DockerInventoryControls view={view} />
       {errorKey && (
         <Alert severity="error">
           {getLabel(errorKey)} {errorDetail}
@@ -36,11 +39,19 @@ export const DockerManagerWorkspace = ({ view }: { view: DockerView }): ReactEle
 };
 
 /** Keeps search and refresh input behavior with the inventory container. */
-const DockerInventoryControls = (): ReactElement => {
+const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement => {
   const { getLabel } = useLanguage();
-  const { search, setSearch, refresh, loading, busy } = useDockerManager();
+  const { search, setSearch, refresh, loading, busy, prune } = useDockerManager();
+  const confirmPrune = (kind: "containers" | "images" | "all"): void => {
+    const keys = {
+      containers: "docker.confirmPruneContainers",
+      images: "docker.confirmPruneImages",
+      all: "docker.confirmPruneAll",
+    };
+    if (window.confirm(getLabel(keys[kind]))) void prune(kind);
+  };
   return (
-    <Stack direction="row" spacing={1} alignItems="center">
+    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
       <TextField
         label={getLabel("docker.search")}
         name="dockerSearch"
@@ -69,6 +80,21 @@ const DockerInventoryControls = (): ReactElement => {
           </IconButton>
         </span>
       </Tooltip>
+      {view === "containers" && <DockerCreateDialog />}
+      <Button
+        startIcon={<CleaningServicesIcon />}
+        disabled={loading || busy}
+        onClick={() => confirmPrune(view)}
+      >
+        {getLabel(view === "images" ? "docker.pruneImages" : "docker.pruneContainers")}
+      </Button>
+      <Button
+        startIcon={<CleaningServicesIcon />}
+        disabled={loading || busy}
+        onClick={() => confirmPrune("all")}
+      >
+        {getLabel("docker.pruneAll")}
+      </Button>
     </Stack>
   );
 };

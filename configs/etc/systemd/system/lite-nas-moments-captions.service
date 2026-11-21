@@ -9,7 +9,33 @@ Type=simple
 User=root
 EnvironmentFile=/etc/lite-nas/moments-captions.env
 ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
-ExecStart=/usr/bin/docker run --rm --name lite-nas-moments-captions --label org.lite-nas.origin=lite-nas --init --network host --read-only --cap-drop=ALL --security-opt=no-new-privileges --security-opt=apparmor=lite-nas-moments-captions --pids-limit=64 --memory=2500m --memory-swap=2500m --cpus=1.0 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --group-add=${MODEL_GROUP_ID} --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro --volume /etc/lite-nas/certificates/transport/lite-nas-moments-captions:/etc/lite-nas/certificates/transport/lite-nas-moments-captions:ro --volume /usr/local/lib/lite-nas/moments/blip-model:/usr/local/lib/lite-nas/moments/blip-model:ro ${MODEL_IMAGE} captions
+# Config and transport trust/identity are read-only. The BLIP weights are
+# mounted read-only; media bytes arrive through File Service rather than a
+# host media mount. Only this worker's host log file is writable besides any
+# model state; attached Docker reports process output and exit.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-moments-captions \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-moments-captions \
+    --pids-limit=64 \
+    --memory=2500m \
+    --memory-swap=2500m \
+    --cpus=1.0 \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+    --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
+    --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-moments-captions:/etc/lite-nas/certificates/transport/lite-nas-moments-captions:ro \
+    --volume /usr/local/lib/lite-nas/moments/blip-model:/usr/local/lib/lite-nas/moments/blip-model:ro \
+    --volume /var/log/lite-nas/moments-captions.log:/var/log/lite-nas/moments-captions.log:rw \
+    ${MODEL_IMAGE} captions
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments-captions
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-moments-captions
 Restart=on-failure

@@ -261,8 +261,6 @@ for package_root in "${package_roots[@]}"; do
 		# Compress changelog to satisfy Lintian
 		if [ -f "$analysis_dir/usr/share/doc/lite-nas/changelog.Debian" ]; then
 			gzip -n -9 "$analysis_dir/usr/share/doc/lite-nas/changelog.Debian"
-			mv "$analysis_dir/usr/share/doc/lite-nas/changelog.Debian.gz" \
-				"$analysis_dir/usr/share/doc/lite-nas/changelog.gz"
 		fi
 
 		# Normalize permissions for Lintian (simulate dpkg-deb behavior)

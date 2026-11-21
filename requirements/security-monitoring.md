@@ -47,6 +47,14 @@ implementations and tests are the evidence for the current behavior.
   records to Log Analysis. A configured per-user FSM raises a critical security
   alert after 51 denials within five minutes and applies a 30-minute cooldown.
   Missing files and service failures do not count as denials.
+- **security-monitoring/FR-011 — Docker service audit:** Each long-running
+  Docker service writes a fixed security rejection marker to its dedicated host
+  log file. rsyslog reads that file through a `syslog` read ACL and its
+  file-specific AppArmor grant, tags the record with the exact container name,
+  and forwards it to Log Analysis. A container-specific source and rule report
+  explicit rejections with a one-minute cooldown; ordinary application errors
+  do not trigger these rules. New Docker services must add corresponding
+  rsyslog, AppArmor, deployment ACL, source, and rule entries.
 - **security-monitoring/IR-001 — Detection state machines:** Use the shared
   table-driven FSM implementation for configured detection lifecycles.
 - **security-monitoring/IR-002 — Lifecycle integration:** Producers retain an

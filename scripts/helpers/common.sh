@@ -13,6 +13,14 @@ fi
 COMMON_DIR="$(cd "$(dirname "$COMMON_SOURCE")" && pwd)"
 export LITE_NAS_REPO_ROOT="${LITE_NAS_REPO_ROOT:-$(cd "$COMMON_DIR/../.." && pwd)}"
 
+# Refresh AIDE's immutable image-layer inventory after an approved Docker
+# image load or build. The integrity deployment creates the drop-in directory
+# when AIDE is installed later in a local build flow.
+deploy.refreshDockerAideRules() {
+	[ -d /etc/aide/aide.conf.d ] || return 0
+	python3 "$LITE_NAS_REPO_ROOT/scripts/deploy/refresh-docker-aide-rules.py"
+}
+
 # shellcheck disable=SC1091
 source "$COMMON_DIR/logger.sh"
 # shellcheck disable=SC1091

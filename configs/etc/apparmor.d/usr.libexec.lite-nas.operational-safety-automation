@@ -10,7 +10,8 @@ profile /usr/libexec/lite-nas/operational-safety-automation flags=(attach_discon
 
   /usr/libexec/lite-nas/operational-safety-automation mrix,
   /etc/lite-nas/operational-safety-automation.conf r,
-  /etc/lite-nas/operational-safety-automation/rules.json r,
+  /etc/lite-nas/operational-safety-automation/rules.d/ r,
+  /etc/lite-nas/operational-safety-automation/rules.d/*.json r,
   /var/log/lite-nas/operational-safety-automation.log rw,
   /var/lib/lite-nas/operational-safety-automation/event-ids/ rw,
   /var/lib/lite-nas/operational-safety-automation/event-ids/** rwk,

@@ -11,6 +11,8 @@ import (
 // as logically read-only by the runtime after construction.
 type Controllers struct {
 	DockerManagement   controllers.DockerManagementController
+	ZFSManagement      controllers.ZFSManagementController
+	UsersManagement    controllers.UsersManagementController
 	ServicesManagement controllers.ServicesManagementController
 	SessionsManagement controllers.SessionsManagementController
 	AuthSessions       controllers.AuthSessionsController
@@ -53,6 +55,8 @@ func NewControllersModule(
 	}
 	return Controllers{
 		DockerManagement:   controllers.NewDockerManagementController(services.DockerManagement),
+		ZFSManagement:      controllers.NewZFSManagementController(services.ZFSManagement),
+		UsersManagement:    controllers.NewUsersManagementController(services.UsersManagement),
 		ServicesManagement: controllers.NewServicesManagementController(services.ServicesManagement),
 		SessionsManagement: controllers.NewSessionsManagementController(services.SessionsManagement),
 		AuthSessions:       controllers.NewAuthSessionsController(services.AuthSessions),

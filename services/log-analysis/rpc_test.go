@@ -47,7 +47,7 @@ func mustRulesEnvelope(t *testing.T) messaging.Envelope {
 // Requirements: security-monitoring/FR-001.
 // TestListRulesReturnsOperatorMetadata verifies a configured rule is presented with guidance.
 func TestListRulesReturnsOperatorMetadata(t *testing.T) {
-	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.json")
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
 	if err != nil {
 		t.Fatal(err)
 	}

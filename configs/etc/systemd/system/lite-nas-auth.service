@@ -1,52 +1,44 @@
 [Unit]
 Description=LiteNAS auth service
-After=network-online.target nats-server.service lite-nas-rbac.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-rbac.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
 User=root
-Group=root
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/auth-service
+Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:local
+# PAM password changes atomically replace host shadow files, so /etc is writable.
+# The named image account is overridden by host root only for host PAM access.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-auth \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CHOWN \
+    --cap-add=DAC_OVERRIDE \
+    --security-opt=apparmor=lite-nas-auth-container \
+    --user=0:0 \
+    --volume /etc:/etc:rw \
+    --volume /var/cache/cracklib:/var/cache/cracklib:ro \
+    --volume /var/lib/faillock:/var/lib/faillock:rw \
+    --volume /var/lib/lite-nas-auth:/var/lib/lite-nas-auth:rw \
+    --volume /var/log/lite-nas/auth-service.log:/var/log/lite-nas/auth-service.log:rw \
+    ${AUTH_SERVICE_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-auth
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-auth
 Restart=on-failure
 RestartSec=5s
-WorkingDirectory=/
-# PAM's unix_chkpwd helper needs its AppArmor profile transition.
+# PAM's unix_chkpwd helper requires its AppArmor profile transition.
 NoNewPrivileges=no
-PrivateDevices=yes
-PrivateTmp=yes
-ProtectClock=yes
-ProtectControlGroups=yes
-ProtectHome=yes
-ProtectHostname=yes
-ProtectKernelLogs=yes
-ProtectKernelModules=yes
-ProtectKernelTunables=yes
-ProtectProc=invisible
 ProtectSystem=strict
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-IPAddressDeny=any
-IPAddressAllow=127.0.0.1
-IPAddressAllow=::1
-RestrictNamespaces=yes
-RestrictRealtime=yes
-SystemCallArchitectures=native
-# PAM needs to read the account database and preserve shadow-file ownership
-# while replacing it with a temporary file during password changes.
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN
-AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN
-UMask=0027
-StateDirectory=lite-nas-auth
-StateDirectoryMode=0700
-ReadOnlyPaths=/etc/lite-nas
-# pam_unix creates and renames temporary files in /etc when updating passwords.
-ReadWritePaths=/etc /var/log/lite-nas/auth-service.log /var/lib/lite-nas-auth /var/lib/faillock
-StandardOutput=null
-StandardError=journal
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
 
 [Install]
 WantedBy=multi-user.target

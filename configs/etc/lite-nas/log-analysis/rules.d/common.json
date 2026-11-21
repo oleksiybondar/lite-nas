@@ -1,0 +1,23 @@
+{
+  "event_id_prefix": "secauth",
+  "sources": [
+    {
+      "id": "auth",
+      "format": "auth",
+      "facilities": ["auth", "authpriv"]
+    },
+    {
+      "id": "kernel",
+      "format": "kernel",
+      "inputs": ["imklog"]
+    },
+    {
+      "id": "file_access",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["file-service", "stream-service"]
+    }
+  ],
+  "instances": []
+}

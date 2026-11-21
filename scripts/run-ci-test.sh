@@ -33,6 +33,7 @@ scripts/ci/go-test-module.sh ./services/moments --with-coverage
 scripts/test-admin-panel.sh --with-coverage
 scripts/test-file-explorer.sh --with-coverage
 scripts/test-docker-manager-ui.sh
+scripts/test-users-manager-ui.sh
 scripts/test-security-tasks-ui.sh
 scripts/test-usbguard-ui.sh
 scripts/test-backup-restore-ui.sh

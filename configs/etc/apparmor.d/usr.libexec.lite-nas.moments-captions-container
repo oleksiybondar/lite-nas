@@ -26,6 +26,7 @@ profile lite-nas-moments-captions flags=(attach_disconnected,mediate_deleted) {
   /etc/lite-nas/certificates/transport/root-ca.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-moments-captions/client.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-moments-captions/client.key r,
+  /var/log/lite-nas/moments-captions.log rw,
   /etc/ssl/** r,
   /proc/** r,
   owner /proc/[0-9]*/task/[0-9]*/comm rw,

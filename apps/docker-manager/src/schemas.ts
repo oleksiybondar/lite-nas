@@ -47,3 +47,61 @@ export type DockerContainer = z.infer<typeof dockerContainersResponseSchema>["da
 
 /** Image item validated before rendering or reuse in an action. */
 export type DockerImage = z.infer<typeof dockerImagesResponseSchema>["data"][number];
+
+/** Validates run settings before they are sent to the gateway. */
+export const dockerCreatePayloadSchema = z.object({
+  image: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/)
+    .refine((value) => !value.includes("..")),
+  name: z
+    .string()
+    .max(128)
+    .regex(/^$|^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/),
+  command: z.array(z.string().min(1).max(1024)).max(32),
+  environment: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-zA-Z_][a-zA-Z0-9_]*=[^\r\n]*$/)
+        .max(4096),
+    )
+    .max(64),
+  ports: z
+    .array(
+      z.object({
+        host: z.number().int().min(1).max(65535),
+        container: z.number().int().min(1).max(65535),
+        protocol: z.enum(["tcp", "udp"]),
+      }),
+    )
+    .max(32),
+  mounts: z
+    .array(
+      z.object({
+        source: z
+          .string()
+          .min(1)
+          .max(255)
+          .refine(
+            (value) =>
+              !value.includes("..") &&
+              (value.startsWith("/") || /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(value)),
+          ),
+        target: z
+          .string()
+          .startsWith("/")
+          .max(255)
+          .refine((value) => !value.includes("..")),
+        read_only: z.boolean(),
+      }),
+    )
+    .max(32),
+  restart_policy: z.enum(["no", "always", "unless-stopped", "on-failure"]),
+  interactive: z.boolean(),
+});
+
+/** Browser payload for one new detached container. */
+export type DockerCreatePayload = z.infer<typeof dockerCreatePayloadSchema>;

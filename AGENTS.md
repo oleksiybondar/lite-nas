@@ -43,6 +43,61 @@ repository working style after explicit user instructions.
   silence a failing check unless the user explicitly asks for that. Fix the
   underlying code or configuration issue instead.
 
+## Containerized Service Identity
+
+- Preserve dedicated host service accounts and host ACLs when containerizing a
+  service. Give the service image a named, non-root default account, and run the
+  container with the host account's numeric UID and primary GID using
+  `--user=UID:GID`. A fixed image UID may differ from the host UID.
+- Resolve required supplementary host groups to numeric GIDs and pass each one
+  with `--group-add=GID`. Do not grant groups merely because the host account
+  belongs to them; grant those required for the container's mounted resources.
+- Keep image account names separate from host-assigned numeric IDs. Validate
+  that Docker user namespace settings preserve the intended host ACL mapping.
+  Use `--userns host` for services whose numeric runtime IDs must match host
+  bind-mount ownership and ACLs, and document that isolation tradeoff.
+  Record exceptions that require root, host namespaces, or elevated capabilities
+  in `docs/docker.md`.
+- Do not use systemd `%U` as the service UID in a system unit; it resolves to
+  the systemd manager's UID. Do not add ordinary service accounts to the host
+  `docker` group merely to run the Docker CLI; its socket grants broad host
+  control. Keep launcher identity and container process identity explicit.
+- Put containerized application code and runtime dependencies in the image,
+  using `lite-nas/lite-nas-base` for compatible services. Do not bind-mount the
+  application executable from the host. Document required base-image exceptions.
+- Keep the application in the foreground. An entrypoint script must `exec` the
+  application so signals and exit status propagate. Run Docker attached under
+  systemd, without `-i`, `-t`, or daemonizing the application; keep stdout and
+  stderr available to the unit journal.
+- Format long Docker `ExecStart=` commands with systemd `\` continuations.
+  Keep Docker options before the image reference and application arguments
+  after it; direct entrypoints need no extra arguments unless the app requires
+  them.
+- Mount individual application log files under `/var/log/lite-nas` when a
+  container's logger writes files. Create each host file with its runtime
+  account ownership (root for documented exceptions), reject non-regular
+  files, and repair ownership and mode on upgrades. Grant only that file path
+  in AppArmor. Keep stdout and stderr attached to the systemd journal as well.
+- Log handled service and RPC failures through the application logger without
+  recording request bodies or credentials. A caller-visible error response does
+  not itself create a host log entry.
+- For every new Docker service, add its host log file as an `imfile` input in
+  `configs/etc/rsyslog.d/30-lite-nas-log-analysis.conf`, forward its exact
+  container name, allow rsyslog to read only that file in its AppArmor include,
+  and grant the `syslog` account read ACL on deployment. Add a matching
+  container-specific source and rules under
+  `configs/etc/lite-nas/log-analysis/rules.d` for explicit security events.
+  Verify the event is actually logged; do not classify all service errors as
+  security incidents.
+- Include every new Docker image in the host AIDE image-content policy. Keep
+  containerd blobs covered by the AIDE drop-in, and refresh the generated
+  classic `overlay2` image-layer rules after image loads or builds. Verify that
+  the resulting rules select image content without selecting container
+  writable layers. Leave baseline acceptance to the operator.
+- Follow the "Adding another Dockerized service" steps in `docs/docker.md`
+  when adding or migrating an image; update its mount inventory and privilege
+  explanation with the unit, deploy, AppArmor, and backup changes.
+
 ## Go Service Workers and Messaging
 
 - Deploy each Go service as one OS process. Run independently scheduled work as

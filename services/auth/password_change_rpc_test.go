@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"lite-nas/services/auth/pamauth"
 	"lite-nas/shared/authtoken"
 	authcontract "lite-nas/shared/contracts/auth"
+	"lite-nas/shared/pamauth"
 )
 
 // TestPasswordChangeStartRejectsMissingConversationManager checks the RPC boundary.

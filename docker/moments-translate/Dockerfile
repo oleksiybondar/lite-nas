@@ -11,6 +11,8 @@ RUN /opt/lite-nas-models/bin/pip install --no-cache-dir --disable-pip-version-ch
 
 COPY translate_text.py translate_nats_service.py install_translation_models.py model_nats_service.py /opt/lite-nas/
 
-USER 10001:10001
+RUN sed -i 's/^moments-model:/lite-nas-moments-translate:/' /etc/passwd /etc/group
+
+USER lite-nas-moments-translate:lite-nas-moments-translate
 WORKDIR /opt/lite-nas
 ENTRYPOINT ["/opt/lite-nas-models/bin/python", "/opt/lite-nas/translate_nats_service.py"]

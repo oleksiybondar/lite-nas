@@ -17,6 +17,8 @@ RUN apt-get update \
 
 COPY caption_image.py install_caption_model.py model_nats_service.py /opt/lite-nas/
 
-USER 10001:10001
+RUN sed -i 's/^moments-model:/lite-nas-moments-captions:/' /etc/passwd /etc/group
+
+USER lite-nas-moments-captions:lite-nas-moments-captions
 WORKDIR /opt/lite-nas
 ENTRYPOINT ["/opt/lite-nas-models/bin/python", "/opt/lite-nas/model_nats_service.py"]

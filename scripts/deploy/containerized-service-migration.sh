@@ -192,6 +192,7 @@ install_images() {
 	# import synchronous so dependent services start only after Docker finishes.
 	load_images --archive "$archive"
 	docker image inspect "${images[@]}" >/dev/null
+	deploy.refreshDockerAideRules
 	for unit in "${stop_units[@]}"; do
 		if deploy.hasUsableSystemd && systemctl is-active --quiet "$unit"; then
 			systemctl stop "$unit"

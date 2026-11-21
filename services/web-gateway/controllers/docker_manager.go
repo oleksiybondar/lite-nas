@@ -8,6 +8,7 @@ import (
 
 	"lite-nas/services/web-gateway/dto/management"
 	"lite-nas/services/web-gateway/services"
+	contract "lite-nas/shared/contracts/dockermanager"
 )
 
 // DockerManagementController maps authorized HTTP calls to Docker manager RPCs.
@@ -79,4 +80,50 @@ func (c DockerManagementController) Remove(ctx context.Context, input *managemen
 // DeleteImage removes an image without force or parent pruning.
 func (c DockerManagementController) DeleteImage(ctx context.Context, input *management.DockerImageInput) (*management.ManagementActionOutput, error) {
 	return c.containerAction(ctx, input.ID, "delete-image")
+}
+
+// prune removes Docker objects in one selected category.
+func (c DockerManagementController) prune(ctx context.Context, kind string) (*management.ManagementActionOutput, error) {
+	token, err := managementToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.Prune(ctx, token, kind); err != nil {
+		slog.Error("Docker prune failed", "kind", kind, "error", err)
+		return nil, huma.Error502BadGateway("Docker cleanup failed")
+	}
+	return &management.ManagementActionOutput{Body: management.NewManagementActionBody()}, nil
+}
+
+// PruneContainers removes all stopped containers without deleting volumes.
+func (c DockerManagementController) PruneContainers(ctx context.Context, _ *management.ListInput) (*management.ManagementActionOutput, error) {
+	return c.prune(ctx, "containers")
+}
+
+// PruneImages removes images unused by any container.
+func (c DockerManagementController) PruneImages(ctx context.Context, _ *management.ListInput) (*management.ManagementActionOutput, error) {
+	return c.prune(ctx, "images")
+}
+
+// Create validates and starts a detached container using its selected image.
+func (c DockerManagementController) Create(ctx context.Context, input *management.DockerCreateInput) (*management.ManagementActionOutput, error) {
+	token, err := managementToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body := input.Body
+	ports := make([]contract.PortMapping, 0, len(body.Ports))
+	for _, port := range body.Ports {
+		ports = append(ports, contract.PortMapping{Host: port.Host, Container: port.Container, Protocol: port.Protocol})
+	}
+	mounts := make([]contract.BindMount, 0, len(body.Mounts))
+	for _, mount := range body.Mounts {
+		mounts = append(mounts, contract.BindMount{Source: mount.Source, Target: mount.Target, ReadOnly: mount.ReadOnly})
+	}
+	request := contract.CreateRequest{AccessToken: token, Image: body.Image, Name: body.Name, Command: body.Command, Environment: body.Environment, Ports: ports, Mounts: mounts, RestartPolicy: body.RestartPolicy, Interactive: body.Interactive}
+	if err := c.service.Create(ctx, request); err != nil {
+		slog.Error("Docker container creation failed", "error", err)
+		return nil, huma.Error502BadGateway("Docker container creation failed")
+	}
+	return &management.ManagementActionOutput{Body: management.NewManagementActionBody()}, nil
 }

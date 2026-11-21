@@ -5,6 +5,27 @@ This file tracks release-level changes for LiteNAS.
 The working format and guidance are documented in
 [docs/release-notes.md](docs/release-notes.md).
 
+## 0.39.0 - 2026-11-21
+
+### RL-0.39.0 Summary
+
+- Advanced the LiteNAS package baseline from 0.34.0 to 0.39.0.
+- Added Users Manager for host account inventory, creation, group and password
+  changes, and removal, with a separate Accounts UI and Web Gateway API.
+- Moved Auth Service into a confined Docker image while retaining host PAM for
+  authentication and its password change flow.
+
+### RL-0.39.0 Platform
+
+- Shared Go PAM code between Auth Service and Users Manager and added Docker,
+  systemd, AppArmor, deployment, and package wiring for the new service and UI.
+
+## 0.34.0 - 2026-11-20
+
+### RL-0.34.0 Summary
+
+- Advanced the LiteNAS package baseline from 0.29.0 to 0.34.0.
+
 ## 0.25.0 - 2026-11-17
 
 ### RL-0.25.0 Summary

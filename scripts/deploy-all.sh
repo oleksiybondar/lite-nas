@@ -59,6 +59,10 @@ source "$ENTRYPOINT_DIR/deploy/file-explorer.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/docker-manager-ui.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/zfs-manager-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/users-manager-ui.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/security-tasks-ui.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/usbguard-ui.sh"
@@ -76,6 +80,10 @@ source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
 source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/docker-manager.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/zfs-manager.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/users-manager.sh"
 
 auth_service_binary=""
 rbac_service_binary=""
@@ -111,6 +119,8 @@ moments_translate_image_tag=""
 admin_panel_assets=""
 file_explorer_assets=""
 docker_manager_ui_assets=""
+zfs_manager_ui_assets=""
+users_manager_ui_assets=""
 security_tasks_ui_assets=""
 usbguard_ui_assets=""
 backup_restore_ui_assets=""
@@ -123,6 +133,8 @@ system_service_monitor_binary=""
 service_watchdog_binary=""
 services_manager_binary=""
 docker_manager_binary=""
+zfs_manager_binary=""
+users_manager_binary=""
 session_manager_binary=""
 journal_manager_binary=""
 usb_manager_binary=""
@@ -174,6 +186,8 @@ Options:
   --admin-panel-assets PATH       Install existing admin-panel Vite build output.
   --file-explorer-assets PATH     Install existing File Explorer Vite build output.
   --docker-manager-ui-assets PATH Install existing Docker Manager Vite build output.
+  --zfs-manager-ui-assets PATH    Install existing ZFS Manager Vite build output.
+  --users-manager-ui-assets PATH  Install existing Users Manager Vite build output.
   --security-tasks-ui-assets PATH Install existing Security Tasks Vite build output.
   --usbguard-ui-assets PATH Install existing USBGuard Vite build output.
   --backup-restore-ui-assets PATH Install existing Backup and Restore Vite build output.
@@ -186,6 +200,8 @@ Options:
   --service-watchdog-binary PATH Install an existing service-watchdog binary.
   --services-manager-binary PATH Install an existing services-manager binary.
   --docker-manager-binary PATH Install an existing docker-manager binary.
+  --zfs-manager-binary PATH    Install an existing zfs-manager binary.
+  --users-manager-binary PATH  Install an existing users-manager binary.
   --session-manager-binary PATH Install an existing session-manager binary.
   --journal-manager-binary PATH Install an existing journal-manager binary.
   --usb-manager-binary PATH Install an existing usb-manager binary.
@@ -452,6 +468,22 @@ while [ "$#" -gt 0 ]; do
 		docker_manager_ui_assets="$2"
 		shift 2
 		;;
+	--zfs-manager-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --zfs-manager-ui-assets"
+			exit 2
+		fi
+		zfs_manager_ui_assets="$2"
+		shift 2
+		;;
+	--users-manager-ui-assets)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --users-manager-ui-assets"
+			exit 2
+		fi
+		users_manager_ui_assets="$2"
+		shift 2
+		;;
 	--security-tasks-ui-assets)
 		if [ -z "${2:-}" ]; then
 			log.error "Missing value for --security-tasks-ui-assets"
@@ -556,6 +588,22 @@ while [ "$#" -gt 0 ]; do
 			exit 2
 		fi
 		docker_manager_binary="$2"
+		shift 2
+		;;
+	--zfs-manager-binary)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --zfs-manager-binary"
+			exit 2
+		fi
+		zfs_manager_binary="$2"
+		shift 2
+		;;
+	--users-manager-binary)
+		if [ -z "${2:-}" ]; then
+			log.error "Missing value for --users-manager-binary"
+			exit 2
+		fi
+		users_manager_binary="$2"
 		shift 2
 		;;
 	--session-manager-binary)
@@ -680,7 +728,7 @@ deploy.hostManager.requireTools
 
 build.cleanLocalArtifactsOnce
 tmp_dir=""
-if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$docker_manager_ui_assets" ] || [ -z "$security_tasks_ui_assets" ] || [ -z "$usbguard_ui_assets" ] || [ -z "$backup_restore_ui_assets" ] || [ -z "$automation_ui_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
+if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$docker_manager_ui_assets" ] || [ -z "$zfs_manager_ui_assets" ] || [ -z "$users_manager_ui_assets" ] || [ -z "$security_tasks_ui_assets" ] || [ -z "$usbguard_ui_assets" ] || [ -z "$backup_restore_ui_assets" ] || [ -z "$automation_ui_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
 	tmp_dir="$(mktemp -d)"
 	trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -844,6 +892,15 @@ if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$syst
 		"$ENTRYPOINT_DIR/build-docker-manager-ui.sh" --output-dir="$tmp_dir/docker-manager-ui-assets"
 		docker_manager_ui_assets="$tmp_dir/docker-manager-ui-assets"
 	fi
+	if [ -z "$zfs_manager_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-zfs-manager-ui.sh" --output-dir="$tmp_dir/zfs-manager-ui-assets"
+		zfs_manager_ui_assets="$tmp_dir/zfs-manager-ui-assets"
+	fi
+
+	if [ -z "$users_manager_ui_assets" ]; then
+		"$ENTRYPOINT_DIR/build-users-manager-ui.sh" --output-dir="$tmp_dir/users-manager-ui-assets"
+		users_manager_ui_assets="$tmp_dir/users-manager-ui-assets"
+	fi
 
 	if [ -z "$security_tasks_ui_assets" ]; then
 		"$ENTRYPOINT_DIR/build-security-tasks-ui.sh" --output-dir="$tmp_dir/security-tasks-ui-assets"
@@ -903,6 +960,14 @@ fi
 if [ -z "$docker_manager_binary" ]; then
 	"$ENTRYPOINT_DIR/build-docker-manager-binary.sh" "--output=$tmp_dir/docker-manager"
 	docker_manager_binary="$tmp_dir/docker-manager"
+fi
+if [ -z "$zfs_manager_binary" ]; then
+	"$ENTRYPOINT_DIR/build-zfs-manager-binary.sh" "--output=$tmp_dir/zfs-manager"
+	zfs_manager_binary="$tmp_dir/zfs-manager"
+fi
+if [ -z "$users_manager_binary" ]; then
+	"$ENTRYPOINT_DIR/build-users-manager-binary.sh" "--output=$tmp_dir/users-manager"
+	users_manager_binary="$tmp_dir/users-manager"
 fi
 if [ -z "$session_manager_binary" ]; then
 	"$ENTRYPOINT_DIR/build-session-manager-binary.sh" "--output=$tmp_dir/session-manager"
@@ -1033,6 +1098,14 @@ log.pushTask "Configuring Docker Manager static app"
 deploy.dockerManagerUI.deploy "$docker_manager_ui_assets"
 log.popTask
 
+log.pushTask "Configuring ZFS Manager static app"
+deploy.zfsManagerUI.deploy "$zfs_manager_ui_assets"
+log.popTask
+
+log.pushTask "Configuring Users Manager static app"
+deploy.usersManagerUI.deploy "$users_manager_ui_assets"
+log.popTask
+
 log.pushTask "Configuring Security Tasks static app"
 deploy.securityTasksUI.deploy "$security_tasks_ui_assets"
 log.popTask
@@ -1112,6 +1185,14 @@ log.popTask
 
 log.pushTask "Deploying docker-manager service"
 deploy.dockerManager.deploy "$docker_manager_binary" "$should_start"
+log.popTask
+
+log.pushTask "Deploying zfs-manager service"
+deploy.zfsManager.deploy "$zfs_manager_binary" "$should_start"
+log.popTask
+
+log.pushTask "Deploying users-manager service"
+deploy.usersManager.deploy "$users_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying session-manager service"

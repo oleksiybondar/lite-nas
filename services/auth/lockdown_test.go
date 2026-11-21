@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"lite-nas/services/auth/pamauth"
 	authcontract "lite-nas/shared/contracts/auth"
 	"lite-nas/shared/messaging"
+	"lite-nas/shared/pamauth"
 )
 
 // lockdownClient records state-change events and can simulate transport loss.

@@ -12,6 +12,7 @@ import (
 
 	validation "github.com/go-playground/validator/v10"
 
+	sharedconfig "lite-nas/shared/config"
 	sharedloggingenum "lite-nas/shared/loggingmanager/enum"
 )
 
@@ -58,12 +59,17 @@ func LoadRules(files []string) ([]Rule, error) {
 	allRules := make([]Rule, 0, 8)
 
 	for _, file := range files {
-		fileRules, err := loadAndValidateRulesFile(file, validate)
+		paths, err := sharedconfig.RuleFiles(file)
 		if err != nil {
 			return nil, err
 		}
-
-		allRules = append(allRules, fileRules...)
+		for _, path := range paths {
+			fileRules, err := loadAndValidateRulesFile(path, validate)
+			if err != nil {
+				return nil, err
+			}
+			allRules = append(allRules, fileRules...)
+		}
 	}
 
 	return allRules, nil

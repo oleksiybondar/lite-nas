@@ -13,6 +13,7 @@ import (
 	"time"
 
 	detection "lite-nas/shared/automationdetection"
+	sharedconfig "lite-nas/shared/config"
 	contract "lite-nas/shared/contracts/operationalsafety"
 )
 
@@ -89,30 +90,24 @@ type compiledRule struct {
 
 // loadRules accepts an empty packaged rule set and validates each configured instance.
 func loadRules(path string) (map[string]*compiledRule, []string, error) {
-	data, err := os.ReadFile(path)
+	files, err := sharedconfig.RuleFiles(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(data) > 1024*1024 {
-		return nil, nil, errors.New("rules file exceeds 1 MiB")
+	var specs []ruleSpec
+	for _, file := range files {
+		fragment, err := readOperationalRulesFile(file)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", file, err)
+		}
+		specs = append(specs, fragment...)
 	}
-	var file struct {
-		Rules []ruleSpec `json:"rules"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
-		return nil, nil, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, nil, errors.New("trailing rules JSON")
-	}
-	if len(file.Rules) > 128 {
+	if len(specs) > 128 {
 		return nil, nil, errors.New("too many operational safety rules")
 	}
-	rules := make(map[string]*compiledRule, len(file.Rules))
-	order := make([]string, 0, len(file.Rules))
-	for _, spec := range file.Rules {
+	rules := make(map[string]*compiledRule, len(specs))
+	order := make([]string, 0, len(specs))
+	for _, spec := range specs {
 		if !ruleIDPattern.MatchString(spec.ID) || rules[spec.ID] != nil || spec.Enabled == nil || len(spec.Name) == 0 || len(spec.Name) > 128 || len(spec.Description) > 256 || len(spec.Explanation) > 2048 || len(spec.Mitigation) > 2048 || len(spec.Steps) == 0 || len(spec.Steps) > 64 {
 			return nil, nil, fmt.Errorf("invalid operational safety rule %q", spec.ID)
 		}
@@ -131,6 +126,29 @@ func loadRules(path string) (map[string]*compiledRule, []string, error) {
 	}
 	sort.Strings(order)
 	return rules, order, nil
+}
+
+// readOperationalRulesFile decodes one bounded rule fragment.
+func readOperationalRulesFile(path string) ([]ruleSpec, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 1024*1024 {
+		return nil, errors.New("rules file exceeds 1 MiB")
+	}
+	var file struct {
+		Rules []ruleSpec `json:"rules"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
+		return nil, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, errors.New("trailing rules JSON")
+	}
+	return file.Rules, nil
 }
 
 // validateStageGraph ties each protective stage to the immediately less restrictive rule.

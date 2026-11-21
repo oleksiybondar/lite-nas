@@ -1,2 +1,5 @@
 # Apply Debian's full metadata and checksum policy to LiteNAS-managed paths.
 LiteNASIntegrity = Full
+# Image bytes and symlink targets are stable across container starts. Do not
+# monitor Docker directory timestamps or ownership, which can change on pulls.
+LiteNASDockerImage = p+u+g+ftype+l+X+sha256

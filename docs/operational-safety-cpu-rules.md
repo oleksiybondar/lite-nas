@@ -2,8 +2,9 @@
 
 The [four-rule Raspberry Pi 5 example](examples/operational-safety-rpi-cpu-rules.json) links three protective
 stages and one normal record. It is **an example, not the installed default**. The packaged
-`/etc/lite-nas/operational-safety-automation/rules.json` contains `{"rules":[]}`. Choose caps supported by the
-actual host before copying the example into that file.
+`/etc/lite-nas/operational-safety-automation/rules.d` contains `common.json` with `{"rules":[]}`.
+Choose caps supported by the actual host before copying the example into a new JSON drop-in.
+The service loads every regular `*.json` file in `rules.d` at startup; `common.json` can hold rules shared by subsystems.
 
 ## Source events already defined by the monitors
 
@@ -112,7 +113,7 @@ The operator override prevents automatic CPU writes until the service restarts. 
 that triggered protection, so verify the live policy and host health first. The separate rule switch only
 controls future detections; it does not immediately change the cap.
 
-Copy the reviewed example to `/etc/lite-nas/operational-safety-automation/rules.json` and restart
+Copy the reviewed example to `/etc/lite-nas/operational-safety-automation/rules.d/raspberry-pi-cpu.json` and restart
 `lite-nas-operational-safety-automation.service` only when no automation task is active. Startup loads and
 validates the rules but does not set a CPU cap or recover old tasks. Existing alerts from before the restart
 are not replayed into a new task. The operator command also provides an explicit verified cap change after a

@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+
+	contract "lite-nas/shared/contracts/dockermanager"
 )
 
 // roundTripFunc supplies a deterministic Engine API without a Docker daemon.
@@ -21,6 +25,66 @@ func TestDockerClientUsesOnlyUnixSocket(t *testing.T) {
 	var version any
 	if err := docker.requestPath(t.Context(), http.MethodGet, "/version", &version); err == nil {
 		t.Fatal("missing Unix socket was accepted")
+	}
+}
+
+// TestCreatePullsMissingImage verifies that a public image can be used without a prior manual pull.
+// Requirements: docker-manager/FR-008.
+func TestCreatePullsMissingImage(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	seenPull := false
+	docker := dockerClient{http: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		status, body := http.StatusOK, `{}`
+		switch request.URL.Path {
+		case "/version":
+			body = `{"ApiVersion":"1.53"}`
+		case "/v1.53/images/example/image:latest/json":
+			status = http.StatusNotFound
+		case "/v1.53/images/create":
+			seenPull = request.URL.Query().Get("fromImage") == "example/image:latest"
+			body = `{"status":"pulled"}`
+		case "/v1.53/containers/create":
+			body = `{"Id":"` + id + `"}`
+		case "/v1.53/containers/" + id + "/start":
+		default:
+			t.Errorf("unexpected Docker API path: %s", request.URL.Path)
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}}
+	err := docker.create(t.Context(), contract.CreateRequest{Image: "example/image:latest", RestartPolicy: "no"})
+	if err != nil || !seenPull {
+		t.Fatalf("create = %v, pull = %t", err, seenPull)
+	}
+}
+
+// TestCreateSendsCommandArguments verifies Docker receives separate arguments rather than a shell command.
+// Requirements: docker-manager/FR-008.
+func TestCreateSendsCommandArguments(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	var created map[string]any
+	docker := dockerClient{http: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch request.URL.Path {
+		case "/version":
+			body = `{"ApiVersion":"1.53"}`
+		case "/v1.53/images/example/image:latest/json":
+		case "/v1.53/containers/create":
+			if err := json.NewDecoder(request.Body).Decode(&created); err != nil {
+				t.Fatal(err)
+			}
+			body = `{"Id":"` + id + `"}`
+		case "/v1.53/containers/" + id + "/start":
+		default:
+			t.Errorf("unexpected Docker API path: %s", request.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}}
+	request := contract.CreateRequest{Image: "example/image:latest", Environment: []string{"KEY=value"}, Command: []string{"run", "--flag"}, RestartPolicy: "unless-stopped", Interactive: true}
+	if err := docker.create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(created["Cmd"], []any{"run", "--flag"}) {
+		t.Fatalf("created command = %v", created["Cmd"])
 	}
 }
 
@@ -46,6 +110,8 @@ func dockerFixture(t *testing.T, onRequest func(*http.Request), liteNAS ...bool)
 		case "/v1.53/images/json":
 			body = `[{"Id":"` + imageID + `","RepoTags":["example:latest"],"Size":123` + labels + `}]`
 		case "/v1.53/containers/" + containerID + "/start", "/v1.53/containers/" + containerID + "/stop", "/v1.53/containers/" + containerID:
+			body = `{}`
+		case "/v1.53/containers/prune", "/v1.53/images/prune":
 			body = `{}`
 		}
 		if body == "" {
@@ -186,5 +252,29 @@ func TestDeleteUnusedImageUsesNonForceAPI(t *testing.T) {
 	})}}
 	if err := docker.action(context.Background(), "delete-image", id); err != nil || forced {
 		t.Fatalf("image delete = %v, force = %t", err, forced)
+	}
+}
+
+// TestPruneUsesSeparateDockerEndpoints verifies the all-unused image filter and stopped-container path.
+func TestPruneUsesSeparateDockerEndpoints(t *testing.T) {
+	for _, tc := range []struct{ action, path string }{
+		{"prune-containers", "/v1.53/containers/prune"},
+		{"prune-images", "/v1.53/images/prune"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			seen := false
+			docker := dockerFixture(t, func(request *http.Request) {
+				if request.URL.Path != tc.path {
+					return
+				}
+				seen = request.Method == http.MethodPost && (tc.action != "prune-images" || request.URL.Query().Get("filters") == `{"dangling":["false"]}`)
+			})
+			if err := docker.action(t.Context(), tc.action, ""); err != nil {
+				t.Fatal(err)
+			}
+			if !seen {
+				t.Fatal("expected prune request was not sent")
+			}
+		})
 	}
 }

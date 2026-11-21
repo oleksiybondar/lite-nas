@@ -1,0 +1,37 @@
+{
+  "rules": [
+    {
+      "id": "service_recovery_failure",
+      "name": "Repeated service recovery failure",
+      "description": "Watchdog and service availability alerts for one unit.",
+      "explanation": "Matches watchdog and service availability alerts for one unit within ten minutes. Reports failed recovery only; it does not stop or restart the service.",
+      "enabled": true,
+      "fsm": {
+        "type": "sequence",
+        "window": "10m",
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "unit_name",
+      "steps": [
+        {
+          "type": "system",
+          "id_prefix": "watchdog",
+          "message": {
+            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+          }
+        },
+        {
+          "type": "system",
+          "id_prefix": "syssvc",
+          "message": {
+            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+          }
+        }
+      ],
+      "action": {
+        "kind": "alert_only"
+      }
+    }
+  ]
+}

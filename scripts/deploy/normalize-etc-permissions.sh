@@ -76,7 +76,12 @@ deploy.normalizeLiteNAS() {
 	deploy.normalizePath 0640 "$litenas_sensor_monitor_config_file" "$(deploy.resolveUserGroupOwner "$litenas_sensor_monitor_runtime_user" "$litenas_group" "$litenas_config_owner")"
 	deploy.normalizePath 0644 "$litenas_sensor_names_file" "$litenas_config_owner"
 	deploy.normalizePath 0750 "$litenas_operational_safety_rules_dir" "$litenas_config_owner"
-	deploy.normalizePath 0640 "$litenas_operational_safety_rules_dir/rules.json" "$litenas_config_owner"
+	deploy.normalizePath 0750 "$litenas_operational_safety_rules_dir/rules.d" "$litenas_config_owner"
+	local operational_rule
+	for operational_rule in "$litenas_operational_safety_rules_dir/rules.d/"*.json; do
+		[ -f "$operational_rule" ] || continue
+		deploy.normalizePath 0640 "$operational_rule" "$litenas_config_owner"
+	done
 	deploy.normalizePath 0640 "$litenas_process_metrics_config_file" "$(deploy.resolveUserGroupOwner "$litenas_process_metrics_runtime_user" "$litenas_group" "$litenas_config_owner")"
 	deploy.normalizePath 0640 "$litenas_disk_metrics_config_file" "$(deploy.resolveUserGroupOwner "$litenas_disk_metrics_runtime_user" "$litenas_group" "$litenas_config_owner")"
 	deploy.normalizePath 0640 "$litenas_service_metrics_config_file" "$(deploy.resolveUserGroupOwner "$litenas_service_metrics_runtime_user" "$litenas_group" "$litenas_config_owner")"

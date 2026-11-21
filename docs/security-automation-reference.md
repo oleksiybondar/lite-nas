@@ -8,12 +8,13 @@ installed-system verification. SSH and generic network alerts do not prove direc
 ## Startup rule schema
 
 The service reads `/etc/lite-nas/security-automation.conf`. Its `[automation]` section requires `mode=strict` or
-`mode=permissive` and a clean absolute `rules_file` path. The packaged file is
-`/etc/lite-nas/security-automation/rules.json`. Sixteen packaged detectors are enabled at startup;
+`mode=permissive` and a clean absolute `rules_file` path. The packaged subsystem files are in
+`/etc/lite-nas/security-automation/rules.d`. Sixteen packaged detectors are enabled at startup;
 `integrity_service_disruption` remains visible but disabled because AIDE alerts do not identify a service unit. The
-horizontal-then-vertical scan rule is the only network rule with an automatic host effect. Deployment merges only the
-reviewed new and older action-rule shapes into installed rule files, preserves local settings, and leaves a
-`.pre-action-enrollment` backup on the host.
+horizontal-then-vertical scan rule is the only network rule with an automatic host effect. On upgrade, deployment
+migrates an installed monolithic file into subsystem drop-ins and preserves local rule values.
+Every regular `*.json` file in the directory is loaded at startup, including `common.json` for rules shared across
+subsystems. Duplicate IDs or malformed fragments stop startup.
 
 The JSON top level contains `rules`. Each rule has `id`, `name`, `description`, an optional `explanation` (up to 1024
 characters describing detection, intended protection, and effect availability), an explicit boolean `enabled`, `fsm`,
@@ -276,7 +277,7 @@ effects. `security-automation-cli disable RULE_ID` stops new matches until the s
 resumes a startup-enabled detector. Disabling an IP-block rule queues restoration of its active UFW incidents. A USB
 block stays in place when its detector is disabled, as requested; use `security-automation-cli rollback INCIDENT_ID` to
 restore that exact recorded device. Session termination and web-session revocation have no inverse. For a persistent
-switch, edit the installed `rules.json` and restart Security Automation.
+switch, edit the installed `rules.d` and restart Security Automation.
 
 The following commands apply and reverse **manual** changes. Replace example IP addresses, interface names, device IDs,
 session IDs, and unit names with values verified against the current host. Record the original state before changing it.

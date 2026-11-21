@@ -67,7 +67,13 @@ source "$PACKAGE_ROOT/scripts/deploy/litenas-integrity.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/security-monitor.sh"
 # shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/docker-manager.sh"
+# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
+# shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/zfs-manager.sh"
+# shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/users-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/restart-affected-services.sh"
 
@@ -96,7 +102,7 @@ deploy_runtime_files_without_start() {
 	local captions_image_tag=""
 	local vectors_image_tag=""
 	local translate_image_tag=""
-	deploy.authService.deploy "$PACKAGE_ROOT/auth-service" 0
+	deploy.authService.deploy "$PACKAGE_ROOT/auth-service" 0 "$PACKAGE_ROOT/auth-service-image.tar"
 	deploy.rbacService.deploy "$PACKAGE_ROOT/rbac-service" 0
 	deploy.systemLoggingManager.deploy "$PACKAGE_ROOT/system-logging-manager" 0
 	deploy.securityLoggingManager.deploy "$PACKAGE_ROOT/security-logging-manager" 0
@@ -138,6 +144,9 @@ deploy_runtime_files_without_start() {
 	deploy.securityMonitor.deploy "system-service-monitor" "$PACKAGE_ROOT/system-service-monitor" 0
 	deploy.securityMonitor.deploy "service-watchdog" "$PACKAGE_ROOT/service-watchdog" 0
 	deploy.hostManager.deploy "services-manager" "$PACKAGE_ROOT/services-manager" 0
+	deploy.dockerManager.deploy "" 0 "$PACKAGE_ROOT/docker-manager-image.tar"
+	deploy.zfsManager.deploy "$PACKAGE_ROOT/zfs-manager" 0 "$PACKAGE_ROOT/zfs-manager-image.tar"
+	deploy.usersManager.deploy "$PACKAGE_ROOT/users-manager" 0 "$PACKAGE_ROOT/users-manager-image.tar"
 	deploy.hostManager.deploy "session-manager" "$PACKAGE_ROOT/session-manager" 0
 	deploy.hostManager.deploy "journal-manager" "$PACKAGE_ROOT/journal-manager" 0
 	deploy.hostManager.deploy "usb-manager" "$PACKAGE_ROOT/usb-manager" 0
@@ -278,6 +287,9 @@ deploy.enableAndRefreshService "lite-nas-mount-monitor.service"
 deploy.enableAndRefreshService "lite-nas-antivirus.service"
 deploy.enableAndRefreshService "lite-nas-system-service-monitor.service"
 deploy.enableAndRefreshService "lite-nas-services-manager.service"
+deploy.enableAndRefreshService "lite-nas-docker-manager.service"
+deploy.enableAndRefreshService "lite-nas-zfs-manager.service"
+deploy.enableAndRefreshService "lite-nas-users-manager.service"
 deploy.enableAndRefreshService "lite-nas-session-manager.service"
 deploy.enableAndRefreshService "lite-nas-journal-manager.service"
 deploy.enableAndRefreshService "lite-nas-usb-manager.service"

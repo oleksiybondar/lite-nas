@@ -1,0 +1,71 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-users-manager flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include <abstractions/authentication>
+
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability setuid,
+  capability setgid,
+
+  /usr/libexec/lite-nas/users-manager ix,
+  /usr/sbin/useradd ix,
+  /usr/sbin/userdel ix,
+  /usr/sbin/usermod ix,
+  /usr/lib/** mr,
+  /lib/** mr,
+
+  /etc/ rw,
+  /etc/passwd rwk,
+  /etc/passwd- rwk,
+  /etc/passwd+ rwk,
+  /etc/group rwk,
+  /etc/group- rwk,
+  /etc/group+ rwk,
+  /etc/shadow rwk,
+  /etc/shadow- rwk,
+  /etc/shadow+ rwk,
+  /etc/gshadow rwk,
+  /etc/gshadow- rwk,
+  /etc/gshadow+ rwk,
+  /etc/subuid rwk,
+  /etc/subuid- rwk,
+  /etc/subuid+ rwk,
+  /etc/subgid rwk,
+  /etc/subgid- rwk,
+  /etc/subgid+ rwk,
+  /etc/.pwd.lock rwk,
+  /etc/.pam.shadow* rwk,
+  /etc/nshadow rwk,
+  /etc/pam.d/** r,
+  /etc/security/** r,
+  /etc/security/opasswd rwk,
+  /etc/default/useradd r,
+  /etc/login.defs r,
+  /etc/skel/** r,
+  /etc/lite-nas/users-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-users-manager/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/cache/cracklib/ r,
+  /var/cache/cracklib/cracklib_dict.{hwm,pwd,pwi} r,
+  /var/lib/faillock/ rw,
+  /var/lib/faillock/** rwk,
+  /var/log/lite-nas/users-manager.log rw,
+  /home/ rw,
+  /home/** rwk,
+  /dev/null rw,
+  /dev/stdout w,
+  /dev/stderr w,
+  network inet stream,
+  network inet6 stream,
+
+  include if exists <local/usr.libexec.lite-nas.users-manager-container>
+}

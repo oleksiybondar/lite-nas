@@ -10,6 +10,7 @@ profile lite-nas-moments-media-processor flags=(attach_disconnected,mediate_dele
   /etc/lite-nas/certificates/transport/root-ca.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-moments-media-processor/client.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-moments-media-processor/client.key r,
+  /var/log/lite-nas/moments-media-processor.log rw,
   /proc/** r,
   owner /proc/[0-9]*/task/[0-9]*/comm rw,
   /sys/devices/system/cpu/** r,

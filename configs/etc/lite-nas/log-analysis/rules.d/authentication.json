@@ -1,0 +1,208 @@
+{
+  "instances": [
+    {
+      "id": "single_failure",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048
+    },
+    {
+      "id": "account_retry",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 3,
+      "window": "2m",
+      "cooldown": "3m",
+      "idle": "30m",
+      "key_by": "account",
+      "max_keys": 2048
+    },
+    {
+      "id": "web_api_account_source_retry",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 3,
+      "window": "5m",
+      "cooldown": "5m",
+      "idle": "30m",
+      "key_by": "account_source",
+      "max_keys": 2048,
+      "event_id_prefix": "secweb"
+    },
+    {
+      "id": "unknown_account_retry",
+      "enabled": true,
+      "type": "threshold",
+      "threshold": 3,
+      "window": "2m",
+      "cooldown": "3m",
+      "idle": "30m",
+      "key_by": "global",
+      "max_keys": 2048
+    },
+    {
+      "id": "source_probing",
+      "enabled": false,
+      "type": "keyed_threshold",
+      "threshold": 12,
+      "window": "5m",
+      "cooldown": "30m",
+      "idle": "1h",
+      "key_by": "source",
+      "max_keys": 2048
+    },
+    {
+      "id": "account_lockout_event",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 1,
+      "window": "75m",
+      "cooldown": "75m",
+      "idle": "2h",
+      "key_by": "account",
+      "max_keys": 2048
+    },
+    {
+      "id": "repeated_account_lockout",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 5,
+      "window": "75m",
+      "cooldown": "75m",
+      "idle": "2h",
+      "key_by": "account",
+      "max_keys": 2048
+    }
+  ],
+  "rules": [
+    {
+      "id": "pam_auth_failure",
+      "enabled": true,
+      "source": "auth",
+      "category": "auth_failure",
+      "pattern": "pam_unix\\((litenas-auth|sshd|login|su|su-l|sudo):auth\\): authentication failure",
+      "instance": "single_failure",
+      "severity": "warning",
+      "lockdown": false,
+      "name": "Authentication failure",
+      "explanation": "Records a single failed PAM authentication attempt.",
+      "possible_reactions": [
+        "Check whether the account and login source are expected.",
+        "Review nearby authentication events for repeated failures."
+      ],
+      "email": true
+    },
+    {
+      "id": "pam_password_guessing",
+      "enabled": true,
+      "source": "auth",
+      "category": "password_guessing",
+      "pattern": "pam_unix\\((litenas-auth|sshd|login|su|su-l|sudo):auth\\): authentication failure",
+      "require": ["(^|\\s)user=\\S+"],
+      "instance": "account_retry",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Repeated password failures",
+      "explanation": "Detects repeated PAM authentication failures for one account within two minutes.",
+      "possible_reactions": [
+        "Review recent login attempts for the affected account.",
+        "Reset credentials or restrict access if the attempts are unauthorized."
+      ]
+    },
+    {
+      "id": "pam_web_api_password_guessing",
+      "enabled": true,
+      "source": "auth",
+      "category": "password_guessing",
+      "pattern": "pam_unix\\(litenas-auth:auth\\): authentication failure",
+      "require": ["(^|\\s)user=\\S+", "(^|\\s)rhost=[0-9A-Fa-f:.]+"],
+      "instance": "web_api_account_source_retry",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Web/API password guessing",
+      "explanation": "Detects repeated Web/API password failures from the same source for one account within five minutes.",
+      "possible_reactions": [
+        "Review the source address and account activity.",
+        "Block the source or rotate the account password if abuse is confirmed."
+      ]
+    },
+    {
+      "id": "pam_unknown_account_guessing",
+      "enabled": true,
+      "source": "auth",
+      "category": "password_guessing",
+      "pattern": "pam_unix\\((litenas-auth|sshd|login|su|su-l|sudo):auth\\): authentication failure",
+      "exclude": ["(^|\\s)user=\\S+"],
+      "instance": "unknown_account_retry",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Unknown account guessing",
+      "explanation": "Detects repeated authentication failures without a known account name within two minutes.",
+      "possible_reactions": [
+        "Review authentication logs for the attempted names and origin.",
+        "Restrict the source if enumeration is confirmed."
+      ]
+    },
+    {
+      "id": "pam_source_probing",
+      "enabled": false,
+      "source": "auth",
+      "category": "password_guessing",
+      "pattern": "pam_unix\\((litenas-auth|sshd|login|su|su-l|sudo):auth\\): authentication failure",
+      "instance": "source_probing",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Authentication source probing",
+      "explanation": "Detects many authentication failures from one source within five minutes when enabled.",
+      "possible_reactions": [
+        "Review the source address and targeted accounts.",
+        "Restrict the source if probing is confirmed."
+      ]
+    },
+    {
+      "id": "pam_account_lockout",
+      "enabled": true,
+      "source": "auth",
+      "category": "account_lockout",
+      "pattern": "^pam_faillock\\([a-z-]+:auth\\): Consecutive login failures for user \\S+ account temporarily locked$",
+      "account_pattern": "^pam_faillock\\([a-z-]+:auth\\): Consecutive login failures for user (\\S+) account temporarily locked$",
+      "instance": "account_lockout_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Account locked after failed logins",
+      "explanation": "Records an account lockout caused by consecutive failed login attempts.",
+      "possible_reactions": [
+        "Confirm whether the account owner caused the failures.",
+        "Reset credentials or investigate the source before unlocking."
+      ]
+    },
+    {
+      "id": "pam_repeated_account_lockout",
+      "enabled": true,
+      "source": "auth",
+      "category": "account_lockout",
+      "pattern": "^pam_faillock\\([a-z-]+:auth\\): Consecutive login failures for user \\S+ account temporarily locked$",
+      "account_pattern": "^pam_faillock\\([a-z-]+:auth\\): Consecutive login failures for user (\\S+) account temporarily locked$",
+      "instance": "repeated_account_lockout",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Repeated account lockouts",
+      "explanation": "Detects repeated lockouts of one account within 75 minutes.",
+      "possible_reactions": [
+        "Investigate the affected account and login sources.",
+        "Protect the account and restrict abusive sources."
+      ]
+    }
+  ]
+}

@@ -12,14 +12,25 @@ import (
 	contract "lite-nas/shared/contracts/securityautomation"
 )
 
-const repositoryRules = "../../configs/etc/lite-nas/security-automation/rules.json"
+const repositoryRules = "../../configs/etc/lite-nas/security-automation/rules.d"
 
 // mustRuleCopy writes one mutated copy of packaged rule definitions.
 func mustRuleCopy(t *testing.T, old, replacement string) string {
 	t.Helper()
-	data, err := os.ReadFile(repositoryRules)
+	files, err := os.ReadDir(repositoryRules)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var data []byte
+	for _, file := range files {
+		fragment, err := os.ReadFile(filepath.Join(repositoryRules, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(fragment), old) {
+			data = fragment
+			break
+		}
 	}
 	if !strings.Contains(string(data), old) {
 		t.Fatalf("rule fixture does not contain %q", old)
@@ -85,7 +96,7 @@ func TestRuleLoaderRejectsMalformedDefinitions(t *testing.T) {
 		{"missing capture", `"regex": "from (?P<requester_ip_address>[0-9a-fA-F:.]+)"`, `"regex": "from ([0-9.]+)"`},
 		{"invalid action", `"kind": "builtin"`, `"kind": "shell"`},
 		{"unknown profile", `"name": "block_source_ip"`, `"name": "arbitrary_command"`},
-		{"wrong operand", `"required_operands": ["requester_ip_address"]`, `"required_operands": ["unit_name"]`},
+		{"wrong operand", "\"required_operands\": [\n          \"requester_ip_address\"", "\"required_operands\": [\n          \"unit_name\""},
 		{"invalid FSM", `"type": "count_within_window"`, `"type": "unknown"`},
 	}
 	for _, test := range cases {

@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {
+      "id": "file_access_denial",
+      "name": "Repeated file access denial",
+      "description": "Aggregated access denials for one account.",
+      "explanation": "Detects a file access denial alert for one username within five minutes. Reports the denial only; it does not change permissions or block the user.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 1,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "username",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secfile",
+          "message": {
+            "regex": "account (?P<username>[A-Za-z0-9_.-]+)"
+          }
+        }
+      ],
+      "action": {
+        "kind": "alert_only"
+      }
+    }
+  ]
+}

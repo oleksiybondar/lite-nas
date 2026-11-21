@@ -186,6 +186,7 @@ deploy.liteNASIntegrity.deploy() {
 	deploy.liteNASIntegrity.ensureCertificates
 	deploy.liteNASIntegrity.installBinary "$source_binary"
 	deploy.liteNASIntegrity.installConfig
+	deploy.refreshDockerAideRules
 	deploy.liteNASIntegrity.installSudoers
 	deploy.liteNASIntegrity.installLogTarget
 	deploy.liteNASIntegrity.ensureAideMetadataAccess

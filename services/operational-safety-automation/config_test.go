@@ -8,7 +8,7 @@ func TestPackagedConfigNamesOperationalSafetyRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.RulesFile != "/etc/lite-nas/operational-safety-automation/rules.json" {
+	if config.RulesFile != "/etc/lite-nas/operational-safety-automation/rules.d" {
 		t.Fatalf("rules file = %q", config.RulesFile)
 	}
 }

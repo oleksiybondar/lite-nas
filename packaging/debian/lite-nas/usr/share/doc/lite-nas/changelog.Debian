@@ -1,5 +1,8 @@
-lite-nas (0.29.0) unstable; urgency=medium
+lite-nas (0.39.0) unstable; urgency=medium
 
+  * Bump the package baseline from 0.34.0 to 0.39.0.
+  * Add Users Manager and its separate Accounts UI for host account operations.
+  * Run Auth Service in a confined image with host PAM integration.
   * Add Moments gallery metadata, scanning, and browser media workflows.
   * Add security monitoring, integrity, watchdog, and readable alert IDs.
   * Refresh requirements and documentation to match implemented services.
@@ -8,7 +11,7 @@ lite-nas (0.29.0) unstable; urgency=medium
   * Add Operational Safety Automation for staged CPU safety actions driven by
     monitored conditions, with operator controls and audit events.
 
- -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Wed, 28 Oct 2026 12:00:00 +0000
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 15:07:21 +0100
 
 lite-nas (0.3.0) unstable; urgency=medium
 

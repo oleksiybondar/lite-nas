@@ -35,6 +35,18 @@ func (s *dockerRouteStub) Action(context.Context, string, string, string) error 
 	return nil
 }
 
+// Prune records one authorized Docker cleanup request.
+func (s *dockerRouteStub) Prune(context.Context, string, string) error {
+	s.calls++
+	return nil
+}
+
+// Create records one validated container creation request.
+func (s *dockerRouteStub) Create(context.Context, contract.CreateRequest) error {
+	s.calls++
+	return nil
+}
+
 // TestDockerRoutes checks both role authorization and full-ID path validation.
 // Requirements: docker-manager/SR-001, docker-manager/SR-002.
 func TestDockerRoutes(t *testing.T) {
@@ -51,6 +63,8 @@ func TestDockerRoutes(t *testing.T) {
 		{"short container ID rejected", "docker", http.MethodPost, "/api/docker/containers/abc/start", 422},
 		{"option-shaped ID rejected", "sudo", http.MethodDelete, "/api/docker/containers/--force", 422},
 		{"valid image deletion", "sudo", http.MethodDelete, "/api/docker/images/sha256:" + fullID, 200},
+		{"container cleanup", "docker", http.MethodPost, "/api/docker/containers/prune", 200},
+		{"image cleanup", "sudo", http.MethodPost, "/api/docker/images/prune", 200},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,5 +76,35 @@ func TestDockerRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d", got, tc.status)
 			}
 		})
+	}
+}
+
+// TestDockerCreateRouteAcceptsValidSettings verifies the HTTP create boundary.
+// Requirements: docker-manager/FR-008.
+func TestDockerCreateRouteAcceptsValidSettings(t *testing.T) {
+	for _, name := range []string{"", "example"} {
+		t.Run(name, func(t *testing.T) {
+			stub := &dockerRouteStub{}
+			handler := NewRouter("gateway", "test", modules.Controllers{DockerManagement: controllers.NewDockerManagementController(stub)}, middlewares.AuthenticationOptions{Verifier: routeAuthVerifier{claims: authtoken.AccessClaims{Roles: []string{"docker"}}}})
+			body := `{"image":"example/image:latest","name":"` + name + `","command":[],"environment":[],"ports":[],"mounts":[],"restart_policy":"no","interactive":false}`
+			request := webtest.NewRequest(http.MethodPost, "/api/docker/containers", []byte(body))
+			request.Header.Set("Authorization", "Bearer test-token")
+			if got := webtest.ServeRequest(handler, request).Code; got != http.StatusOK {
+				t.Fatalf("status = %d, want 200", got)
+			}
+		})
+	}
+}
+
+// TestDockerCreateRouteRejectsInvalidPort verifies Huma validates nested create settings.
+// Requirements: docker-manager/FR-008.
+func TestDockerCreateRouteRejectsInvalidPort(t *testing.T) {
+	stub := &dockerRouteStub{}
+	handler := NewRouter("gateway", "test", modules.Controllers{DockerManagement: controllers.NewDockerManagementController(stub)}, middlewares.AuthenticationOptions{Verifier: routeAuthVerifier{claims: authtoken.AccessClaims{Roles: []string{"docker"}}}})
+	body := []byte(`{"image":"example/image:latest","ports":[{"host":0,"container":80,"protocol":"tcp"}],"restart_policy":"no"}`)
+	request := webtest.NewRequest(http.MethodPost, "/api/docker/containers", body)
+	request.Header.Set("Authorization", "Bearer test-token")
+	if got := webtest.ServeRequest(handler, request).Code; got != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", got)
 	}
 }

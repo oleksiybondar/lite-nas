@@ -20,6 +20,7 @@ import (
 	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/fileio"
 	"lite-nas/shared/filetransfer"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/mediametadata"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
@@ -82,7 +83,7 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	defer infra.Close()
-	if err := registerMediaRPC(infra.Server, infra.Client); err != nil {
+	if err := registerMediaRPC(infra.Server, infra.Client, infra.Logger); err != nil {
 		return err
 	}
 	<-ctx.Done()
@@ -90,20 +91,23 @@ func run(ctx context.Context, path string) error {
 }
 
 // registerMediaRPC validates every remote source request before file processing.
-func registerMediaRPC(server messaging.Server, client messaging.Client) error {
+func registerMediaRPC(server messaging.Server, client messaging.Client, log logger.Logger) error {
 	validate := validator.New()
 	return server.RegisterRPC(momentscontract.MediaProcessRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		if len(envelope.Payload) > 9000 {
+			log.Warn("security_audit event=invalid_media_request")
 			return nil, errors.New("invalid media request")
 		}
 		var request momentscontract.MediaProcessRequest
 		decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&request); err != nil {
+			log.Warn("security_audit event=invalid_media_request")
 			return nil, errors.New("invalid media request")
 		}
 		var trailing any
 		if decoder.Decode(&trailing) != io.EOF || validate.Struct(request) != nil || fileaccess.ValidateHostPath(request.Path) != nil {
+			log.Warn("security_audit event=invalid_media_request")
 			return nil, errors.New("invalid media request")
 		}
 		readCtx, cancel := context.WithTimeout(ctx, mediaProcessTimeout)

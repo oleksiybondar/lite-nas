@@ -202,7 +202,7 @@ func TestRulesFileRejectsInvalidConfiguredBoundaries(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.json")
+			spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
 			if err != nil {
 				t.Fatalf("load packaged rules: %v", err)
 			}

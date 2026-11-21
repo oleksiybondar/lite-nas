@@ -13,6 +13,7 @@ import (
 	"time"
 
 	detection "lite-nas/shared/automationdetection"
+	sharedconfig "lite-nas/shared/config"
 	contract "lite-nas/shared/contracts/securityautomation"
 )
 
@@ -81,6 +82,37 @@ type compiledAutomationRule struct {
 
 // loadAutomationRules rejects unknown fields and invalid selectors before any NATS callback starts.
 func loadAutomationRules(path string) (map[string]*compiledAutomationRule, error) {
+	files, err := sharedconfig.RuleFiles(path)
+	if err != nil {
+		return nil, err
+	}
+	var specs []automationRuleSpec
+	for _, file := range files {
+		fragment, err := readAutomationRulesFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		specs = append(specs, fragment...)
+	}
+	if len(specs) == 0 || len(specs) > 128 {
+		return nil, errors.New("automation rules must define 1-128 rules")
+	}
+	rules := make(map[string]*compiledAutomationRule, len(specs))
+	for _, spec := range specs {
+		if !automationID.MatchString(spec.ID) || rules[spec.ID] != nil || spec.Enabled == nil || len(spec.Name) == 0 || len(spec.Name) > 128 || len(spec.Description) == 0 || len(spec.Description) > 256 || len(spec.Explanation) > 1024 || len(spec.Steps) == 0 || len(spec.Steps) > 64 {
+			return nil, fmt.Errorf("invalid automation rule %q", spec.ID)
+		}
+		compiled, err := compileAutomationRule(spec)
+		if err != nil {
+			return nil, fmt.Errorf("rule %s: %w", spec.ID, err)
+		}
+		rules[spec.ID] = compiled
+	}
+	return rules, nil
+}
+
+// readAutomationRulesFile decodes one bounded rule fragment.
+func readAutomationRulesFile(path string) ([]automationRuleSpec, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- administrator-owned path is validated in INI startup config
 	if err != nil {
 		return nil, err
@@ -99,21 +131,7 @@ func loadAutomationRules(path string) (map[string]*compiledAutomationRule, error
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return nil, errors.New("trailing automation rules JSON")
 	}
-	if len(file.Rules) == 0 || len(file.Rules) > 128 {
-		return nil, errors.New("automation rules file must define 1-128 rules")
-	}
-	rules := make(map[string]*compiledAutomationRule, len(file.Rules))
-	for _, spec := range file.Rules {
-		if !automationID.MatchString(spec.ID) || rules[spec.ID] != nil || spec.Enabled == nil || len(spec.Name) == 0 || len(spec.Name) > 128 || len(spec.Description) == 0 || len(spec.Description) > 256 || len(spec.Explanation) > 1024 || len(spec.Steps) == 0 || len(spec.Steps) > 64 {
-			return nil, fmt.Errorf("invalid automation rule %q", spec.ID)
-		}
-		compiled, err := compileAutomationRule(spec)
-		if err != nil {
-			return nil, fmt.Errorf("rule %s: %w", spec.ID, err)
-		}
-		rules[spec.ID] = compiled
-	}
-	return rules, nil
+	return file.Rules, nil
 }
 
 // compileAutomationRule validates every selector without constructing an FSM instance.

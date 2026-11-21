@@ -33,8 +33,8 @@ deploy.securityMonitor.deploy() {
 	local log_target="/var/log/lite-nas/$name.log"
 	local config_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/$name.conf"
 	local unit_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-$name.service"
-	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.json"
-	local rules_target=/etc/lite-nas/log-analysis/rules.json
+	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d"
+	local rules_target=/etc/lite-nas/log-analysis/rules.d
 
 	case "$name" in
 	mount-monitor | antivirus | system-service-monitor | service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation) ;;
@@ -84,6 +84,11 @@ deploy.securityMonitor.deploy() {
 	fi
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas
 	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas
+	# The old packaged value must follow the migrated drop-ins. Other host
+	# paths remain administrator-owned settings.
+	if [ "$name" = "log-analysis" ] || [ "$name" = "security-automation" ] || [ "$name" = "operational-safety-automation" ]; then
+		sed -i "s@^rules_file=/etc/lite-nas/$name/rules.json\$@rules_file=/etc/lite-nas/$name/rules.d@" "$config_target"
+	fi
 	if [ "$name" = "operational-safety-automation" ]; then
 		# Earlier installs used the service name for transport cert paths, while
 		# the NATS account and certificate belong to lite-nas-ops-automation.
@@ -94,19 +99,33 @@ deploy.securityMonitor.deploy() {
 	fi
 	if [ "$name" = "log-analysis" ]; then
 		install -d -m 0750 -o "$user" -g lite-nas /etc/lite-nas/log-analysis
-		deploy.securityMonitor.retireLegacyLogAnalysisRules "$rules_target"
-		if [ ! -f "$rules_target" ]; then
-			install -m 0640 -o "$user" -g lite-nas "$rules_source" "$rules_target"
+		local legacy_rules=/etc/lite-nas/log-analysis/rules.json
+		if [ -f "$legacy_rules" ] && [ ! -d "$rules_target" ]; then
+			deploy.securityMonitor.retireLegacyLogAnalysisRules "$legacy_rules"
+			if [ -f "$legacy_rules" ]; then
+				python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" log-analysis "$legacy_rules" "$rules_source"
+			fi
 		fi
-		python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" log-analysis "$rules_target" "$rules_source"
+		deploy.securityMonitor.installRuleDropins "$legacy_rules" "$rules_source" "$rules_target" "$user"
 		install -D -m 0644 -o root -g root "$LITE_NAS_REPO_ROOT/configs/etc/rsyslog.d/30-lite-nas-log-analysis.conf" \
 			/etc/rsyslog.d/30-lite-nas-log-analysis.conf
 		install -D -m 0644 -o root -g root "$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis" \
 			/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis
 		if getent passwd syslog >/dev/null; then
-			for access_log in /var/log/lite-nas/file-service.log /var/log/lite-nas/stream-service.log; do
+			for access_log in \
+				/var/log/lite-nas/file-service.log \
+				/var/log/lite-nas/stream-service.log \
+				/var/log/lite-nas/auth-service.log \
+				/var/log/lite-nas/docker-manager.log \
+				/var/log/lite-nas/moments.log \
+				/var/log/lite-nas/moments-media-processor.log \
+				/var/log/lite-nas/moments-captions.log \
+				/var/log/lite-nas/moments-vectors.log \
+				/var/log/lite-nas/moments-translate.log \
+				/var/log/lite-nas/zfs-manager.log \
+				/var/log/lite-nas/users-manager.log; do
 				if [ -f "$access_log" ]; then
-					setfacl -m u:syslog:r "$access_log"
+					setfacl -m u:syslog:r "$access_log" || return 1
 				fi
 			done
 		fi
@@ -114,41 +133,42 @@ deploy.securityMonitor.deploy() {
 	if [ "$name" = "security-automation" ]; then
 		chown root:root "$target"
 		chmod 0755 "$target"
-		local automation_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/security-automation/rules.json"
-		local automation_rules_target=/etc/lite-nas/security-automation/rules.json
+		local automation_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/security-automation/rules.d"
+		local automation_rules_target=/etc/lite-nas/security-automation/rules.d
 		install -d -m 0750 -o root -g lite-nas /etc/lite-nas/security-automation
-		if [ ! -f "$automation_rules_target" ]; then
-			install -m 0640 -o root -g lite-nas "$automation_rules_source" "$automation_rules_target"
+		local legacy_automation_rules=/etc/lite-nas/security-automation/rules.json
+		if [ -f "$legacy_automation_rules" ] && [ ! -d "$automation_rules_target" ]; then
+			python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" security-automation "$legacy_automation_rules" "$automation_rules_source"
 		fi
-		python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" security-automation "$automation_rules_target" "$automation_rules_source"
-		local analysis_rules_target=/etc/lite-nas/log-analysis/rules.json
-		local analysis_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.json"
-		if [ -f "$analysis_rules_target" ]; then
-			python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" log-analysis "$analysis_rules_target" "$analysis_rules_source"
+		deploy.securityMonitor.installRuleDropins "$legacy_automation_rules" "$automation_rules_source" "$automation_rules_target" root
+		local analysis_rules_target=/etc/lite-nas/log-analysis/rules.d
+		local legacy_analysis_rules=/etc/lite-nas/log-analysis/rules.json
+		local analysis_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d"
+		if [ -f "$legacy_analysis_rules" ] && [ ! -d "$analysis_rules_target" ]; then
+			python3 "$DEPLOY_HELPER_DIR/merge-security-action-rules.py" log-analysis "$legacy_analysis_rules" "$analysis_rules_source"
+			deploy.securityMonitor.installRuleDropins "$legacy_analysis_rules" "$analysis_rules_source" "$analysis_rules_target" lite-nas-log-analysis
 			if [ "$should_start" = "1" ] && deploy.hasUsableSystemd; then
 				systemctl try-restart lite-nas-log-analysis.service
 			fi
 		fi
-		chown root:lite-nas "$automation_rules_target"
-		chmod 0640 "$automation_rules_target"
 		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/security-automation
 		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-security-automation" /etc/sudoers.d/lite-nas-security-automation
 	fi
 	if [ "$name" = "operational-safety-automation" ]; then
 		chown root:root "$target"
 		chmod 0755 "$target"
-		local safety_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/operational-safety-automation/rules.json"
-		local safety_rules_target=/etc/lite-nas/operational-safety-automation/rules.json
+		local safety_rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/operational-safety-automation/rules.d"
+		local safety_rules_target=/etc/lite-nas/operational-safety-automation/rules.d
 		install -d -m 0750 -o root -g lite-nas /etc/lite-nas/operational-safety-automation
-		if [ ! -f "$safety_rules_target" ]; then
-			install -m 0640 -o root -g lite-nas "$safety_rules_source" "$safety_rules_target"
-		fi
+		deploy.securityMonitor.installRuleDropins /etc/lite-nas/operational-safety-automation/rules.json "$safety_rules_source" "$safety_rules_target" root
 		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/operational-safety-automation/event-ids
 	fi
 	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas
 	if [ ! -f "$log_target" ]; then
 		install -m 0640 -o "$user" -g "$user" /dev/null "$log_target"
 	fi
+	# Existing logs may belong to an earlier service account after an upgrade.
+	chown "$user:$user" "$log_target"
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/lite-nas-$name.service"
 	if [ "$name" = "antivirus" ]; then
 		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus-updater.service" \
@@ -170,6 +190,22 @@ deploy.securityMonitor.deploy() {
 			deploy.enableAndRefreshService "lite-nas-$name.service"
 		fi
 	fi
+}
+
+# Keep administrator edits and add only newly packaged subsystem files.
+deploy.securityMonitor.installRuleDropins() {
+	local legacy="$1" source="$2" target="$3" owner="$4" file
+	python3 "$DEPLOY_HELPER_DIR/migrate-rule-dropins.py" "$legacy" "$source" "$target"
+	install -d -m 0750 -o "$owner" -g lite-nas "$target"
+	for file in "$source"/*.json; do
+		if [ ! -e "$target/$(basename "$file")" ]; then
+			install -m 0640 -o "$owner" -g lite-nas "$file" "$target/$(basename "$file")"
+		fi
+	done
+	for file in "$target"/*.json; do
+		chown "$owner:lite-nas" "$file"
+		chmod 0640 "$file"
+	done
 }
 
 # Log Analysis receives rsyslog records on a systemd-owned datagram socket.

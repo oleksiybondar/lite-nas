@@ -38,15 +38,20 @@ deploy.authService.requireTools() {
 		getent
 		grep
 		groupadd
+		useradd
+		id
 		install
 		pam-auth-update
 		cat
 		chmod
 		chown
+		setfacl
 		realpath
 		rm
 		systemctl
 		touch
+		apparmor_parser
+		mktemp
 	)
 
 	for tool in "${tools[@]}"; do
@@ -61,6 +66,15 @@ deploy.authService.ensureConfigGroup() {
 
 	log.info "Creating system group: $LITE_NAS_AUTH_CONFIG_GROUP"
 	groupadd --system "$LITE_NAS_AUTH_CONFIG_GROUP"
+}
+
+# Keep a dedicated host identity for auth credentials even though PAM runs as root.
+deploy.authService.ensureServiceAccount() {
+	local user=lite-nas-auth-service
+	if ! getent group "$user" >/dev/null; then groupadd --system "$user"; fi
+	if ! id "$user" >/dev/null 2>&1; then
+		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid "$user" "$user"
+	fi
 }
 
 deploy.authService.installBinary() {
@@ -91,10 +105,19 @@ deploy.authService.installConfig() {
 
 	install -d -m 0711 -o root -g "$LITE_NAS_AUTH_CONFIG_GROUP" "$LITE_NAS_AUTH_CONFIG_DIR"
 	deploy.installMergedConfig "$LITE_NAS_AUTH_CONFIG_SOURCE" "$LITE_NAS_AUTH_CONFIG_TARGET" root "$LITE_NAS_AUTH_CONFIG_GROUP"
+	if ! grep -Fxq 'output=file' "$LITE_NAS_AUTH_CONFIG_TARGET" ||
+		! grep -Fxq 'file_path=/var/log/lite-nas/auth-service.log' "$LITE_NAS_AUTH_CONFIG_TARGET"; then
+		log.error "Auth Service logging must use its single mounted host log file."
+		return 1
+	fi
 }
 
 deploy.authService.installLogTarget() {
 	install -d -m 0751 -o root -g "$LITE_NAS_AUTH_CONFIG_GROUP" "$LITE_NAS_AUTH_LOG_DIR"
+	if [ -L "$LITE_NAS_AUTH_LOG_FILE" ] || { [ -e "$LITE_NAS_AUTH_LOG_FILE" ] && [ ! -f "$LITE_NAS_AUTH_LOG_FILE" ]; }; then
+		log.error "Expected a regular auth-service log file: $LITE_NAS_AUTH_LOG_FILE"
+		return 1
+	fi
 
 	if [ -f "$LITE_NAS_AUTH_LEGACY_LOG_FILE" ]; then
 		if [ ! -f "$LITE_NAS_AUTH_LOG_FILE" ]; then
@@ -107,11 +130,72 @@ deploy.authService.installLogTarget() {
 
 	if [ ! -f "$LITE_NAS_AUTH_LOG_FILE" ]; then
 		install -m 0640 -o root -g root /dev/null "$LITE_NAS_AUTH_LOG_FILE"
-		return 0
 	fi
 
 	chown root:root "$LITE_NAS_AUTH_LOG_FILE"
 	chmod 0640 "$LITE_NAS_AUTH_LOG_FILE"
+	if getent passwd syslog >/dev/null; then
+		setfacl -m u:syslog:r "$LITE_NAS_AUTH_LOG_FILE" || return 1
+	fi
+}
+
+# Container state remains on the host and is owned by the root PAM runtime.
+deploy.authService.installStateTarget() {
+	if [ -L /var/lib/lite-nas-auth ] || { [ -e /var/lib/lite-nas-auth ] && [ ! -d /var/lib/lite-nas-auth ]; }; then
+		log.error "Expected a real auth-service state directory."
+		return 1
+	fi
+	install -d -m 0700 -o root -g root /var/lib/lite-nas-auth
+}
+
+# The image carries the Go process and PAM modules; the host supplies policy.
+deploy.authService.installContainer() {
+	local binary="$1"
+	local should_start="$2"
+	local image_archive="${3:-}"
+	local build_dir cache_dir host_path
+	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.auth-container"
+	local profile_target=/etc/apparmor.d/usr.libexec.lite-nas.auth-container
+	for host_path in /etc/pam.d/litenas-auth /etc/passwd /etc/group /etc/shadow /etc/login.defs; do
+		if [ ! -f "$host_path" ] || [ -L "$host_path" ]; then
+			log.error "Required regular host PAM or account file is missing: $host_path"
+			return 1
+		fi
+	done
+	for host_path in /var/cache/cracklib /var/lib/faillock; do
+		if [ ! -d "$host_path" ] || [ -L "$host_path" ]; then
+			log.error "Required host PAM directory is missing: $host_path"
+			return 1
+		fi
+	done
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		log.requireCommand docker "Install Docker before deploying auth-service."
+		if [ -n "$image_archive" ]; then
+			[ -f "$image_archive" ] || {
+				log.error "Missing auth-service image archive: $image_archive"
+				return 1
+			}
+			docker load "--input=$image_archive" || return 1
+		else
+			build_dir="$(mktemp -d)" || return 1
+			if ! install -m 0755 -- "$binary" "$build_dir/auth-service" ||
+				! docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
+				! docker build --tag lite-nas/auth-service:local --file "$LITE_NAS_REPO_ROOT/docker/auth-service/Dockerfile" "$build_dir"; then
+				rm -rf "$build_dir"
+				return 1
+			fi
+			rm -rf "$build_dir"
+		fi
+		deploy.refreshDockerAideRules || return 1
+	fi
+	cache_dir="$(mktemp -d)" || return 1
+	install -D -m 0644 -- "$profile_source" "$profile_target" || return 1
+	if ! apparmor_parser -Q -W -L "$cache_dir" -I /etc/apparmor.d "$profile_target"; then
+		rm -rf "$cache_dir"
+		return 1
+	fi
+	rm -rf "$cache_dir"
+	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
 }
 
 deploy.authService.installUnitFile() {
@@ -162,14 +246,18 @@ deploy.authService.enableAndStart() {
 deploy.authService.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
+	local image_archive="${3:-}"
 
-	deploy.authService.ensureConfigGroup
-	deploy.authService.installBinary "$source_binary"
-	deploy.authService.installConfig
-	deploy.authService.installLogTarget
-	deploy.authService.installUnitFile
-	deploy.authService.installPAMService
-	deploy.authService.installPAMPolicy
+	deploy.authService.ensureConfigGroup || return 1
+	deploy.authService.ensureServiceAccount || return 1
+	deploy.authService.installBinary "$source_binary" || return 1
+	deploy.authService.installConfig || return 1
+	deploy.authService.installLogTarget || return 1
+	deploy.authService.installStateTarget || return 1
+	deploy.authService.installUnitFile || return 1
+	deploy.authService.installPAMService || return 1
+	deploy.authService.installPAMPolicy || return 1
+	deploy.authService.installContainer "$source_binary" "$should_start" "$image_archive" || return 1
 
 	if [ "$should_start" = "1" ]; then
 		deploy.authService.enableAndStart

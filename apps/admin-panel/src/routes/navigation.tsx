@@ -8,6 +8,7 @@ import DeviceThermostatRoundedIcon from "@mui/icons-material/DeviceThermostatRou
 import DnsRoundedIcon from "@mui/icons-material/DnsRounded";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import GroupsIcon from "@mui/icons-material/Groups";
 import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
 import MemoryIcon from "@mui/icons-material/Memory";
@@ -17,6 +18,7 @@ import MonitorHeartRoundedIcon from "@mui/icons-material/MonitorHeartRounded";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
 import PaletteRoundedIcon from "@mui/icons-material/PaletteRounded";
+import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
 import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import PrecisionManufacturingIcon from "@mui/icons-material/PrecisionManufacturing";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
@@ -89,7 +91,9 @@ export const buildAppNavigationItems = (
     buildDashboardNavigationItem(),
     buildApplicationsNavigationItem(momentsAvailable),
     ...buildAlertsNavigationItems({ requireOperator, requireSecurity }),
+    ...buildAccountsNavigationItems(requireSecurity, requireAdmin),
     buildSystemNavigationItem(requireAdmin),
+    ...buildStorageNavigationItems(requireAdmin),
     ...buildContainersNavigationItems(requireDocker),
     ...(requireSecurity() || requireAdmin?.()
       ? [
@@ -149,6 +153,61 @@ export const buildAppNavigationItems = (
       : []),
   ];
 };
+
+/** Shows account management routes to security users and administrators. */
+const buildAccountsNavigationItems = (
+  isSecurity: AppNavigationRbac["requireSecurity"],
+  isAdmin: AppNavigationRbac["requireAdmin"],
+): AppNavigationItem[] => {
+  if (!isSecurity() && !isAdmin?.()) return [];
+  return [
+    {
+      icon: <SupervisorAccountIcon />,
+      path: "/accounts",
+      title: "Accounts",
+      children: [
+        { icon: <PeopleAltIcon />, path: "/accounts/users", title: "Users" },
+        {
+          icon: <ManageAccountsRoundedIcon />,
+          path: "/accounts/system-users",
+          title: "System users",
+        },
+        { icon: <GroupsIcon />, path: "/accounts/groups", title: "Groups" },
+      ],
+    },
+  ];
+};
+
+/** Adds host ZFS management under Storage for administrators. */
+const buildStorageNavigationItems = (
+  isAdmin: AppNavigationRbac["requireAdmin"],
+): AppNavigationItem[] =>
+  isAdmin?.()
+    ? [
+        {
+          icon: <StorageRoundedIcon />,
+          path: "/storage",
+          title: "Storage",
+          children: [
+            {
+              icon: <StorageRoundedIcon />,
+              path: "/storage/zfs",
+              title: "ZFS",
+              children: [
+                { icon: <StorageRoundedIcon />, path: "/storage/zfs/pools", title: "Pools" },
+                { icon: <FolderOpenIcon />, path: "/storage/zfs/datasets", title: "Datasets" },
+                { icon: <StorageRoundedIcon />, path: "/storage/zfs/volumes", title: "Volumes" },
+                {
+                  icon: <StorageRoundedIcon />,
+                  path: "/storage/zfs/snapshots",
+                  title: "Snapshots",
+                },
+              ],
+            },
+          ],
+        },
+      ]
+    : [];
 
 /** Adds container and image pages under the Docker root for host group members. */
 const buildContainersNavigationItems = (

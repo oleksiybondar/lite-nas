@@ -14,6 +14,17 @@ socket. Network Security evaluates UFW blocked TCP attempt events. The current
 SIEM path and its limits are described in [Security
 Monitoring](./security-monitoring.md).
 
+## Docker Service Boundary
+
+The shipped service images contain the application and its dependencies, and
+their systemd units use a read-only container root filesystem. Explicit host
+mounts still provide writable logs or state where required. AIDE and rsyslog
+run on the host: AIDE checks covered stored image content, and rsyslog reads
+each container's host application audit file for Log Analysis. Neither tool is
+installed inside every image. Host disk encryption is a separate operator
+decision; this package does not provision BitLocker or LUKS. See [Security
+Hardening](./security-hardening.md) for the control boundary and its limits.
+
 ## Log Retention
 
 The packaged `/etc/logrotate.d/lite-nas` policy rotates direct
@@ -28,6 +39,11 @@ scheduled checks and authorized baseline regeneration. Installation does not
 initialize the AIDE database automatically. Operators establish and review a
 baseline on the target host. See [Integrity
 Requirements](../requirements/litenas-integrity.md).
+The host AIDE policy hashes containerd image blobs and, on classic Docker
+`overlay2`, the image layers selected after each LiteNAS image load or build.
+Docker writable layers, logs, and other mutable runtime state remain
+outside this image baseline. Approved image updates require reviewing AIDE
+changes and regenerating the baseline.
 
 ## Malware and USB Controls
 

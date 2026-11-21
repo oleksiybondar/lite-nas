@@ -17,6 +17,8 @@ import (
 	sessionmanagercontract "lite-nas/shared/contracts/sessionmanager"
 	systemloggingmanagercontract "lite-nas/shared/contracts/systemloggingmanager"
 	systemmetricscontract "lite-nas/shared/contracts/systemmetrics"
+	usersmanagercontract "lite-nas/shared/contracts/usersmanager"
+	zfsmanagercontract "lite-nas/shared/contracts/zfsmanager"
 )
 
 // RPCContract describes one request/reply endpoint contract.
@@ -39,6 +41,19 @@ type loggingManagerRPCSubjects struct {
 
 // RPCByService defines known RPC endpoints per service identity.
 var RPCByService = map[string]map[string]RPCContract{
+	ServiceUsersManager: {
+		"list":     {Subject: usersmanagercontract.ListSubject, Request: usersmanagercontract.ListRequest{}, Response: usersmanagercontract.ListResponse{}},
+		"create":   {Subject: usersmanagercontract.CreateSubject, Request: usersmanagercontract.CreateRequest{}, Response: usersmanagercontract.ActionResponse{}},
+		"remove":   {Subject: usersmanagercontract.RemoveSubject, Request: usersmanagercontract.RemoveRequest{}, Response: usersmanagercontract.ActionResponse{}},
+		"groups":   {Subject: usersmanagercontract.GroupsSubject, Request: usersmanagercontract.GroupsRequest{}, Response: usersmanagercontract.ActionResponse{}},
+		"password": {Subject: usersmanagercontract.PasswordSubject, Request: usersmanagercontract.PasswordRequest{}, Response: usersmanagercontract.ActionResponse{}},
+	},
+	ServiceZFSManager: {
+		"list":   {Subject: zfsmanagercontract.ListSubject, Request: zfsmanagercontract.ListRequest{}, Response: zfsmanagercontract.ListResponse{}},
+		"create": {Subject: zfsmanagercontract.CreateSubject, Request: zfsmanagercontract.CreateRequest{}, Response: zfsmanagercontract.ActionResponse{}},
+		"delete": {Subject: zfsmanagercontract.DeleteSubject, Request: zfsmanagercontract.DeleteRequest{}, Response: zfsmanagercontract.ActionResponse{}},
+		"set":    {Subject: zfsmanagercontract.SetSubject, Request: zfsmanagercontract.SetRequest{}, Response: zfsmanagercontract.ActionResponse{}},
+	},
 	ServiceDockerManager: {
 		"containers":   {Subject: dockercontract.ContainersSubject, Request: dockercontract.ListRequest{}, Response: dockercontract.ContainersResponse{}},
 		"images":       {Subject: dockercontract.ImagesSubject, Request: dockercontract.ListRequest{}, Response: dockercontract.ImagesResponse{}},
@@ -163,6 +178,11 @@ var RPCByService = map[string]map[string]RPCContract{
 		MuteAlert:                     securityloggingmanagercontract.MuteAlertRPCSubject,
 	}),
 	ServiceAuth: {
+		"revoke_login_sessions": {
+			Subject:  authcontract.RevokeLoginSessionsRPCSubject,
+			Request:  authcontract.RevokeLoginSessionsRequest{},
+			Response: authcontract.RevokeLoginSessionsResponse{},
+		},
 		"login": {
 			Subject:  authcontract.LoginRPCSubject,
 			Request:  authcontract.LoginRequest{},

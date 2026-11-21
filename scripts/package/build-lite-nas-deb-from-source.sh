@@ -12,6 +12,7 @@ package_version=""
 output_dir=""
 admin_panel_assets_path=""
 file_explorer_assets_path=""
+zfs_manager_ui_assets_path=""
 
 usage() {
 	cat <<'MSG'
@@ -186,6 +187,7 @@ antivirus_binary_path="$(resolve_binary_path antivirus antivirus)"
 system_service_monitor_binary_path="$(resolve_binary_path system-service-monitor system-service-monitor)"
 service_watchdog_binary_path="$(resolve_binary_path service-watchdog service-watchdog)"
 services_manager_binary_path="$(resolve_binary_path services-manager services-manager)"
+docker_manager_binary_path="$(resolve_binary_path docker-manager docker-manager)"
 session_manager_binary_path="$(resolve_binary_path session-manager session-manager)"
 journal_manager_binary_path="$(resolve_binary_path journal-manager journal-manager)"
 usb_manager_binary_path="$(resolve_binary_path usb-manager usb-manager)"
@@ -196,6 +198,17 @@ operational_safety_automation_binary_path="$(resolve_binary_path operational-saf
 security_automation_cli_binary_path="$(resolve_binary_path security-automation-cli security-automation-cli)"
 admin_panel_assets_path="$(resolve_admin_panel_assets_path)"
 file_explorer_assets_path="$(resolve_file_explorer_assets_path)"
+zfs_manager_binary_path="$(resolve_binary_path zfs-manager zfs-manager)"
+users_manager_binary_path="$(resolve_binary_path users-manager users-manager)"
+if [ "$source_layout" = "build-all" ]; then
+	docker_manager_ui_assets_path="$source_root/linux-$package_arch/docker-manager-ui"
+	zfs_manager_ui_assets_path="$source_root/linux-$package_arch/zfs-manager-ui"
+	users_manager_ui_assets_path="$source_root/linux-$package_arch/users-manager-ui"
+else
+	docker_manager_ui_assets_path="$source_root/docker-manager-ui"
+	zfs_manager_ui_assets_path="$source_root/zfs-manager-ui"
+	users_manager_ui_assets_path="$source_root/users-manager-ui"
+fi
 if [ "$source_layout" = "build-all" ]; then
 	moments_assets_path="$source_root/linux-$package_arch/moments-assets"
 elif [ "$source_layout" = "local-build" ]; then
@@ -236,6 +249,7 @@ require_input_path "antivirus binary" "$antivirus_binary_path"
 require_input_path "system-service-monitor binary" "$system_service_monitor_binary_path"
 require_input_path "service-watchdog binary" "$service_watchdog_binary_path"
 require_input_path "services-manager binary" "$services_manager_binary_path"
+require_input_path "docker-manager binary" "$docker_manager_binary_path"
 require_input_path "session-manager binary" "$session_manager_binary_path"
 require_input_path "journal-manager binary" "$journal_manager_binary_path"
 require_input_path "usb-manager binary" "$usb_manager_binary_path"
@@ -246,6 +260,11 @@ require_input_path "operational-safety-automation binary" "$operational_safety_a
 require_input_path "security-automation CLI binary" "$security_automation_cli_binary_path"
 require_input_path "admin-panel assets" "$admin_panel_assets_path"
 require_input_path "File Explorer assets" "$file_explorer_assets_path"
+require_input_path "Docker Manager assets" "$docker_manager_ui_assets_path"
+require_input_path "zfs-manager binary" "$zfs_manager_binary_path"
+require_input_path "users-manager binary" "$users_manager_binary_path"
+require_input_path "ZFS Manager assets" "$zfs_manager_ui_assets_path"
+require_input_path "Users Manager assets" "$users_manager_ui_assets_path"
 
 package_args=(
 	--auth-service-binary="$auth_service_binary_path"
@@ -280,6 +299,9 @@ package_args=(
 	--system-service-monitor-binary="$system_service_monitor_binary_path"
 	--service-watchdog-binary="$service_watchdog_binary_path"
 	--services-manager-binary="$services_manager_binary_path"
+	--docker-manager-binary="$docker_manager_binary_path"
+	--zfs-manager-binary="$zfs_manager_binary_path"
+	--users-manager-binary="$users_manager_binary_path"
 	--session-manager-binary="$session_manager_binary_path"
 	--journal-manager-binary="$journal_manager_binary_path"
 	--usb-manager-binary="$usb_manager_binary_path"
@@ -290,6 +312,9 @@ package_args=(
 	--security-automation-cli-binary="$security_automation_cli_binary_path"
 	--admin-panel-assets="$admin_panel_assets_path"
 	--file-explorer-assets="$file_explorer_assets_path"
+	--docker-manager-ui-assets="$docker_manager_ui_assets_path"
+	--zfs-manager-ui-assets="$zfs_manager_ui_assets_path"
+	--users-manager-ui-assets="$users_manager_ui_assets_path"
 )
 
 if [ -n "$package_version" ]; then

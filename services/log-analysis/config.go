@@ -181,6 +181,31 @@ type compiledRule struct {
 // loadRulesFile rejects unknown fields, duplicates, unsafe paths, missing
 // instance references and malformed patterns before any listener starts.
 func loadRulesFile(path string) (rulesFile, error) {
+	files, err := sharedconfig.RuleFiles(path)
+	if err != nil {
+		return rulesFile{}, err
+	}
+	var spec rulesFile
+	for _, file := range files {
+		fragment, err := readAnalysisRulesFile(file)
+		if err != nil {
+			return rulesFile{}, fmt.Errorf("%s: %w", file, err)
+		}
+		if fragment.EventIDPrefix != "" {
+			if spec.EventIDPrefix != "" {
+				return rulesFile{}, errors.New("duplicate analysis event_id_prefix")
+			}
+			spec.EventIDPrefix = fragment.EventIDPrefix
+		}
+		spec.Sources = append(spec.Sources, fragment.Sources...)
+		spec.Instances = append(spec.Instances, fragment.Instances...)
+		spec.Rules = append(spec.Rules, fragment.Rules...)
+	}
+	return validateAnalysisRules(spec)
+}
+
+// readAnalysisRulesFile decodes one bounded JSON fragment without changing its contents.
+func readAnalysisRulesFile(path string) (rulesFile, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- validated administrator configuration path
 	if err != nil {
 		return rulesFile{}, err
@@ -198,6 +223,11 @@ func loadRulesFile(path string) (rulesFile, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return rulesFile{}, errors.New("analysis rules file contains trailing JSON")
 	}
+	return spec, nil
+}
+
+// validateAnalysisRules checks the complete merged construction plan.
+func validateAnalysisRules(spec rulesFile) (rulesFile, error) {
 	if len(spec.Sources) == 0 || len(spec.Sources) > 16 || len(spec.Instances) == 0 || len(spec.Instances) > 64 || len(spec.Rules) == 0 || len(spec.Rules) > 128 {
 		return rulesFile{}, errors.New("analysis rules file exceeds configured bounds")
 	}

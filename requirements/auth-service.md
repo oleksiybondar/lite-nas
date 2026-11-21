@@ -24,6 +24,14 @@ It establishes identity and session credibility for the current machine and
 publishes enough auth state for other components to enforce their own
 boundaries.
 
+Users Manager owns listing, creating, changing, and removing local host users
+and groups. Auth Service does not perform those account lifecycle operations.
+Its password change flows and Users Manager's password setup both import the
+shared Go PAM module, with the host PAM policy mounted into their containers.
+Auth Service runs in a dedicated Docker image with its session state on a host
+mount. Its root runtime and host user namespace are required for host PAM and
+shadow access and are bounded by a dedicated AppArmor profile.
+
 This document follows the requirement classification defined in
 `requirement-types.md`.
 

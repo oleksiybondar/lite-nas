@@ -16,6 +16,7 @@ import (
 	sharedcontracts "lite-nas/shared/contracts"
 	contract "lite-nas/shared/contracts/dockermanager"
 	"lite-nas/shared/fileio"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/roleauth"
@@ -29,6 +30,7 @@ type dockerOps interface {
 	containers(context.Context) ([]contract.Container, error)
 	images(context.Context) ([]contract.Image, error)
 	action(context.Context, string, string) error
+	create(context.Context, contract.CreateRequest) error
 }
 
 // dockerJob joins one authenticated NATS request to its serialized Docker operation.
@@ -36,6 +38,7 @@ type dockerJob struct {
 	ctx    context.Context
 	action string
 	id     string
+	create *contract.CreateRequest
 	result chan dockerResult
 }
 
@@ -55,9 +58,12 @@ type manager struct {
 	docker    dockerOps
 	jobs      chan dockerJob
 	ctx       context.Context
+	log       logger.Logger
 }
 
-// run starts the Docker manager with its packaged configuration and Unix socket.
+// run starts Docker Manager with its read-only mounted configuration and local
+// Docker socket. The socket grants host daemon control, so only the authorized
+// RPC handlers may reach this client.
 func run(ctx context.Context) error {
 	return runWithDependencies(ctx, packagedConfigPath, modules.NewCoreClientServerInfra, newDockerClient(socketPath))
 }
@@ -93,7 +99,7 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 		return err
 	}
 	defer infra.Close()
-	m := &manager{verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()), docker: docker, jobs: make(chan dockerJob, 32), ctx: ctx}
+	m := &manager{verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()), docker: docker, jobs: make(chan dockerJob, 32), ctx: ctx, log: infra.Logger}
 	if err := m.register(infra.Server); err != nil {
 		return err
 	}
@@ -117,6 +123,9 @@ func (m *manager) register(server messaging.Server) error {
 		{contract.StopSubject, "stop"},
 		{contract.RemoveSubject, "remove"},
 		{contract.DeleteImageSubject, "delete-image"},
+		{contract.PruneContainersSubject, "prune-containers"},
+		{contract.PruneImagesSubject, "prune-images"},
+		{contract.CreateSubject, "create"},
 	} {
 		action := operation.action
 		if err := server.RegisterRPC(operation.subject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
@@ -147,6 +156,9 @@ func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope,
 	}
 	claims, err := authtoken.VerifyLive(ctx, m.client, m.verifier, token(request))
 	if err != nil || !roleauth.HasAnyRole(claims.Roles, []string{"sudo", "docker"}) {
+		if m.log != nil {
+			m.log.Warn("security_audit event=authorization_denied")
+		}
 		return request, fmt.Errorf("sudo or docker group required")
 	}
 	return request, nil
@@ -155,7 +167,17 @@ func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope,
 // handle authenticates a request before it enters the operation queue.
 func (m *manager) handle(ctx context.Context, envelope messaging.Envelope, action string) (any, error) {
 	id := ""
-	if action == "containers" || action == "images" {
+	if action == "create" {
+		request, err := decode(ctx, m, envelope, func(r contract.CreateRequest) string { return r.AccessToken })
+		if err != nil {
+			return nil, err
+		}
+		if err := validateCreateRequest(request); err != nil {
+			return nil, err
+		}
+		return m.submitCreate(ctx, request)
+	}
+	if action == "containers" || action == "images" || action == "prune-containers" || action == "prune-images" {
 		if _, err := decode(ctx, m, envelope, func(r contract.ListRequest) string { return r.AccessToken }); err != nil {
 			return nil, err
 		}
@@ -177,9 +199,31 @@ func (m *manager) handle(ctx context.Context, envelope messaging.Envelope, actio
 
 // submit applies cancellation and backpressure to the owned worker queue.
 func (m *manager) submit(ctx context.Context, action, id string) (any, error) {
-	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	requestCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	job := dockerJob{ctx: requestCtx, action: action, id: id, result: make(chan dockerResult, 1)}
+	select {
+	case m.jobs <- job:
+	case <-requestCtx.Done():
+		return nil, requestCtx.Err()
+	case <-m.ctx.Done():
+		return nil, m.ctx.Err()
+	}
+	select {
+	case result := <-job.result:
+		return result.value, result.err
+	case <-requestCtx.Done():
+		return nil, requestCtx.Err()
+	case <-m.ctx.Done():
+		return nil, m.ctx.Err()
+	}
+}
+
+// submitCreate places one validated create request on the bounded Docker queue.
+func (m *manager) submitCreate(ctx context.Context, request contract.CreateRequest) (any, error) {
+	requestCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	job := dockerJob{ctx: requestCtx, action: "create", create: &request, result: make(chan dockerResult, 1)}
 	select {
 	case m.jobs <- job:
 	case <-requestCtx.Done():
@@ -232,6 +276,9 @@ func (m *manager) execute(job dockerJob) dockerResult {
 	case "images":
 		items, err := m.docker.images(job.ctx)
 		return dockerResult{value: contract.ImagesResponse{Images: items}, err: err}
+	case "create":
+		err := m.docker.create(job.ctx, *job.create)
+		return dockerResult{value: contract.ActionResponse{Completed: err == nil}, err: err}
 	default:
 		err := m.docker.action(job.ctx, job.action, job.id)
 		return dockerResult{value: contract.ActionResponse{Completed: err == nil}, err: err}

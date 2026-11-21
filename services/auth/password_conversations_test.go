@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"lite-nas/services/auth/pamauth"
 	authcontract "lite-nas/shared/contracts/auth"
+	"lite-nas/shared/pamauth"
 )
 
 // TestPasswordConversationRejectsOldSequence prevents replaying a prior answer.

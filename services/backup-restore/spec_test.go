@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -179,6 +180,78 @@ func TestPackagedHostSecuritySpecsSelectConfiguration(t *testing.T) {
 			}
 			if !reflect.DeepEqual(spec.Selections, testCase.selections) {
 				t.Fatalf("selections = %#v, want %#v", spec.Selections, testCase.selections)
+			}
+		})
+	}
+}
+
+// TestPackagedManagerSpecsSelectConfiguration checks the management service recipes.
+// Requirements: backup-restore/FR-002.
+func TestPackagedManagerSpecsSelectConfiguration(t *testing.T) {
+	cases := []struct {
+		name string
+		want []Selection
+	}{
+		{name: "docker-manager", want: []Selection{
+			{Path: "/etc/lite-nas/docker-manager.conf", Optional: true},
+			{Path: "/etc/lite-nas/certificates/transport/root-ca.crt", Optional: true},
+			{Path: "/etc/lite-nas/certificates/transport/lite-nas-docker-manager", Directory: true, Optional: true},
+		}},
+		{name: "zfs-manager", want: []Selection{
+			{Path: "/etc/lite-nas/zfs-manager.conf"},
+			{Path: "/etc/lite-nas/certificates/transport/root-ca.crt"},
+			{Path: "/etc/lite-nas/certificates/transport/lite-nas-zfs-manager", Directory: true},
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			spec, err := LoadSpec("../../configs/etc/lite-nas/backup.d/"+testCase.name+".conf", testCase.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(spec.Selections, testCase.want) {
+				t.Fatalf("selections = %#v", spec.Selections)
+			}
+		})
+	}
+}
+
+// TestPackagedManagerSpecsRestartTheirServices checks restore restart policy.
+// Requirements: backup-restore/FR-002.
+func TestPackagedManagerSpecsRestartTheirServices(t *testing.T) {
+	for _, name := range []string{"docker-manager", "zfs-manager"} {
+		t.Run(name, func(t *testing.T) {
+			spec, err := LoadSpec("../../configs/etc/lite-nas/backup.d/"+name+".conf", name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(spec.RestartUnits, []string{"lite-nas-" + name + ".service"}) {
+				t.Fatalf("restart units = %#v", spec.RestartUnits)
+			}
+		})
+	}
+}
+
+// TestPackagedManagerPolicySpecsSelectUnitsAndProfiles checks host policy coverage.
+// Requirements: backup-restore/FR-002.
+func TestPackagedManagerPolicySpecsSelectUnitsAndProfiles(t *testing.T) {
+	cases := []struct {
+		spec      string
+		selection Selection
+	}{
+		{spec: "systemd", selection: Selection{Path: "/etc/systemd/system/lite-nas-zfs-manager.service"}},
+		{spec: "systemd", selection: Selection{Path: "/etc/systemd/system/lite-nas-docker-manager.service", Optional: true}},
+		{spec: "apparmor", selection: Selection{Path: "/etc/apparmor.d/usr.libexec.lite-nas.zfs-manager-container"}},
+		{spec: "apparmor", selection: Selection{Path: "/etc/apparmor.d/usr.libexec.lite-nas.docker-manager-container", Optional: true}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.selection.Path, func(t *testing.T) {
+			spec, err := LoadSpec("../../configs/etc/lite-nas/backup.d/"+testCase.spec+".conf", testCase.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(spec.Selections, testCase.selection) {
+				t.Fatalf("selection missing: %#v", testCase.selection)
 			}
 		})
 	}

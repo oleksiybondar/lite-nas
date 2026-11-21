@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 
-	"lite-nas/services/auth/pamauth"
 	authcontract "lite-nas/shared/contracts/auth"
 	"lite-nas/shared/messaging"
+	"lite-nas/shared/pamauth"
 )
 
 // handlePasswordChangeStartRPC begins an on-demand PAM change for the JWT user.

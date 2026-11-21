@@ -25,7 +25,7 @@ func TestPackagedAnalysisConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load analysis config: %v", err)
 	}
-	if cfg.RulesFile != "/etc/lite-nas/log-analysis/rules.json" {
+	if cfg.RulesFile != "/etc/lite-nas/log-analysis/rules.d" {
 		t.Fatalf("rules file = %q", cfg.RulesFile)
 	}
 }
@@ -34,7 +34,7 @@ func TestPackagedAnalysisConfigLoads(t *testing.T) {
 func TestAnalysisConfigRejectsInvalidBoundaryValues(t *testing.T) {
 	t.Parallel()
 	cases := map[string][2]string{
-		"relative rules path": {"rules_file=/etc/lite-nas/log-analysis/rules.json", "rules_file=rules.json"},
+		"relative rules path": {"rules_file=/etc/lite-nas/log-analysis/rules.d", "rules_file=rules.json"},
 		"invalid sender":      {"sender_users=syslog,root", "sender_users=-bad"},
 		"missing login":       {"service_login=lite-nas-log-analysis", "service_login="},
 	}

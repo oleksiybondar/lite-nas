@@ -136,7 +136,16 @@ def main() -> int:
     installed_file = Path(installed_path)
     packaged_file = Path(packaged_path)
     installed = json.loads(installed_file.read_text(encoding="utf-8"))
-    packaged = json.loads(packaged_file.read_text(encoding="utf-8"))
+    if packaged_file.is_dir():
+        packaged = {}
+        for fragment in sorted(packaged_file.glob("*.json")):
+            for key, value in json.loads(fragment.read_text(encoding="utf-8")).items():
+                if isinstance(value, list):
+                    packaged.setdefault(key, []).extend(value)
+                else:
+                    packaged[key] = value
+    else:
+        packaged = json.loads(packaged_file.read_text(encoding="utf-8"))
     if not merge(installed, packaged, kind):
         return 0
     backup = installed_file.with_name(installed_file.name + ".pre-action-enrollment")

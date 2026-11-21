@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"lite-nas/services/auth/pamauth"
 	"lite-nas/shared/authtoken"
 	authcontract "lite-nas/shared/contracts/auth"
+	"lite-nas/shared/pamauth"
 )
 
 // mustCaptionGrantStore prepares protected durable state for one test.
