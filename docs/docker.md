@@ -97,11 +97,17 @@ single-file mount, so it cannot start with logs pointing at an unmounted path.
 The Moments API, media processor, and model images extend the shared base.
 Docker Manager still uses a `scratch` image, whose direct exec-form entrypoint
 already runs the binary in the foreground. The shared base, Moments, and ZFS
-Manager images use Ubuntu 26.04. ZFS Manager's image has diagnostic ZFS tools,
-while management calls execute the host tools. Docker Manager's base remains a
-separate decision. The ZFS Debian package also currently includes a host copy
-of the binary in addition to its prebuilt image; runtime executes the image
-copy.
+images use Ubuntu 26.04. The internal `lite-nas/lite-nas-zfs` stage extends
+Stage 0 with the pinned Ubuntu ZFS utilities and `util-linux`; the ZFS Manager
+and ZFS Metrics final images share it. The intermediate stage is not deployed
+on its own. ZFS Manager retains its documented root/host-namespace exception
+for management operations, while ZFS Metrics runs as its mapped non-root host
+identity with only `/dev/zfs` and the read-only metadata mounts it needs.
+Docker Manager's base remains a separate decision. The ZFS Debian package
+includes the ZFS Metrics executable only inside its final image archive; it
+does not install a host executable for the containerized service. ZFS Manager
+still carries a host copy as image-build input, while its service executes the
+copy installed in its final image.
 
 Every Dockerized application has a host environment file referenced by its
 systemd unit. Deployment resolves the actual host service account UID and

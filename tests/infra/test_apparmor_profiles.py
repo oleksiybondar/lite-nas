@@ -12,7 +12,7 @@ APPARMOR_PROFILE_CASES = [
     pytest.param("/usr/libexec/lite-nas/rbac-service", id="rbac-service-profile"),
     pytest.param("/usr/libexec/lite-nas/resources-monitor", id="resources-monitor-profile"),
     pytest.param("/usr/libexec/lite-nas/system-metrics", id="system-metrics-profile"),
-    pytest.param("/usr/libexec/lite-nas/zfs-metrics", id="zfs-metrics-profile"),
+    pytest.param("lite-nas-zfs-metrics", marks=pytest.mark.ZFSMetrics, id="zfs-metrics-profile"),
     pytest.param(
         "/usr/libexec/lite-nas/system-logging-manager",
         id="system-logging-manager-profile",

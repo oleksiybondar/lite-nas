@@ -16,5 +16,8 @@
 /var/log/lite-nas/moments-vectors.log r,
 /var/log/lite-nas/moments-translate.log r,
 /var/log/lite-nas/zfs-manager.log r,
+/var/log/container-logs/ r,
+/var/log/container-logs/lite-nas-zfs-metrics/ r,
+/var/log/container-logs/lite-nas-zfs-metrics/zfs-metrics.log r,
 /var/log/lite-nas/users-manager.log r,
 unix (create, connect, send, getattr, getopt, setopt) type=dgram,

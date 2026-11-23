@@ -69,6 +69,7 @@ deploy.zfsManager.deploy() {
 			# Local builds need the shared base before building this child image.
 			if ! install -m 0755 -- "$binary" "$build_dir/zfs-manager" ||
 				! docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
+				! docker build --tag lite-nas/lite-nas-zfs:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs" ||
 				! docker build --tag "$image" --file "$LITE_NAS_REPO_ROOT/docker/zfs-manager/Dockerfile" "$build_dir"; then
 				rm -rf "$build_dir"
 				return 1

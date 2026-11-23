@@ -263,6 +263,126 @@ def test_zfs_manager_identity_environment_file_is_backed_up(cli_client: CLIClien
 
 
 @pytest.mark.infra
+@pytest.mark.ZFSMetrics
+def test_zfs_metrics_container_uses_its_host_identity_and_groups(cli_client: CLIClient) -> None:
+    """Test case: ZFS Metrics runs with its generated host user and required groups.
+
+    Preparation:
+    - The ZFS Metrics container is running with its generated environment file.
+
+    Action:
+    - Compare host IDs and the required configuration group ID with the container configuration.
+
+    Expected result:
+    - The container uses the service UID/GID and receives only the LiteNAS configuration group.
+    """
+    cli_client.execute(
+        'uid="$(id -u lite-nas-zfs-metrics)" && gid="$(id -g lite-nas-zfs-metrics)" && '
+        'config_gid="$(getent group lite-nas | cut -d: -f3)" && '
+        ". /etc/lite-nas/zfs-metrics.env && "
+        'test "$ZFS_METRICS_UID" = "$uid" && test "$ZFS_METRICS_GID" = "$gid" && '
+        'test "$ZFS_METRICS_LITE_NAS_GID" = "$config_gid" && '
+        'container_user="$(docker inspect --format="{{.Config.User}}" lite-nas-zfs-metrics)" && '
+        'groups="$(docker inspect --format="{{json '
+        '.HostConfig.GroupAdd}}" lite-nas-zfs-metrics)" && '
+        'expected_groups="["$config_gid"]" && '
+        'test "$container_user" = "$uid:$gid" && test "$groups" = "$expected_groups"'
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.ZFSMetrics
+def test_zfs_metrics_container_is_read_only_unprivileged_and_confined(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: ZFS Metrics has no Linux capabilities and uses its AppArmor profile.
+
+    Preparation:
+    - The ZFS Metrics container is running under its systemd service.
+
+    Action:
+    - Inspect its configured capabilities, security options, and writable log mount.
+
+    Expected result:
+    - All capabilities are dropped, AppArmor/no-new-privileges are active, and only the log mount
+      is writable.
+    """
+    cli_client.execute(
+        "docker inspect --format='{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} "
+        "rootfs={{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.Devices}} "
+        "{{range .Mounts}}{{.Destination}}={{.RW}};{{end}}' lite-nas-zfs-metrics"
+    )
+    cli_client.assert_output_contains('"ALL"')
+    cli_client.assert_output_contains("apparmor=lite-nas-zfs-metrics")
+    cli_client.assert_output_contains("no-new-privileges")
+    cli_client.assert_output_contains("rootfs=true")
+    cli_client.assert_output_contains("/dev/zfs")
+    cli_client.assert_output_contains("/var/logs=true")
+
+
+@pytest.mark.infra
+@pytest.mark.ZFSMetrics
+def test_zfs_metrics_environment_file_is_backed_up(cli_client: CLIClient) -> None:
+    """Test case: ZFS Metrics host-specific IDs are included in backup/restore.
+
+    Preparation:
+    - LiteNAS backup/restore specifications are installed.
+
+    Action:
+    - Search the ZFS Metrics backup specification for its environment file.
+
+    Expected result:
+    - `/etc/lite-nas/zfs-metrics.env` is included in the backup target.
+    """
+    cli_client.execute(
+        "grep -F 'path=/etc/lite-nas/zfs-metrics.env' " "/etc/lite-nas/backup.d/zfs-metrics.conf"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize(
+    ("image", "package"),
+    [
+        pytest.param(
+            "lite-nas/zfs-manager:local",
+            "zfsutils-linux",
+            marks=pytest.mark.ZFSManager,
+            id="zfs-manager",
+        ),
+        pytest.param(
+            "lite-nas/zfs-metrics:local",
+            "zfsutils-linux",
+            marks=pytest.mark.ZFSMetrics,
+            id="zfs-metrics",
+        ),
+    ],
+)
+def test_zfs_service_images_include_shared_zfs_tools(
+    cli_client: CLIClient,
+    image: str,
+    package: str,
+) -> None:
+    """Test case: both ZFS service images inherit the shared ZFS runtime tools.
+
+    Preparation:
+    - ZFS Manager and ZFS Metrics images have been built and are available to Docker.
+
+    Action:
+    - Query the ZFS package status in the parametrized final image.
+
+    Expected result:
+    - The image contains the Ubuntu `zfsutils-linux` package.
+    """
+    cli_client.execute(
+        f"docker run --rm --entrypoint=dpkg-query {image} -W -f='${{db:Status-Abbrev}}' {package}"
+    )
+    cli_client.assert_exit_code(0)
+    cli_client.assert_output_contains("ii")
+
+
+@pytest.mark.infra
 @pytest.mark.parametrize(
     ("image", "expected_user"),
     [
@@ -284,6 +404,18 @@ def test_zfs_manager_identity_environment_file_is_backed_up(cli_client: CLIClien
             marks=pytest.mark.Postfix,
             id="postfix",
         ),
+        pytest.param(
+            "lite-nas/zfs-metrics:local",
+            "10001:10001",
+            marks=pytest.mark.ZFSMetrics,
+            id="zfs-metrics",
+        ),
+        pytest.param(
+            "lite-nas/zfs-manager:local",
+            "10001:10001",
+            marks=pytest.mark.ZFSManager,
+            id="zfs-manager",
+        ),
     ],
 )
 def test_service_images_default_to_non_root_numeric_users(
@@ -294,7 +426,8 @@ def test_service_images_default_to_non_root_numeric_users(
     """Test case: service images default to their non-root numeric accounts.
 
     Preparation:
-    - The LiteNAS Nginx, NATS, and Postfix images have been built and are available to Docker.
+    - The LiteNAS Nginx, NATS, Postfix, ZFS Manager, and ZFS Metrics images have been built and
+      are available to Docker.
 
     Action:
     - Inspect the configured default user for the parametrized service image.
@@ -378,6 +511,24 @@ def test_postfix_container_can_execute_its_shell(cli_client: CLIClient) -> None:
     - The shell exits successfully, allowing Postfix maintenance scripts to run.
     """
     cli_client.execute("docker exec lite-nas-postfix /usr/bin/dash -c true")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.Postfix
+def test_postfix_check_succeeds_under_apparmor(cli_client: CLIClient) -> None:
+    """Test case: Postfix can validate its queue while confined by AppArmor.
+
+    Preparation:
+    - The Postfix container service is running with its AppArmor profile applied.
+
+    Action:
+    - Run Postfix's queue and configuration check inside the container.
+
+    Expected result:
+    - `postfix check` exits successfully without AppArmor-denied utility execution.
+    """
+    cli_client.execute("docker exec lite-nas-postfix /usr/sbin/postfix check")
     cli_client.assert_exit_code(0)
 
 

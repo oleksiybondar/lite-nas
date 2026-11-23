@@ -73,6 +73,7 @@ source "$PACKAGE_ROOT/scripts/deploy/nginx-container.sh"
 export LITE_NAS_NGINX_IMAGE_ARCHIVE="$PACKAGE_ROOT/nginx-image.tar"
 export LITE_NAS_NATS_IMAGE_ARCHIVE="$PACKAGE_ROOT/nats-image.tar"
 export LITE_NAS_POSTFIX_IMAGE_ARCHIVE="$PACKAGE_ROOT/postfix-image.tar"
+export LITE_NAS_ZFS_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/zfs-metrics-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
@@ -119,7 +120,7 @@ deploy_runtime_files_without_start() {
 	deploy.diskMetrics.deploy "$PACKAGE_ROOT/disk-metrics" 0
 	deploy.serviceMetrics.deploy "$PACKAGE_ROOT/service-metrics" 0
 	deploy.systemMetrics.deploy "$PACKAGE_ROOT/system-metrics" 0
-	deploy.zfsMetrics.deploy "$PACKAGE_ROOT/zfs-metrics" 0
+	deploy.zfsMetrics.deploy "$PACKAGE_ROOT/zfs-metrics" 0 "$PACKAGE_ROOT/zfs-metrics-image.tar"
 	deploy.systemLoggingManagerCLI.deploy "$PACKAGE_ROOT/system-logging-manager-cli"
 	deploy.securityLoggingManagerCLI.deploy "$PACKAGE_ROOT/security-logging-manager-cli"
 	deploy.securityAutomationCLI.deploy "$PACKAGE_ROOT/security-automation-cli"

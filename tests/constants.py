@@ -79,6 +79,7 @@ SYSTEMD_SERVICES: list[str] = [
     "lite-nas-web-gateway",
     "lite-nas-stream-service",
     "lite-nas-system-metrics",
+    "lite-nas-zfs-metrics",
     "lite-nas-system-logging-manager",
     "lite-nas-security-logging-manager",
     "lite-nas-system-email-notifier",

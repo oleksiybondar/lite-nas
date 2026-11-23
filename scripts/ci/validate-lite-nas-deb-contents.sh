@@ -240,6 +240,10 @@ assert_cmd "security-logging-manager-cli binary packaged" assert_executable usr/
 assert_cmd "system-metrics-cli binary packaged" assert_executable usr/libexec/lite-nas/system-metrics-cli
 assert_cmd "network-metrics-cli binary packaged" assert_executable usr/libexec/lite-nas/network-metrics-cli
 assert_cmd "zfs-metrics-cli binary packaged" assert_executable usr/libexec/lite-nas/zfs-metrics-cli
+assert_cmd "ZFS Metrics container image archive packaged" assert_file usr/libexec/lite-nas/zfs-metrics-image.tar
+assert_cmd "ZFS Metrics host executable is not packaged" assert_file_absent usr/libexec/lite-nas/zfs-metrics
+assert_cmd "ZFS Metrics image is loaded during package deployment" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'zfs-metrics-image.tar'
+assert_cmd "ZFS Metrics deploy builds the shared ZFS stage" assert_file_contains usr/libexec/lite-nas/scripts/deploy/zfs-metrics.sh 'docker/lite-nas-zfs/Dockerfile'
 assert_cmd "file-writer binary packaged" assert_executable usr/libexec/lite-nas/lite-nas-file-writer
 assert_cmd "file-service binary packaged" assert_executable usr/libexec/lite-nas/file-service
 assert_cmd "stream-service binary packaged" assert_executable usr/libexec/lite-nas/stream-service

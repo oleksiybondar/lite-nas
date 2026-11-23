@@ -30,6 +30,7 @@ profile lite-nas-postfix flags=(attach_disconnected,mediate_deleted) {
   /bin/sh ix,
   /bin/dash ix,
   /usr/bin/{cat,chmod,chown,cmp,expr,find,grep,ln,mkdir,perl,rm,sed,sort,tr,uname} ix,
+  /usr/lib/cargo/bin/coreutils/{expr,sort,tr,uname} ix,
   /usr/lib/postfix/*.so mr,
   /etc/passwd r,
   /etc/group r,

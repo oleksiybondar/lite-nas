@@ -54,6 +54,7 @@ zfs_manager_binary_path=""
 users_manager_binary_path=""
 docker_manager_image_archive_path=""
 zfs_manager_image_archive_path=""
+zfs_metrics_image_archive_path=""
 session_manager_binary_path=""
 journal_manager_binary_path=""
 usb_manager_binary_path=""
@@ -800,6 +801,9 @@ install -m 0755 -- "$zfs_manager_binary_path" "$zfs_manager_image_build_dir/zfs-
 # before assembling the Auth, ZFS, and Users Manager images for the package.
 docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-base:1.0.0 \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
+# ZFS Manager and Metrics share this internal ZFS runtime stage.
+docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-zfs:1.0.0 \
+	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs"
 nginx_image_archive_path="$output_dir/${package_name}-${package_arch}/nginx-image.tar"
 docker build --platform "linux/$package_arch" --tag lite-nas/nginx:local \
 	--file "$LITE_NAS_REPO_ROOT/docker/nginx/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nginx"
@@ -823,6 +827,13 @@ docker build --platform "linux/$package_arch" --tag lite-nas/zfs-manager:local \
 	--file "$LITE_NAS_REPO_ROOT/docker/zfs-manager/Dockerfile" "$zfs_manager_image_build_dir"
 docker save --output "$zfs_manager_image_archive_path" lite-nas/zfs-manager:local
 rm -rf "$zfs_manager_image_build_dir"
+zfs_metrics_image_archive_path="$output_dir/${package_name}-${package_arch}/zfs-metrics-image.tar"
+zfs_metrics_image_build_dir="$(mktemp -d)"
+install -m 0755 -- "$zfs_metrics_binary_path" "$zfs_metrics_image_build_dir/zfs-metrics"
+docker build --platform "linux/$package_arch" --tag lite-nas/zfs-metrics:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/zfs-metrics/Dockerfile" "$zfs_metrics_image_build_dir"
+docker save --output "$zfs_metrics_image_archive_path" lite-nas/zfs-metrics:local
+rm -rf "$zfs_metrics_image_build_dir"
 users_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/users-manager-image.tar"
 users_manager_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$users_manager_binary_path" "$users_manager_image_build_dir/users-manager"
@@ -930,8 +941,6 @@ install -D -m 0755 "$service_metrics_binary_path" \
 	"$package_root/usr/libexec/lite-nas/service-metrics"
 install -D -m 0755 "$system_metrics_binary_path" \
 	"$package_root/usr/libexec/lite-nas/system-metrics"
-install -D -m 0755 "$zfs_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/zfs-metrics"
 install -D -m 0755 "$system_logging_manager_cli_binary_path" \
 	"$package_root/usr/libexec/lite-nas/system-logging-manager-cli"
 install -D -m 0755 "$security_logging_manager_cli_binary_path" \
@@ -1000,6 +1009,7 @@ install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
 install -D -m 0755 -- "$zfs_manager_binary_path" "$package_root/usr/libexec/lite-nas/zfs-manager"
 install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-manager-image.tar"
+install -D -m 0644 -- "$zfs_metrics_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-metrics-image.tar"
 install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/lite-nas/users-manager"
 install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/users-manager-image.tar"
 install -D -m 0755 "$session_manager_binary_path" "$package_root/usr/libexec/lite-nas/session-manager"
@@ -1053,7 +1063,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/disk-metrics" \
 	"$package_root/usr/libexec/lite-nas/service-metrics" \
 	"$package_root/usr/libexec/lite-nas/system-metrics" \
-	"$package_root/usr/libexec/lite-nas/zfs-metrics" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
 	"$package_root/usr/libexec/lite-nas/litenas-integrity" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \

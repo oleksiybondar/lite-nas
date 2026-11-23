@@ -63,6 +63,12 @@ CONTAINER_LOGS = (
         "zfs-manager",
     ),
     (
+        "lite-nas-zfs-metrics",
+        ("/var/log/container-logs/lite-nas-zfs-metrics/zfs-metrics.log",),
+        pytest.mark.ZFSMetrics,
+        "zfs-metrics",
+    ),
+    (
         "lite-nas-users-manager",
         ("/var/log/lite-nas/users-manager.log",),
         pytest.mark.UsersManager,
