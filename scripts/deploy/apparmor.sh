@@ -32,9 +32,27 @@ deploy.apparmor.installConfig() {
 
 deploy.apparmor.eachManagedProfile() {
 	find "$LITE_NAS_APPARMOR_TARGET_DIR" -maxdepth 1 -type f \
-		\( -name 'usr.libexec.lite-nas.*' -o -name 'usr.lib.postfix.sbin' -o -name 'usr.sbin.nginx' \) \
+		-name 'usr.libexec.lite-nas.*' \
 		! -name '*.bak' \
 		-print0
+}
+
+deploy.apparmor.removeStaleLiteNASProfiles() {
+	local profile_path
+	local profile_name
+
+	while IFS= read -r -d '' profile_path; do
+		profile_name="${profile_path##*/}"
+		if [ ! -f "$LITE_NAS_APPARMOR_SOURCE_DIR/$profile_name" ]; then
+			if ! apparmor_parser -R \
+				-I "$LITE_NAS_APPARMOR_TARGET_DIR" \
+				-I /etc/apparmor.d \
+				"$profile_path"; then
+				log.info "Stale LiteNAS AppArmor profile $profile_name was not loaded; removing its file."
+			fi
+			rm -f -- "$profile_path"
+		fi
+	done < <(deploy.apparmor.eachManagedProfile)
 }
 
 deploy.apparmor.validateConfig() {
@@ -72,6 +90,9 @@ deploy.apparmor.deploy() {
 	local should_reload="${1:-1}"
 
 	deploy.apparmor.installConfig
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		deploy.apparmor.removeStaleLiteNASProfiles
+	fi
 	deploy.apparmor.validateConfig
 
 	if [ "$should_reload" = "1" ]; then

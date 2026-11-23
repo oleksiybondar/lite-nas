@@ -80,12 +80,6 @@ configure_package() {
 		run_deploy_runtime full --no-nats-config
 	fi
 
-	if command -v nginx >/dev/null 2>&1; then
-		nginx -t
-		if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
-			systemctl reload nginx
-		fi
-	fi
 }
 
 case "$1" in

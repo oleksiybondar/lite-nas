@@ -23,6 +23,22 @@ func TestSampleRulesSelectSecurityRecords(t *testing.T) {
 	t.Parallel()
 	cases := []sampleRuleCase{
 		{
+			name: "NATS publish permission violation", rule: "container_nats_permission_violation", want: true,
+			message: "[ERR] Publish Violation - User lite-nas-client, Subject unauthorized.subject",
+		},
+		{
+			name: "NATS ordinary connection error", rule: "container_nats_permission_violation", want: false,
+			message: "[ERR] Client connection closed",
+		},
+		{
+			name: "Postfix relay access denied", rule: "container_postfix_relay_rejected", want: true,
+			message: "NOQUEUE: reject: RCPT from unknown[192.0.2.10]: 454 4.7.1 <user@example.com>: Relay access denied",
+		},
+		{
+			name: "Postfix ordinary deferred delivery", rule: "container_postfix_relay_rejected", want: false,
+			message: "status=deferred (connect to example.com timed out)",
+		},
+		{
 			name: "sudo password failure", rule: "pam_password_guessing", want: true,
 			message: "pam_unix(sudo:auth): authentication failure; logname=alice uid=1001 euid=0 tty=/dev/pts/1 ruser=alice rhost=  user=alice",
 		},

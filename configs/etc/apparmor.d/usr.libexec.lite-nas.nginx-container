@@ -1,0 +1,39 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-nginx flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+
+  capability net_bind_service,
+  capability setgid,
+  capability setuid,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+
+  /usr/bin/setpriv ix,
+  /usr/sbin/nginx ix,
+  /etc/nginx/ r,
+  /etc/nginx/** r,
+  /etc/lite-nas/ r,
+  /etc/lite-nas/certificates/ r,
+  /etc/lite-nas/certificates/nginx/ r,
+  /etc/lite-nas/certificates/nginx/{server,moments}.{crt,key} r,
+  /usr/share/lite-nas/nginx/ r,
+  /usr/share/lite-nas/nginx/*.conf r,
+  /usr/share/lite-nas/{web-gateway,file-explorer,docker-manager,zfs-manager,users-manager,security-tasks,usbguard,backup-restore,automation,moments}/ r,
+  /usr/share/lite-nas/{web-gateway,file-explorer,docker-manager,zfs-manager,users-manager,security-tasks,usbguard,backup-restore,automation,moments}/** r,
+  /var/log/lite-nas/ r,
+  /var/log/lite-nas/nginx-access.log w,
+  /var/log/lite-nas/nginx-error.log w,
+  /tmp/nginx.pid rw,
+  /tmp/nginx-*/ rw,
+  /tmp/nginx-*/** rw,
+  /proc/sys/net/core/somaxconn r,
+  /dev/null rw,
+
+  include if exists <local/usr.libexec.lite-nas.nginx-container>
+}

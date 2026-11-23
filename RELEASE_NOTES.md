@@ -5,6 +5,45 @@ This file tracks release-level changes for LiteNAS.
 The working format and guidance are documented in
 [docs/release-notes.md](docs/release-notes.md).
 
+## 0.42.0 - 2026-11-21
+
+### RL-0.42.0 Summary
+
+- Advanced the LiteNAS package baseline from 0.40.0 to 0.42.0.
+- Moved NATS and Postfix into LiteNAS-built images while preserving their
+  existing service names, configuration, state, and host identities.
+
+### RL-0.42.0 Platform
+
+- Added upstream stable Nginx 1.30.7, NATS 2.15.3, and Postfix 3.11.7
+  to images with attached systemd units, AppArmor profiles, and backup coverage.
+- Built Postfix from a checksum-pinned upstream source archive with TLS, Cyrus
+  SASL, and hash database support to retain the existing relay configuration.
+- Kept local SMTP delivery, relay authentication, aliases, queued mail, and the
+  loopback TLS NATS broker through host mounts and numeric account mapping.
+- Added dedicated file logs, rsyslog forwarding, explicit security event rules,
+  and AIDE image refresh for both services.
+- Removed host NATS and Postfix package dependencies and added a local migration
+  installer. Named the shared base image's default unprivileged account.
+
+## 0.40.0 - 2026-11-21
+
+### RL-0.40.0 Summary
+
+- Advanced the LiteNAS package baseline from 0.39.0 to 0.40.0.
+- Moved Nginx from the host package to a LiteNAS-built Docker image.
+
+### RL-0.40.0 Platform
+
+- Added the Nginx container unit, dedicated non-root host identity, AppArmor
+  profile, configuration and certificate mounts, and local installation script.
+- Added Nginx access and error log forwarding, explicit access-denial analysis,
+  backup coverage, and Docker image AIDE refresh after image loading.
+- Removed host Nginx dependencies from LiteNAS packages and updated the
+  dependent deployment and reload flows.
+- Rotated and truncated host application logs daily with seven days of
+  archives, and added a daily host journal vacuum with a 30 MiB limit.
+
 ## 0.39.0 - 2026-11-21
 
 ### RL-0.39.0 Summary

@@ -70,13 +70,13 @@ The script is safe to re-run. On Debian/Ubuntu, it installs missing runtime
 packages with `apt-get`:
 
 ```bash
-nats-server openssl
+docker.io openssl
 ```
 
 On macOS, install runtime dependencies with:
 
 ```bash
-brew install nats-server openssl
+brew install docker openssl
 ```
 
 ## Deploy runtime configs
@@ -91,9 +91,9 @@ The deployment script merges INI service configs under `/etc/lite-nas`: values
 already on the host remain in place, and new keys from repository templates are
 added. Other matching files under `/etc` are copied as before. The script
 normalizes permissions for LiteNAS-managed NATS config paths and restarts
-affected services. The currently affected service list contains `nats-server`.
-This also deploys the LiteNAS logrotate policy at
-`/etc/logrotate.d/lite-nas`, including the File Service and Stream Service logs.
+affected services. It also deploys the LiteNAS logrotate policy at
+`/etc/logrotate.d/lite-nas`, enables its daily timer, and configures a daily
+host journal vacuum with a 30 MiB storage limit.
 The root-owned [before-startup hook](before-startup.md) is preserved across
 config deployments and runs before LiteNAS services start.
 
@@ -256,8 +256,12 @@ architecture-independent File Explorer package:
 
 The `lite-nas` package:
 
-- depends on `acl`, `aide`, `apparmor`, `libc6`, `libpam0g`, `postfix`, `sudo`,
-  `zfsutils-linux`, `nats-server`, `nginx`, `openssl`, `systemd`, and `ufw`
+- depends on `acl`, `aide`, `apparmor`, `libc6`, `libpam0g`, `logrotate`, `sudo`,
+  `zfsutils-linux`, `openssl`, `systemd`, `ufw`, and `docker.io`.
+  It conflicts with the host Nginx, Postfix, and NATS packages and runs
+  LiteNAS images for those services. Nginx and Postfix use pinned upstream
+  stable releases. The package includes their image archives
+  so installation does not pull service images from a registry.
 - installs the AIDE binary as a platform dependency, but LiteNAS does not
   initialize an AIDE database or use the distribution default AIDE config during
   package installation
@@ -419,7 +423,8 @@ sudo apt install ./lite-nas_<version>_arm64.deb
 ```
 
 The package declares runtime dependencies including `zfsutils-linux`,
-`nats-server`, `docker.io`, and `zstd`. Moments' caption and vector model
+`docker.io`, and `zstd`. NATS and Postfix run from bundled LiteNAS images.
+Moments' caption and vector model
 services run from versioned, compressed Docker images bundled in the package;
 Python model runtimes are installed inside those images. Deployment also
 removes known legacy Moments virtualenvs and schedules safe cleanup of old

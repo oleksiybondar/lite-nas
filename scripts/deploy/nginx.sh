@@ -9,7 +9,7 @@ DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 
-readonly LITE_NAS_NGINX_SERVICE_NAME="${LITE_NAS_NGINX_SERVICE_NAME:-nginx}"
+readonly LITE_NAS_NGINX_SERVICE_NAME="${LITE_NAS_NGINX_SERVICE_NAME:-lite-nas-nginx}"
 readonly LITE_NAS_NGINX_CONFIG_ROOT="${LITE_NAS_NGINX_CONFIG_ROOT:-/etc/nginx}"
 readonly LITE_NAS_NGINX_SITE_NAME="${LITE_NAS_NGINX_SITE_NAME:-lite-nas-web-gateway.conf}"
 readonly LITE_NAS_NGINX_SITE_SOURCE="${LITE_NAS_NGINX_SITE_SOURCE:-$LITE_NAS_REPO_ROOT/configs/etc/nginx/sites-available/$LITE_NAS_NGINX_SITE_NAME}"
@@ -106,14 +106,28 @@ deploy.nginx.enableSite() {
 }
 
 deploy.nginx.validateConfig() {
-	log.requireCommand "nginx" "Install nginx and retry."
+	log.requireCommand "docker" "Install Docker and retry."
 	log.pushTask "Validating nginx configuration"
-	nginx -t
+	docker run --rm --network host --userns host --read-only \
+		--cap-drop=ALL --cap-add=NET_BIND_SERVICE --cap-add=SETUID --cap-add=SETGID \
+		--security-opt=no-new-privileges --user=0:0 --entrypoint=/usr/bin/setpriv \
+		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
+		--volume /etc/nginx:/etc/nginx:ro \
+		--volume /etc/lite-nas/certificates/nginx:/etc/lite-nas/certificates/nginx:ro \
+		--volume /usr/share/lite-nas:/usr/share/lite-nas:ro \
+		--volume /var/log/lite-nas/nginx-access.log:/var/log/lite-nas/nginx-access.log:rw \
+		--volume /var/log/lite-nas/nginx-error.log:/var/log/lite-nas/nginx-error.log:rw \
+		lite-nas/nginx:local \
+		--ambient-caps=+net_bind_service --inh-caps=+net_bind_service \
+		--reuid="$(id -u lite-nas-nginx)" --regid="$(id -g lite-nas-nginx)" \
+		--clear-groups -- /usr/sbin/nginx -t
 	log.popTask
 }
 
 deploy.nginx.enableAndStart() {
 	if deploy.hasUsableSystemd; then
+		systemctl disable --now nginx.service 2>/dev/null || true
+		systemctl daemon-reload
 		systemctl enable "$LITE_NAS_NGINX_SERVICE_NAME.service"
 
 		if systemctl is-active --quiet "$LITE_NAS_NGINX_SERVICE_NAME.service"; then
@@ -123,12 +137,6 @@ deploy.nginx.enableAndStart() {
 
 		systemctl start "$LITE_NAS_NGINX_SERVICE_NAME.service"
 		return 0
-	fi
-
-	if deploy.hasServiceCommand; then
-		if service "$LITE_NAS_NGINX_SERVICE_NAME" restart >/dev/null 2>&1; then
-			return 0
-		fi
 	fi
 
 	log.warn "No usable service manager is available for ${LITE_NAS_NGINX_SERVICE_NAME}.service; skipping enable/start."

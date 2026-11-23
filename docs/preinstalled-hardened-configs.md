@@ -28,9 +28,16 @@ Hardening](./security-hardening.md) for the control boundary and its limits.
 ## Log Retention
 
 The packaged `/etc/logrotate.d/lite-nas` policy rotates direct
-`/var/log/lite-nas/*.log` files daily or at 50 MiB, retains seven rotations,
-compresses old files, and uses `copytruncate` for loggers that keep their file
-open. Operators should check available storage and retention needs.
+`/var/log/lite-nas/*.log` files daily, retains seven rotations or seven days
+of archives, compresses old files, and uses `copytruncate` for loggers that
+keep their file open. Empty files rotate too, so archive age is checked daily.
+The host enables `logrotate.timer`.
+
+The host journald drop-in limits persistent and runtime journal storage to
+30 MiB and rotates active journal files after one day. A LiteNAS timer runs
+`journalctl --rotate --vacuum-size=30M` daily, including after missed runs.
+The journal's age is not capped: its history lasts as long as the 30 MiB budget
+allows. Operators should check available storage and retention needs.
 
 ## Integrity Monitoring
 

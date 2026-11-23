@@ -123,7 +123,8 @@ assert_cmd "package architecture matches ${target_arch}" assert_control_contains
 assert_cmd "package name is lite-nas" assert_control_contains Package "lite-nas"
 assert_cmd "package does not depend on a separate File Explorer package" \
 	assert_depends_not_contains "lite-nas-file-explorer"
-assert_cmd "package depends on postfix" assert_depends_contains "postfix"
+assert_cmd "package does not depend on host postfix" assert_depends_not_contains "postfix"
+assert_cmd "package does not depend on host NATS" assert_depends_not_contains "nats-server"
 assert_cmd "package depends on sudo" assert_depends_contains "sudo"
 assert_cmd "package depends on AppArmor" assert_depends_contains "apparmor"
 assert_cmd "package depends on OS ffmpeg" assert_depends_contains "ffmpeg"
@@ -296,6 +297,10 @@ assert_cmd "PAM backup spec packaged" assert_file "$packaged_config_root/lite-na
 assert_cmd "auditd backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/auditd.conf"
 assert_cmd "SSH backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/ssh.conf"
 assert_cmd "journald backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/journald.conf"
+assert_cmd "journald retention drop-in packaged" assert_file "$packaged_config_root/systemd/journald.conf.d/30-lite-nas-retention.conf"
+assert_cmd "journal vacuum service packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-journal-vacuum.service"
+assert_cmd "journal vacuum timer packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-journal-vacuum.timer"
+assert_cmd "logrotate policy keeps seven days" assert_file_contains "$packaged_config_root/logrotate.d/lite-nas" 'maxage 7'
 assert_cmd "GRUB backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/grub.conf"
 assert_cmd "nginx backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/nginx.conf"
 assert_cmd "privilege policy backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/privilege-policy.conf"
@@ -425,7 +430,8 @@ assert_cmd "stream-service preview uses bounded private tmpfs" assert_file_conta
 
 assert_cmd "postfix main.cf template packaged" assert_file "$packaged_config_root/postfix/main.cf"
 assert_cmd "postfix master.cf template packaged" assert_file "$packaged_config_root/postfix/master.cf"
-assert_cmd "postfix AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.lib.postfix.sbin"
+assert_cmd "postfix container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.postfix-container"
+assert_cmd "NATS container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.nats-container"
 assert_cmd "auth AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service"
 assert_cmd "auth AppArmor permits shadow ownership preservation" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" 'capability chown,'
 assert_cmd "auth AppArmor permits shadow replacement file" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" '/etc/nshadow rwk,'
@@ -459,7 +465,13 @@ assert_cmd "file-service AppArmor permits sudo GID changes" assert_file_contains
 assert_cmd "file-service AppArmor permits sudo PAM reads" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service" 'include <abstractions/authentication>'
 assert_cmd "system-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-logging-manager-cli"
 assert_cmd "security-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.security-logging-manager-cli"
-assert_cmd "nginx AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.sbin.nginx"
+assert_cmd "nginx container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.nginx-container"
+assert_cmd "nginx container unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-nginx.service"
+assert_cmd "nginx image archive packaged" assert_file usr/libexec/lite-nas/nginx-image.tar
+assert_cmd "NATS image archive packaged" assert_file usr/libexec/lite-nas/nats-image.tar
+assert_cmd "Postfix image archive packaged" assert_file usr/libexec/lite-nas/postfix-image.tar
+assert_cmd "nginx Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/nginx.json"
+assert_cmd "nginx main config packaged" assert_file "$packaged_config_root/nginx/nginx.conf"
 
 assert_cmd "PAM config template packaged" assert_file "$packaged_config_root/pam.d/litenas-auth"
 assert_cmd "PAM password policy packaged" assert_file "$packaged_config_root/security/pwquality.conf"

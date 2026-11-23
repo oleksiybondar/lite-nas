@@ -800,6 +800,18 @@ install -m 0755 -- "$zfs_manager_binary_path" "$zfs_manager_image_build_dir/zfs-
 # before assembling the Auth, ZFS, and Users Manager images for the package.
 docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-base:1.0.0 \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
+nginx_image_archive_path="$output_dir/${package_name}-${package_arch}/nginx-image.tar"
+docker build --platform "linux/$package_arch" --tag lite-nas/nginx:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/nginx/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nginx"
+docker save --output "$nginx_image_archive_path" lite-nas/nginx:local
+nats_image_archive_path="$output_dir/${package_name}-${package_arch}/nats-image.tar"
+docker build --platform "linux/$package_arch" --tag lite-nas/nats:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/nats/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nats"
+docker save --output "$nats_image_archive_path" lite-nas/nats:local
+postfix_image_archive_path="$output_dir/${package_name}-${package_arch}/postfix-image.tar"
+docker build --platform "linux/$package_arch" --tag lite-nas/postfix:local \
+	--file "$LITE_NAS_REPO_ROOT/docker/postfix/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/postfix"
+docker save --output "$postfix_image_archive_path" lite-nas/postfix:local
 auth_service_image_archive_path="$output_dir/${package_name}-${package_arch}/auth-service-image.tar"
 auth_service_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$auth_service_binary_path" "$auth_service_image_build_dir/auth-service"
@@ -983,6 +995,9 @@ install -D -m 0755 "$system_service_monitor_binary_path" "$package_root/usr/libe
 install -D -m 0755 "$service_watchdog_binary_path" "$package_root/usr/libexec/lite-nas/service-watchdog"
 install -D -m 0755 "$services_manager_binary_path" "$package_root/usr/libexec/lite-nas/services-manager"
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
+install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
+install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
+install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
 install -D -m 0755 -- "$zfs_manager_binary_path" "$package_root/usr/libexec/lite-nas/zfs-manager"
 install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-manager-image.tar"
 install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/lite-nas/users-manager"

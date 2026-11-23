@@ -28,4 +28,5 @@ nats-server -t -c /etc/nats-server.conf
 systemctl restart nats-server.service
 deploy.zfsManagerUI.deploy "$temporary_dir/zfs-manager-ui"
 deploy.zfsManager.deploy "$binary" 1
-systemctl reload nginx.service
+docker exec lite-nas-nginx nginx -t
+systemctl reload lite-nas-nginx.service

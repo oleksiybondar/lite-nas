@@ -1,0 +1,53 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-postfix flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/postfix-common>
+
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability net_bind_service,
+  capability setgid,
+  capability setuid,
+  capability sys_chroot,
+  capability sys_resource,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  network unix dgram,
+  /usr/sbin/post* ix,
+  /usr/lib/postfix/sbin/** rix,
+  /usr/lib/postfix/configure-instance.sh rix,
+  /usr/lib/postfix/syncfiles.pl rix,
+  /usr/bin/dash ix,
+  /bin/sh ix,
+  /bin/dash ix,
+  /usr/bin/{cat,chmod,chown,cmp,expr,find,grep,ln,mkdir,perl,rm,sed,sort,tr,uname} ix,
+  /usr/lib/postfix/*.so mr,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/aliases rwk,
+  /etc/aliases.db rwk,
+  /etc/postfix/ r,
+  /etc/postfix/** rwk,
+  /var/spool/postfix/ r,
+  /var/spool/postfix/** rwk,
+  /var/lib/postfix/ r,
+  /var/lib/postfix/** rwk,
+  /var/mail/ r,
+  /var/mail/** rwk,
+  /var/logs/ r,
+  /var/logs/*.log rw,
+  /run/** rw,
+  /tmp/** rw,
+  /dev/null rw,
+
+  include if exists <local/usr.libexec.lite-nas.postfix-container>
+}

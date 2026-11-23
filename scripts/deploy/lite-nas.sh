@@ -10,7 +10,13 @@ source "$DEPLOY_HELPER_DIR/apparmor.sh"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/postfix.sh"
 # shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/infrastructure-containers.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/host-container-cleanup.sh"
+# shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/normalize-etc-permissions.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/restart-affected-services.sh"
 
 readonly LITE_NAS_BOOTSTRAP_GROUP="${LITE_NAS_GROUP:-lite-nas}"
 readonly LITE_NAS_SECURITY_GROUP="${LITE_NAS_SECURITY_GROUP:-lite-nas-security}"
@@ -108,20 +114,18 @@ deploy.liteNAS.bootstrap() {
 
 	if [ "$manage_nats_config" = "1" ]; then
 		"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing
-		if deploy.hasUsableSystemd; then
-			systemctl restart nats-server.service
-		elif deploy.hasServiceCommand && service nats-server restart >/dev/null 2>&1; then
-			:
-		else
-			log.warn "No usable service manager is available for nats-server.service; skipping restart."
-		fi
 	fi
 
 	deploy.apparmor.deploy 1
+	deploy.infrastructure.nats "${LITE_NAS_NATS_IMAGE_ARCHIVE:-}"
+	deploy.infrastructure.postfix "${LITE_NAS_POSTFIX_IMAGE_ARCHIVE:-}"
+	deploy.hostContainerCleanup.run
+	if deploy.hasUsableSystemd; then deploy.enableAndRefreshService nats-server.service; fi
 	deploy.postfix.deploy 1
 	deploy.normalizeEtcPermissions /etc
 
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nginx-certificates.sh" --if-missing
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing
 	deploy.ufw.deploy
+	deploy.configureLogRetention
 }

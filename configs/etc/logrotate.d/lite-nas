@@ -1,10 +1,21 @@
-# The shared application logger accepts only direct .log files in this directory.
+# Application logs are rotated daily with seven retained archives.
 /var/log/lite-nas/*.log {
 	daily
 	rotate 7
-	maxsize 50M
+	maxage 7
 	missingok
-	notifempty
+	ifempty
+	compress
+	delaycompress
+	copytruncate
+}
+
+/var/log/container-logs/*/*.log {
+	daily
+	rotate 7
+	maxage 7
+	missingok
+	ifempty
 	compress
 	delaycompress
 	copytruncate

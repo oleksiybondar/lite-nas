@@ -26,12 +26,7 @@ fi
 install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/nats-server/authorization.conf" /etc/nats-server/authorization.conf
 nats-server -t -c /etc/nats-server.conf
 systemctl restart nats-server.service
-nginx_profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.sbin.nginx"
-nginx_profile_target=/etc/apparmor.d/usr.sbin.nginx
-apparmor_parser -Q -W -L "$temporary_dir" -I /etc/apparmor.d "$nginx_profile_source"
-install -D -m 0644 "$nginx_profile_source" "$nginx_profile_target"
-apparmor_parser -r -I /etc/apparmor.d "$nginx_profile_target"
 deploy.usersManagerUI.deploy "$temporary_dir/users-manager-ui"
 deploy.usersManager.deploy "$binary" 1
-nginx -t
-systemctl reload nginx.service
+docker exec lite-nas-nginx nginx -t
+systemctl reload lite-nas-nginx.service

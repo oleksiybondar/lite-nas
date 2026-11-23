@@ -1,0 +1,70 @@
+[Unit]
+Description=LiteNAS Postfix container
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/lite-nas/postfix.env
+# Postfix master requires root to create its queue sockets and drop privileges for workers.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-postfix \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CHOWN \
+    --cap-add=DAC_OVERRIDE \
+    --cap-add=FOWNER \
+    --cap-add=FSETID \
+    --cap-add=KILL \
+    --cap-add=NET_BIND_SERVICE \
+    --cap-add=SETGID \
+    --cap-add=SETUID \
+    --cap-add=SYS_CHROOT \
+    --cap-add=SYS_RESOURCE \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-postfix \
+    --pids-limit=256 \
+    --memory=384m \
+    --memory-swap=384m \
+    --cpus=1 \
+    --user=0:0 \
+    --tmpfs /run:rw,nosuid,nodev,size=32m \
+    --tmpfs /tmp:rw,nosuid,nodev,size=32m \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --volume /etc/aliases:/etc/aliases:rw \
+    --volume /etc/aliases.db:/etc/aliases.db:rw \
+    --volume /etc/postfix:/etc/postfix:rw \
+    --volume /var/spool/postfix:/var/spool/postfix:rw \
+    --volume /var/lib/postfix:/var/lib/postfix:rw \
+    --volume /var/mail:/var/mail:rw \
+    --volume /var/log/container-logs/lite-nas-postfix:/var/logs:rw \
+    ${POSTFIX_IMAGE}
+ExecStop=/usr/bin/docker stop --time 30 lite-nas-postfix
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-postfix
+ExecReload=/usr/bin/docker exec lite-nas-postfix postfix reload
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=45s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,8 @@ source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/nginx.sh"
 # shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/nginx-container.sh"
+# shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/moments-image.sh"
 
 # Installs the loopback Moments API and its independently served browser assets.
@@ -172,6 +174,7 @@ deploy.moments.deploy() {
 	fi
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nginx-certificates.sh" --if-missing
 	deploy.nginx.deploy 0
+	deploy.nginxContainer.deploy 0
 	if [ "$should_start" = "1" ]; then
 		deploy.nginx.ensureCertificateAssets
 		deploy.nginx.validateConfig

@@ -69,6 +69,11 @@ source "$PACKAGE_ROOT/scripts/deploy/security-monitor.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/docker-manager.sh"
 # shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/nginx-container.sh"
+export LITE_NAS_NGINX_IMAGE_ARCHIVE="$PACKAGE_ROOT/nginx-image.tar"
+export LITE_NAS_NATS_IMAGE_ARCHIVE="$PACKAGE_ROOT/nats-image.tar"
+export LITE_NAS_POSTFIX_IMAGE_ARCHIVE="$PACKAGE_ROOT/postfix-image.tar"
+# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/zfs-manager.sh"
@@ -145,6 +150,7 @@ deploy_runtime_files_without_start() {
 	deploy.securityMonitor.deploy "service-watchdog" "$PACKAGE_ROOT/service-watchdog" 0
 	deploy.hostManager.deploy "services-manager" "$PACKAGE_ROOT/services-manager" 0
 	deploy.dockerManager.deploy "" 0 "$PACKAGE_ROOT/docker-manager-image.tar"
+	deploy.nginxContainer.deploy 0 "$PACKAGE_ROOT/nginx-image.tar"
 	deploy.zfsManager.deploy "$PACKAGE_ROOT/zfs-manager" 0 "$PACKAGE_ROOT/zfs-manager-image.tar"
 	deploy.usersManager.deploy "$PACKAGE_ROOT/users-manager" 0 "$PACKAGE_ROOT/users-manager-image.tar"
 	deploy.hostManager.deploy "session-manager" "$PACKAGE_ROOT/session-manager" 0
@@ -230,7 +236,9 @@ if [ "$run_mode" = "validate" ]; then
 	export LITE_NAS_PACKAGE_VALIDATE=1
 	export LITE_NAS_WEB_GATEWAY_ASSETS_SOURCE="$PACKAGE_ROOT/admin-panel-assets"
 	deploy.apparmor.deploy 0
-	deploy.postfix.deploy 0
+	deploy.infrastructure.nats "$LITE_NAS_NATS_IMAGE_ARCHIVE"
+	deploy.infrastructure.postfix "$LITE_NAS_POSTFIX_IMAGE_ARCHIVE"
+	deploy.postfix.installConfig
 	deploy_runtime_files_without_start 0
 	deploy.normalizeEtcPermissions /etc
 	log.popTask
@@ -288,6 +296,8 @@ deploy.enableAndRefreshService "lite-nas-antivirus.service"
 deploy.enableAndRefreshService "lite-nas-system-service-monitor.service"
 deploy.enableAndRefreshService "lite-nas-services-manager.service"
 deploy.enableAndRefreshService "lite-nas-docker-manager.service"
+systemctl disable --now nginx.service 2>/dev/null || true
+deploy.enableAndRefreshService "lite-nas-nginx.service"
 deploy.enableAndRefreshService "lite-nas-zfs-manager.service"
 deploy.enableAndRefreshService "lite-nas-users-manager.service"
 deploy.enableAndRefreshService "lite-nas-session-manager.service"

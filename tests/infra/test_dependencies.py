@@ -11,11 +11,8 @@ DEPENDENCY_PACKAGE_MARKS = {
     "ffmpeg": pytest.mark.StreamService,
     "libheif-examples": pytest.mark.StreamService,
     "libheif-plugin-libde265": pytest.mark.StreamService,
-    "postfix": pytest.mark.Postfix,
     "sudo": pytest.mark.Dependency,
     "zfsutils-linux": pytest.mark.ZFS,
-    "nginx": pytest.mark.Nginx,
-    "nats-server": pytest.mark.NATS,
 }
 
 DEPENDENCY_PACKAGE_CASES = [

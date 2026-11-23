@@ -154,6 +154,12 @@ log.popTask
 log.pushTask "Normalizing LiteNAS nginx certificate permissions"
 normalize_certificate_permissions
 deploy.normalizeEtcPermissions /etc
+if id lite-nas-nginx >/dev/null 2>&1; then
+	setfacl -m u:lite-nas-nginx:rx "$certificate_dir"
+	for name in server moments; do
+		setfacl -m u:lite-nas-nginx:r "$certificate_dir/$name.crt" "$certificate_dir/$name.key"
+	done
+fi
 log.popTask
 
 log.info "LiteNAS nginx certificate rotated."

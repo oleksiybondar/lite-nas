@@ -23,11 +23,8 @@ DEPENDENCY_PACKAGES: list[str] = [
     "ffmpeg",
     "libheif-examples",
     "libheif-plugin-libde265",
-    "postfix",
     "sudo",
     "zfsutils-linux",
-    "nginx",
-    "nats-server",
 ]
 
 SYSTEM_METRICS_CLI_BINARY: str = os.environ.get(

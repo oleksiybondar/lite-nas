@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_postfix",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-postfix"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "postfix_relay_denied",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secpost"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_postfix_relay_rejected",
+      "enabled": true,
+      "source": "container_postfix",
+      "category": "container_security_rejection",
+      "pattern": "reject: RCPT from .*Relay access denied",
+      "instance": "postfix_relay_denied",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Postfix relay rejected",
+      "explanation": "Postfix rejected an unauthorized relay recipient.",
+      "possible_reactions": ["Review the Postfix log and the SMTP client address."]
+    }
+  ]
+}

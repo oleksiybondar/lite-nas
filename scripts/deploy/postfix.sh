@@ -23,10 +23,30 @@ readonly LITE_NAS_POSTFIX_SASL_PASSWD_TARGET="${LITE_NAS_POSTFIX_SASL_PASSWD_TAR
 
 deploy.postfix.requireTools() {
 	local tool
-	local tools=(install mkdir postconf postfix postmap rm systemctl)
+	local tools=(install mkdir docker rm systemctl)
 	for tool in "${tools[@]}"; do
 		log.requireCommand "$tool" "Install the required Postfix/AppArmor tooling and retry."
 	done
+}
+
+# Run Postfix maintenance commands against the host configuration and queue.
+deploy.postfix.command() {
+	local command="$1"
+	shift
+	docker run --rm --network none --userns host --user=0:0 \
+		--cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE \
+		--cap-add=FOWNER --cap-add=FSETID --cap-add=SETGID --cap-add=SETUID \
+		--cap-add=KILL --cap-add=SYS_CHROOT --cap-add=SYS_RESOURCE \
+		--security-opt=apparmor=lite-nas-postfix \
+		--volume /etc/passwd:/etc/passwd:ro \
+		--volume /etc/group:/etc/group:ro \
+		--volume /etc/aliases:/etc/aliases:rw \
+		--volume /etc/aliases.db:/etc/aliases.db:rw \
+		--volume /etc/postfix:/etc/postfix:rw \
+		--volume /var/spool/postfix:/var/spool/postfix:rw \
+		--volume /var/lib/postfix:/var/lib/postfix:rw \
+		--volume /var/log/container-logs/lite-nas-postfix:/var/logs:rw \
+		--entrypoint "$command" lite-nas/postfix:local "$@"
 }
 
 deploy.postfix.installConfig() {
@@ -94,21 +114,24 @@ deploy.postfix.applyAuthenticationConfig() {
 		"$postfix_relay_password" >"$LITE_NAS_POSTFIX_SASL_PASSWD_TARGET"
 	chown root:root "$LITE_NAS_POSTFIX_SASL_PASSWD_TARGET"
 	chmod 0600 "$LITE_NAS_POSTFIX_SASL_PASSWD_TARGET"
-	postmap "hash:$LITE_NAS_POSTFIX_SASL_PASSWD_TARGET"
+	deploy.postfix.command /usr/sbin/postmap "hash:$LITE_NAS_POSTFIX_SASL_PASSWD_TARGET"
 	chown root:root "$sasl_passwd_db"
 	chmod 0600 "$sasl_passwd_db"
 
-	postconf -e "relayhost = [${postfix_relay_host}]:${postfix_relay_port}"
-	postconf -e 'smtp_sasl_auth_enable = yes'
-	postconf -e "smtp_sasl_password_maps = hash:${LITE_NAS_POSTFIX_SASL_PASSWD_TARGET}"
-	postconf -e 'smtp_sasl_security_options = noanonymous'
-	postconf -e 'smtp_sasl_tls_security_options = noanonymous'
-	postconf -e "smtp_tls_security_level = ${postfix_relay_tls_level}"
+	deploy.postfix.command /usr/sbin/postconf -e "relayhost = [${postfix_relay_host}]:${postfix_relay_port}"
+	deploy.postfix.command /usr/sbin/postconf -e 'smtp_sasl_auth_enable = yes'
+	deploy.postfix.command /usr/sbin/postconf -e "smtp_sasl_password_maps = hash:${LITE_NAS_POSTFIX_SASL_PASSWD_TARGET}"
+	deploy.postfix.command /usr/sbin/postconf -e 'smtp_sasl_security_options = noanonymous'
+	deploy.postfix.command /usr/sbin/postconf -e 'smtp_sasl_tls_security_options = noanonymous'
+	deploy.postfix.command /usr/sbin/postconf -e "smtp_tls_security_level = ${postfix_relay_tls_level}"
 }
 
 deploy.postfix.validateConfig() {
-	postconf -n >/dev/null
-	postconf inet_interfaces >/dev/null
+	deploy.postfix.command /usr/sbin/postconf -e 'maillog_file = /var/logs/postfix.log'
+	deploy.postfix.command /usr/sbin/postconf -n >/dev/null
+	deploy.postfix.command /usr/sbin/postconf inet_interfaces >/dev/null
+	# Ubuntu package removal clears queue chroot support files without removing mail.
+	deploy.postfix.command /usr/sbin/postfix check
 }
 
 deploy.postfix.enableAndStart() {

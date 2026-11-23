@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+
+DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+
+# Existing backup specs survive config deployment, so append new mounts on upgrades.
+deploy.infrastructure.backupPath() {
+	local spec="$1" section="$2" path="$3" kind="${4:-file}"
+	if [ -f "$spec" ] && ! grep -Fxq "path=$path" "$spec"; then
+		printf '\n[%s.%s]\npath=%s\noptional=true\n' "$kind" "$section" "$path" >>"$spec"
+	fi
+}
+
+# Prepare a dedicated host identity and file log for a container service.
+deploy.infrastructure.prepare() {
+	local user="$1" log_file="$2" unit="$3" image="$4" profile="$5" archive="${6:-}"
+	local uid gid path log_path container
+	for tool in docker getent groupadd id useradd install setfacl apparmor_parser; do
+		log.requireCommand "$tool" "Install Docker, ACL, and AppArmor tooling."
+	done
+	if ! getent group lite-nas >/dev/null; then groupadd --system lite-nas; fi
+	if ! getent group "$user" >/dev/null; then groupadd --system "$user"; fi
+	if ! id "$user" >/dev/null 2>&1; then
+		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid "$user" "$user"
+	fi
+	uid="$(id -u "$user")" && gid="$(id -g "$user")" || return 1
+	if [[ ! "$uid" =~ ^[0-9]+$ || ! "$gid" =~ ^[0-9]+$ ]]; then
+		log.error "Invalid runtime identity for $user"
+		return 1
+	fi
+	container="lite-nas-$unit"
+	if [ "$unit" = nats-server ]; then container=lite-nas-nats; fi
+	path="/var/log/container-logs/$container"
+	if [ -L "$path" ] || { [ -e "$path" ] && [ ! -d "$path" ]; }; then
+		log.error "Expected a container log directory: $path"
+		return 1
+	fi
+	install -d -m 0750 -o "$user" -g "$user" "$path"
+	log_path="$path/$log_file"
+	if [ -L "$log_path" ] || { [ -e "$log_path" ] && [ ! -f "$log_path" ]; }; then
+		log.error "Expected a regular log file: $log_path"
+		return 1
+	fi
+	if [ ! -e "$log_path" ]; then install -m 0640 -o "$user" -g "$user" /dev/null "$log_path"; fi
+	chown "$user:$user" "$log_path" && chmod 0640 "$log_path" || return 1
+	if getent passwd syslog >/dev/null; then
+		setfacl -m u:syslog:rx "$path" && setfacl -m u:syslog:r "$log_path" || return 1
+	fi
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		if [ -n "$archive" ]; then
+			docker load "--input=$archive" || return 1
+		else
+			docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base" || return 1
+			local build_name="$unit"
+			if [ "$unit" = nats-server ]; then build_name=nats; fi
+			docker build --tag "$image" --file "$LITE_NAS_REPO_ROOT/docker/${build_name}/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/${build_name}" || return 1
+		fi
+		deploy.refreshDockerAideRules || return 1
+	fi
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/$profile" "/etc/apparmor.d/$profile" || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then apparmor_parser -r -I /etc/apparmor.d "/etc/apparmor.d/$profile" || return 1; fi
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$unit.service" "/etc/systemd/system/$unit.service" || return 1
+}
+
+# Validate the configured NATS broker without mounting the certificate authority key.
+deploy.infrastructure.validateNatsConfig() {
+	local runtime_user="$1"
+	docker run --rm --network none --userns host --user "$runtime_user" \
+		--volume /etc/nats-server.conf:/etc/nats-server.conf:ro \
+		--volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
+		--volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
+		--volume /etc/nats-server/authorization.conf:/etc/nats-server/authorization.conf:ro \
+		--volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
+		--volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
+		--volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
+		--volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
+		--volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
+		--tmpfs /var/logs:rw,nosuid,nodev,size=32m \
+		lite-nas/nats:local -c /etc/nats-server.conf -t
+}
+
+# Load NATS after TLS material exists, retaining its host account and service name.
+deploy.infrastructure.nats() {
+	local uid gid
+	deploy.infrastructure.prepare nats nats-server.log nats-server lite-nas/nats:local usr.libexec.lite-nas.nats-container "${1:-}" || return 1
+	uid="$(id -u nats)" && gid="$(id -g nats)" || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		for file in server.crt server.key root-ca.crt; do
+			setfacl -m u:nats:r "/etc/nats-server/certificates/$file" || return 1
+		done
+		setfacl -m u:nats:rx /etc/nats-server/certificates || return 1
+	fi
+	printf 'NATS_UID=%s\nNATS_GID=%s\nNATS_IMAGE=lite-nas/nats:local\n' "$uid" "$gid" |
+		install -D -m 0600 /dev/stdin /etc/lite-nas/nats-server.env
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf container-identity /etc/lite-nas/nats-server.env
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-container /etc/systemd/system/nats-server.service
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/apparmor.conf nats-container /etc/apparmor.d/usr.libexec.lite-nas.nats-container
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		deploy.infrastructure.validateNatsConfig "$uid:$gid" || return 1
+	fi
+}
+
+# Load Postfix with the existing host queue and local mailbox ownership intact.
+deploy.infrastructure.postfix() {
+	deploy.infrastructure.prepare postfix postfix.log postfix lite-nas/postfix:local usr.libexec.lite-nas.postfix-container "${1:-}" || return 1
+	if ! getent group postdrop >/dev/null; then groupadd --system postdrop; fi
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ -f /etc/apparmor.d/usr.lib.postfix.sbin ]; then
+		if ! apparmor_parser -R -I /etc/apparmor.d /etc/apparmor.d/usr.lib.postfix.sbin; then
+			log.warn "The old Postfix profile was not loaded; removing its stale file."
+		fi
+		rm /etc/apparmor.d/usr.lib.postfix.sbin || return 1
+	fi
+	for directory in /var/spool/postfix /var/lib/postfix /var/mail /etc/postfix; do
+		if [ -L "$directory" ] || { [ -e "$directory" ] && [ ! -d "$directory" ]; }; then
+			log.error "Expected a Postfix state directory: $directory"
+			return 1
+		fi
+		if [ ! -d "$directory" ]; then install -d -m 0755 "$directory"; fi
+	done
+	for file in /etc/aliases /etc/aliases.db; do
+		if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+			log.error "Expected a regular Postfix alias file: $file"
+			return 1
+		fi
+		if [ ! -e "$file" ]; then install -m 0644 /dev/null "$file"; fi
+	done
+	printf 'POSTFIX_IMAGE=lite-nas/postfix:local\n' | install -D -m 0600 /dev/stdin /etc/lite-nas/postfix.env
+	if [ -f /etc/lite-nas/backup.d/apparmor.conf ]; then
+		sed -i 's|^path=/etc/apparmor.d/usr.lib.postfix.sbin$|path=/etc/apparmor.d/usr.libexec.lite-nas.postfix-container|' /etc/lite-nas/backup.d/apparmor.conf
+	fi
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf container-identity /etc/lite-nas/postfix.env
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf config /etc/postfix directory
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf queue /var/spool/postfix directory
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf data /var/lib/postfix directory
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf mail /var/mail directory
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf aliases /etc/aliases
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/postfix.conf aliases-db /etc/aliases.db
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf postfix-container /etc/systemd/system/postfix.service
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/apparmor.conf postfix-container /etc/apparmor.d/usr.libexec.lite-nas.postfix-container
+}

@@ -58,10 +58,22 @@ repository working style after explicit user instructions.
   bind-mount ownership and ACLs, and document that isolation tradeoff.
   Record exceptions that require root, host namespaces, or elevated capabilities
   in `docs/docker.md`.
+- Treat `lite-nas/lite-nas-base` as Stage 0, optional reusable image layers as
+  intermediate stages, and the final service image as the deployable artifact.
+  Cleanup targets are disposable build containers/cache and obsolete images
+  only after confirming they are not needed by a package, running unit, or
+  rollback; preserve deployable images and host data/configuration.
 - Do not use systemd `%U` as the service UID in a system unit; it resolves to
   the systemd manager's UID. Do not add ordinary service accounts to the host
   `docker` group merely to run the Docker CLI; its socket grants broad host
   control. Keep launcher identity and container process identity explicit.
+- Generate a host environment file for every Dockerized application from its
+  actual host service-account UID and primary GID, plus only required
+  supplementary GIDs. Reference the file from the systemd unit, include it in
+  backup/restore specifications, and regenerate host-specific mappings before
+  starting after a cross-host restore. Run non-root by default; document any
+  root runtime exception and its concrete requirement and compensating
+  confinement.
 - Put containerized application code and runtime dependencies in the image,
   using `lite-nas/lite-nas-base` for compatible services. Do not bind-mount the
   application executable from the host. Document required base-image exceptions.
@@ -73,11 +85,20 @@ repository working style after explicit user instructions.
   Keep Docker options before the image reference and application arguments
   after it; direct entrypoints need no extra arguments unless the app requires
   them.
-- Mount individual application log files under `/var/log/lite-nas` when a
-  container's logger writes files. Create each host file with its runtime
-  account ownership (root for documented exceptions), reject non-regular
-  files, and repair ownership and mode on upgrades. Grant only that file path
-  in AppArmor. Keep stdout and stderr attached to the systemd journal as well.
+- For a container that writes application logs to files, use a dedicated host
+  directory at `/var/log/container-logs/<container>` mounted at `/var/logs`;
+  create the directory with the runtime account's ownership (root for
+  documented exceptions), validate it is a directory, and repair ownership and
+  mode on upgrades. Grant only the required log paths in AppArmor. Existing
+  single-file mounts under `/var/log/lite-nas` may remain until migrated.
+  Keep stdout and stderr attached to the systemd journal as well.
+- For every container, verify its file logs are covered by the host
+  `/etc/logrotate.d/lite-nas` policy (currently daily rotation with seven
+  retained archives); add or adjust a rule if the log path is not matched.
+  Journal retention is shared at host level: ensure journald's 50 MiB storage
+  limits and the daily host journal-vacuum service/timer are installed,
+  enabled, and covered by backup/restore. Do not add a per-container vacuum
+  job or describe the host journal limit as an independent per-container quota.
 - Log handled service and RPC failures through the application logger without
   recording request bodies or credentials. A caller-visible error response does
   not itself create a host log entry.
@@ -86,9 +107,10 @@ repository working style after explicit user instructions.
   container name, allow rsyslog to read only that file in its AppArmor include,
   and grant the `syslog` account read ACL on deployment. Add a matching
   container-specific source and rules under
-  `configs/etc/lite-nas/log-analysis/rules.d` for explicit security events.
-  Verify the event is actually logged; do not classify all service errors as
-  security incidents.
+  `configs/etc/lite-nas/log-analysis/rules.d` as a dedicated drop-in for each
+  containerized application. Include the drop-in in backup/restore coverage.
+  Verify security events are actually logged; do not classify all service
+  errors as security incidents.
 - Include every new Docker image in the host AIDE image-content policy. Keep
   containerd blobs covered by the AIDE drop-in, and refresh the generated
   classic `overlay2` image-layer rules after image loads or builds. Verify that

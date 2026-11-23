@@ -7,6 +7,8 @@ source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 source "$DEPLOY_HELPER_DIR/../helpers/admin-panel-assets.sh"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/nginx.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/nginx-container.sh"
 
 readonly LITE_NAS_WEB_GATEWAY_SERVICE_NAME="${LITE_NAS_WEB_GATEWAY_SERVICE_NAME:-lite-nas-web-gateway}"
 readonly LITE_NAS_WEB_GATEWAY_RUNTIME_USER="${LITE_NAS_WEB_GATEWAY_RUNTIME_USER:-lite-nas-web-gateway}"
@@ -184,6 +186,7 @@ deploy.webGateway.deploy() {
 	deploy.webGateway.installLogTarget
 	deploy.webGateway.installUnitFile
 	deploy.nginx.deploy 0
+	deploy.nginxContainer.deploy 0
 
 	if [ "$should_start" = "1" ]; then
 		deploy.nginx.validateConfig

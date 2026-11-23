@@ -50,8 +50,9 @@ APPARMOR_PROFILE_CASES = [
         "/usr/libexec/lite-nas/security-logging-manager-cli",
         id="security-logging-manager-cli-profile",
     ),
-    pytest.param("/usr/sbin/nginx", id="nginx-profile"),
-    pytest.param("/usr/lib/postfix/sbin/*", id="postfix-profile"),
+    pytest.param("lite-nas-nginx", marks=pytest.mark.Nginx, id="nginx-profile"),
+    pytest.param("lite-nas-nats", marks=pytest.mark.NATS, id="nats-profile"),
+    pytest.param("lite-nas-postfix", marks=pytest.mark.Postfix, id="postfix-profile"),
 ]
 
 APPARMOR_WRAPPED_STATUS_SCHEMA: dict[str, object] = {

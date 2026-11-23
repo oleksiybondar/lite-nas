@@ -1,3 +1,25 @@
+lite-nas (0.42.0) unstable; urgency=medium
+
+  * Move NATS and Postfix into LiteNAS images while preserving host state,
+    identities, local delivery, and TLS broker configuration.
+  * Pin stable upstream Nginx 1.30.7, NATS 2.15.3, and Postfix 3.11.7.
+  * Add container AppArmor, file log forwarding, security rules, AIDE image
+    refresh, backup entries, and a local migration installer.
+  * Remove host NATS and Postfix package dependencies.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 19:00:00 +0100
+
+lite-nas (0.40.0) unstable; urgency=medium
+
+  * Bump the package baseline from 0.39.0 to 0.40.0.
+  * Run Nginx in a LiteNAS-built image with a dedicated host
+    identity, AppArmor profile, log forwarding, and AIDE image coverage.
+  * Remove the host Nginx package dependency and update local deployment.
+  * Rotate host application logs daily with seven days of archives and vacuum
+    the host journal daily under a 30 MiB storage budget.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 17:35:55 +0100
+
 lite-nas (0.39.0) unstable; urgency=medium
 
   * Bump the package baseline from 0.34.0 to 0.39.0.
