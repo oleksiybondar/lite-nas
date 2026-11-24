@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"os/user"
+	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -60,8 +62,39 @@ func TestReceiverForwardsSelectedSocketRecord(t *testing.T) {
 func TestActivatedSocketRequiresSystemdHandoff(t *testing.T) {
 	t.Setenv("LISTEN_PID", "1")
 	t.Setenv("LISTEN_FDS", "1")
+	t.Setenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH", "")
+	t.Setenv("LITE_NAS_LOG_ANALYSIS_SOCKET_GID", "")
 	if _, err := activatedDatagramSocket(); err == nil {
 		t.Fatal("socket adopted without a handoff for this process")
+	}
+}
+
+func TestActivatedSocketBindsConfiguredPathWithoutSocketActivation(t *testing.T) {
+	tempDir, err := os.MkdirTemp("/tmp", "ln-sock-")
+	if err != nil {
+		t.Fatalf("create short socket directory: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tempDir) })
+	path := filepath.Join(tempDir, "rsyslog.sock")
+	t.Setenv("LISTEN_PID", "")
+	t.Setenv("LISTEN_FDS", "")
+	t.Setenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH", path)
+	t.Setenv("LITE_NAS_LOG_ANALYSIS_SOCKET_GID", strconv.Itoa(os.Getgid()))
+
+	conn, err := activatedDatagramSocket()
+	if err != nil {
+		t.Fatalf("bind configured socket: %v", err)
+	}
+	defer conn.Close()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat bound socket: %v", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("socket path mode = %v, want a Unix socket", info.Mode())
+	}
+	if info.Mode().Perm() != 0o620 {
+		t.Fatalf("socket permissions = %o, want 0620", info.Mode().Perm())
 	}
 }
 

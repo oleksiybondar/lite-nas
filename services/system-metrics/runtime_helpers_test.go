@@ -10,6 +10,28 @@ import (
 	"lite-nas/shared/messaging"
 )
 
+func TestHostPathMapsHostProcFilesIntoPrefix(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		prefix string
+		path   string
+		want   string
+	}{
+		{name: "container host root", prefix: "/mnt/host", path: "/proc/stat", want: "/mnt/host/proc/stat"},
+		{name: "host process", prefix: "/", path: "/proc/stat", want: "/proc/stat"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			if got := hostPath(testCase.prefix, testCase.path); got != testCase.want {
+				t.Fatalf("hostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
+			}
+		})
+	}
+}
+
 type publishCall struct {
 	subject string
 	payload any

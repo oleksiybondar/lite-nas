@@ -128,7 +128,7 @@ func (runner zfsRunner) list(ctx context.Context) ([]contract.Item, error) {
 			continue
 		}
 		positions[kind+":"+row["name"]] = len(items)
-		items = append(items, contract.Item{Name: row["name"], Kind: kind, Used: row["used"], Available: row["available"], Referenced: row["referenced"], Mountpoint: row["mountpoint"], Volsize: row["volsize"], Properties: map[string]string{}})
+		items = append(items, newZFSObjectItem(row, kind))
 	}
 	poolProperties, err := runner.runCommand(ctx, "/usr/sbin/zpool", "get", "-Hp", "all")
 	if err != nil {
@@ -150,6 +150,21 @@ func (runner zfsRunner) list(ctx context.Context) ([]contract.Item, error) {
 	}
 	addPoolDevices(items, positions, status)
 	return items, nil
+}
+
+// newZFSObjectItem builds a non-pool item with JSON-safe empty collections.
+func newZFSObjectItem(row map[string]string, kind string) contract.Item {
+	return contract.Item{
+		Name:       row["name"],
+		Kind:       kind,
+		Used:       row["used"],
+		Available:  row["available"],
+		Referenced: row["referenced"],
+		Mountpoint: row["mountpoint"],
+		Volsize:    row["volsize"],
+		Devices:    []string{},
+		Properties: map[string]string{},
+	}
 }
 
 // addProperties attaches tabular zpool get output to its pool cards.

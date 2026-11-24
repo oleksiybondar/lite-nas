@@ -45,7 +45,7 @@ deploy.postfix.command() {
 		--volume /etc/postfix:/etc/postfix:rw \
 		--volume /var/spool/postfix:/var/spool/postfix:rw \
 		--volume /var/lib/postfix:/var/lib/postfix:rw \
-		--volume /var/log/container-logs/lite-nas-postfix:/var/logs:rw \
+		--volume /var/log/lite-nas/postfix.log:/var/log/postfix.log:rw \
 		--entrypoint "$command" lite-nas/postfix:local "$@"
 }
 
@@ -127,7 +127,7 @@ deploy.postfix.applyAuthenticationConfig() {
 }
 
 deploy.postfix.validateConfig() {
-	deploy.postfix.command /usr/sbin/postconf -e 'maillog_file = /var/logs/postfix.log'
+	deploy.postfix.command /usr/sbin/postconf -e 'maillog_file = /var/log/postfix.log'
 	deploy.postfix.command /usr/sbin/postconf -n >/dev/null
 	deploy.postfix.command /usr/sbin/postconf inet_interfaces >/dev/null
 	# Ubuntu package removal clears queue chroot support files without removing mail.

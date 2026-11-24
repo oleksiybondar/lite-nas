@@ -11,6 +11,28 @@ import (
 	"lite-nas/shared/testutil/metricsruntimetest"
 )
 
+func TestHostPathMapsHostSourcesIntoPrefix(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		prefix string
+		path   string
+		want   string
+	}{
+		{name: "container host root", prefix: "/mnt/host", path: "/proc/net/dev", want: "/mnt/host/proc/net/dev"},
+		{name: "host process", prefix: "/", path: "/proc/net/dev", want: "/proc/net/dev"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			if got := hostPath(testCase.prefix, testCase.path); got != testCase.want {
+				t.Fatalf("hostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
+			}
+		})
+	}
+}
+
 func TestRegisterRPCHandlersReturnsUnavailableSnapshotWhenStoreEmpty(t *testing.T) {
 	t.Parallel()
 

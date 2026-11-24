@@ -48,6 +48,14 @@ func TestPackagedCloudflaredSpecUsesFilePlugin(t *testing.T) {
 	}
 }
 
+// Requirements: backup-restore/FR-002.
+func TestPackagedPostfixSpecDoesNotSelectNestedFiles(t *testing.T) {
+	path := "../../configs/etc/lite-nas/backup.d/postfix.conf"
+	if _, err := LoadSpec(path, "postfix"); err != nil {
+		t.Fatalf("LoadSpec(%q) error = %v", path, err)
+	}
+}
+
 // Requirements: backup-restore/FR-002, operational-safety-automation/BR-001.
 // TestPackagedOperationalSafetySpecIncludesRuleSkeleton checks that a future
 // configured rule set is captured with its owning service configuration.
@@ -164,7 +172,7 @@ func TestPackagedHostSecuritySpecsSelectConfiguration(t *testing.T) {
 		{name: "auditd", selections: []Selection{{Path: "/etc/audit", Directory: true}}},
 		{name: "ssh", selections: []Selection{{Path: "/etc/ssh/sshd_config"}, {Path: "/etc/ssh/sshd_config.d", Directory: true, Optional: true}}},
 		{name: "journald", selections: []Selection{{Path: "/etc/systemd/journald.conf", Optional: true}, {Path: "/etc/systemd/journald.conf.d", Directory: true, Optional: true}}},
-		{name: "nginx", selections: []Selection{{Path: "/etc/nginx", Directory: true, Optional: true}, {Path: "/etc/lite-nas/certificates/nginx", Directory: true, Optional: true}}},
+		{name: "nginx", selections: []Selection{{Path: "/etc/nginx", Directory: true, Optional: true}, {Path: "/etc/lite-nas/certificates/nginx", Directory: true, Optional: true}, {Path: "/etc/lite-nas/nginx.env", Optional: true}}},
 		{name: "privilege-policy", selections: []Selection{{Path: "/etc/sudoers", Optional: true}, {Path: "/etc/sudoers.d", Directory: true, Optional: true}, {Path: "/etc/polkit-1/rules.d", Directory: true, Optional: true}}},
 		{name: "kernel-hardening", selections: []Selection{{Path: "/etc/sysctl.conf", Optional: true}, {Path: "/etc/sysctl.d", Directory: true, Optional: true}, {Path: "/etc/modprobe.d", Directory: true, Optional: true}, {Path: "/etc/modules", Optional: true}, {Path: "/etc/modules-load.d", Directory: true, Optional: true}}},
 		{name: "storage-recovery", selections: []Selection{{Path: "/etc/fstab"}, {Path: "/etc/crypttab", Optional: true}}},
@@ -194,6 +202,7 @@ func TestPackagedManagerSpecsSelectConfiguration(t *testing.T) {
 	}{
 		{name: "docker-manager", want: []Selection{
 			{Path: "/etc/lite-nas/docker-manager.conf", Optional: true},
+			{Path: "/etc/lite-nas/docker-manager.env", Optional: true},
 			{Path: "/etc/lite-nas/certificates/transport/root-ca.crt", Optional: true},
 			{Path: "/etc/lite-nas/certificates/transport/lite-nas-docker-manager", Directory: true, Optional: true},
 		}},

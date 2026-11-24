@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"path/filepath"
 	"time"
 
 	sharedconfig "lite-nas/shared/config"
@@ -20,6 +22,7 @@ type Config struct {
 type MetricsConfig struct {
 	PollInterval time.Duration
 	HistorySize  int
+	HostPrefix   string
 }
 
 // LoadConfig reads and parses service configuration from the provided reader.
@@ -50,8 +53,14 @@ func loadMetricsConfig(cfgFile *ini.File) (MetricsConfig, error) {
 		return MetricsConfig{}, err
 	}
 
+	hostPrefix := section.Key("host_prefix").MustString("/mnt/host")
+	if !filepath.IsAbs(hostPrefix) || filepath.Clean(hostPrefix) != hostPrefix {
+		return MetricsConfig{}, fmt.Errorf("metrics host_prefix must be an absolute clean path")
+	}
+
 	return MetricsConfig{
 		PollInterval: pollInterval,
 		HistorySize:  section.Key("history_size").MustInt(120),
+		HostPrefix:   hostPrefix,
 	}, nil
 }

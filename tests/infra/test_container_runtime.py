@@ -1,7 +1,54 @@
 """System infrastructure tests for container logging and runtime policy."""
 
+import shlex
+
 import pytest
 from hyperiontf import CLIClient
+
+
+@pytest.mark.infra
+@pytest.mark.Docker
+def test_lite_nas_base_bounds_apt_fetch_retries(cli_client: CLIClient) -> None:
+    """Test case: LiteNAS image builds bound stalled APT network operations.
+
+    Preparation:
+    - The shared LiteNAS base image has been built from the current Dockerfile.
+
+    Action:
+    - Read the effective HTTP/HTTPS timeout and retry settings in the image.
+
+    Expected result:
+    - APT uses 30-second transport timeouts and retries failed fetches three times.
+    """
+    cli_client.execute("docker run --rm --read-only lite-nas/lite-nas-base:1.0.0 apt-config dump")
+    cli_client.assert_output_contains('Acquire::http::Timeout "30";')
+    cli_client.assert_output_contains('Acquire::https::Timeout "30";')
+    cli_client.assert_output_contains('Acquire::Retries "3";')
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize(
+    "image",
+    [
+        pytest.param("lite-nas/lite-nas-base:1.0.0", marks=pytest.mark.Docker),
+        pytest.param("lite-nas/postfix:local", marks=pytest.mark.Postfix),
+    ],
+)
+def test_apt_build_steps_have_an_overall_deadline(cli_client: CLIClient, image: str) -> None:
+    """Test case: slow APT operations cannot keep image builds alive indefinitely.
+
+    Preparation:
+    - The shared base and Postfix images have been built from the current Dockerfiles.
+
+    Action:
+    - Inspect their recorded package-layer build commands.
+
+    Expected result:
+    - Both update and install commands have a 900-second wall-clock deadline.
+    """
+    cli_client.execute(f"docker history --no-trunc --format='{{{{.CreatedBy}}}}' {image}")
+    cli_client.assert_output_contains("timeout -k 10s 900s apt-get update")
+    cli_client.assert_output_contains("timeout -k 10s 900s apt-get install")
 
 
 @pytest.mark.infra
@@ -58,6 +105,24 @@ def test_nginx_container_uses_the_host_service_uid_and_gid(cli_client: CLIClient
 
 @pytest.mark.infra
 @pytest.mark.Nginx
+def test_nginx_service_reload_can_signal_the_container(cli_client: CLIClient) -> None:
+    """Test case: The Nginx service can reload its containerized master process.
+
+    Preparation:
+    - The LiteNAS Nginx container is running under its enforced AppArmor profile.
+
+    Action:
+    - Request a systemd reload, which sends HUP to the container's Nginx process.
+
+    Expected result:
+    - The systemd reload succeeds without an AppArmor signal denial.
+    """
+    cli_client.execute("systemctl reload lite-nas-nginx.service")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.Nginx
 def test_nginx_host_acl_allows_certificate_reads_and_log_writes(cli_client: CLIClient) -> None:
     """Test case: Nginx host identity can read TLS material and write its log files.
 
@@ -71,11 +136,13 @@ def test_nginx_host_acl_allows_certificate_reads_and_log_writes(cli_client: CLIC
     - The account can traverse certificate parents, read a certificate, and owns both logs.
     """
     cli_client.execute(
+        'uid="$(id -u lite-nas-nginx)" && gid="$(id -g lite-nas-nginx)" && '
         'getfacl -cp /etc/lite-nas | grep -Fxq "user:lite-nas-nginx:--x" && '
         'getfacl -cp /etc/lite-nas/certificates | grep -Fxq "user:lite-nas-nginx:--x" && '
         "getfacl -cp /etc/lite-nas/certificates/nginx/moments.crt | "
         'grep -Fxq "user:lite-nas-nginx:r--" && '
-        'uid="$(id -u lite-nas-nginx)" && gid="$(id -g lite-nas-nginx)" && '
+        'setpriv --reuid="$uid" --regid="$gid" --clear-groups -- '
+        "test -r /etc/lite-nas/certificates/nginx/moments.crt && "
         'test "$(stat -c %u:%g /var/log/lite-nas/nginx-access.log)" = "$uid:$gid" && '
         'test "$(stat -c %u:%g /var/log/lite-nas/nginx-error.log)" = "$uid:$gid"'
     )
@@ -151,8 +218,8 @@ def test_nginx_image_installs_the_ubuntu_package(cli_client: CLIClient) -> None:
 
 @pytest.mark.infra
 @pytest.mark.Postfix
-def test_postfix_container_mounts_its_host_log_directory(cli_client: CLIClient) -> None:
-    """Test case: Postfix writes its application log to its dedicated host directory.
+def test_postfix_container_mounts_its_host_log_file(cli_client: CLIClient) -> None:
+    """Test case: Postfix writes its application log under the standard LiteNAS log path.
 
     Preparation:
     - The Postfix container service is running with its systemd unit installed.
@@ -161,13 +228,13 @@ def test_postfix_container_mounts_its_host_log_directory(cli_client: CLIClient) 
     - Query the container's bind mounts through Docker.
 
     Expected result:
-    - `/var/log/container-logs/lite-nas-postfix` is mounted at `/var/logs`.
+    - `/var/log/lite-nas/postfix.log` is mounted at `/var/log/postfix.log`.
     """
     cli_client.execute(
         "docker inspect --format='{{range .Mounts}}{{.Source}}:{{.Destination}}{{end}}' "
         "lite-nas-postfix"
     )
-    cli_client.assert_output_contains("/var/log/container-logs/lite-nas-postfix:/var/logs")
+    cli_client.assert_output_contains("/var/log/lite-nas/postfix.log:/var/log/postfix.log")
 
 
 @pytest.mark.infra
@@ -318,7 +385,7 @@ def test_zfs_metrics_container_is_read_only_unprivileged_and_confined(
     cli_client.assert_output_contains("no-new-privileges")
     cli_client.assert_output_contains("rootfs=true")
     cli_client.assert_output_contains("/dev/zfs")
-    cli_client.assert_output_contains("/var/logs=true")
+    cli_client.assert_output_contains("/var/log=true")
 
 
 @pytest.mark.infra
@@ -416,6 +483,48 @@ def test_zfs_service_images_include_shared_zfs_tools(
             marks=pytest.mark.ZFSManager,
             id="zfs-manager",
         ),
+        pytest.param(
+            "lite-nas/system-email-notifier:local",
+            "10001:10001",
+            marks=pytest.mark.SystemEmailNotifier,
+            id="system-email-notifier",
+        ),
+        pytest.param(
+            "lite-nas/security-email-notifier:local",
+            "10001:10001",
+            marks=pytest.mark.SecurityEmailNotifier,
+            id="security-email-notifier",
+        ),
+        pytest.param(
+            "lite-nas/system-logging-manager:local",
+            "10001:10001",
+            marks=pytest.mark.SystemLoggingManager,
+            id="system-logging-manager",
+        ),
+        pytest.param(
+            "lite-nas/security-logging-manager:local",
+            "10001:10001",
+            marks=pytest.mark.SecurityLoggingManager,
+            id="security-logging-manager",
+        ),
+        pytest.param(
+            "lite-nas/system-metrics:local",
+            "10001:10001",
+            marks=pytest.mark.SystemMetrics,
+            id="system-metrics",
+        ),
+        pytest.param(
+            "lite-nas/network-metrics:local",
+            "10001:10001",
+            marks=pytest.mark.NetworkMetrics,
+            id="network-metrics",
+        ),
+        pytest.param(
+            "lite-nas/log-analysis:local",
+            "10001:10001",
+            marks=pytest.mark.LogAnalysis,
+            id="log-analysis",
+        ),
     ],
 )
 def test_service_images_default_to_non_root_numeric_users(
@@ -426,8 +535,7 @@ def test_service_images_default_to_non_root_numeric_users(
     """Test case: service images default to their non-root numeric accounts.
 
     Preparation:
-    - The LiteNAS Nginx, NATS, Postfix, ZFS Manager, and ZFS Metrics images have been built and
-      are available to Docker.
+    - The shared-base service images have been built and are available to Docker.
 
     Action:
     - Inspect the configured default user for the parametrized service image.
@@ -440,9 +548,213 @@ def test_service_images_default_to_non_root_numeric_users(
 
 
 @pytest.mark.infra
+@pytest.mark.parametrize(
+    ("service", "host_user", "prefix"),
+    [
+        pytest.param(
+            "system-email-notifier",
+            "lite-nas-sys-email-notifier",
+            "SYSTEM_EMAIL_NOTIFIER",
+            marks=pytest.mark.SystemEmailNotifier,
+            id="system-email-notifier",
+        ),
+        pytest.param(
+            "security-email-notifier",
+            "lite-nas-sec-email-notifier",
+            "SECURITY_EMAIL_NOTIFIER",
+            marks=pytest.mark.SecurityEmailNotifier,
+            id="security-email-notifier",
+        ),
+        pytest.param(
+            "system-logging-manager",
+            "lite-nas-sys-log-mgr",
+            "SYSTEM_LOGGING_MANAGER",
+            marks=pytest.mark.SystemLoggingManager,
+            id="system-logging-manager",
+        ),
+        pytest.param(
+            "security-logging-manager",
+            "lite-nas-sec-log-mgr",
+            "SECURITY_LOGGING_MANAGER",
+            marks=pytest.mark.SecurityLoggingManager,
+            id="security-logging-manager",
+        ),
+        pytest.param(
+            "system-metrics",
+            "lite-nas-system-metrics",
+            "SYSTEM_METRICS",
+            marks=pytest.mark.SystemMetrics,
+            id="system-metrics",
+        ),
+        pytest.param(
+            "network-metrics",
+            "lite-nas-network-metrics",
+            "NETWORK_METRICS",
+            marks=pytest.mark.NetworkMetrics,
+            id="network-metrics",
+        ),
+        pytest.param(
+            "log-analysis",
+            "lite-nas-log-analysis",
+            "LOG_ANALYSIS",
+            marks=pytest.mark.LogAnalysis,
+            id="log-analysis",
+        ),
+    ],
+)
+def test_container_identity_matches_host_service_account(
+    cli_client: CLIClient, service: str, host_user: str, prefix: str
+) -> None:
+    """Test case: a running service container uses its generated host UID/GID mapping.
+
+    Preparation:
+    - The service's identity file and container have been installed and started.
+
+    Action:
+    - Compare its host account, environment file, and effective Docker user.
+
+    Expected result:
+    - All three refer to the same numeric non-root account and primary group.
+    """
+    script = """import pwd, subprocess, sys
+service, host_user, prefix = sys.argv[1:]
+with open(f'/etc/lite-nas/{service}.env', encoding='utf-8') as env_file:
+    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
+account = pwd.getpwnam(host_user)
+expected = f'{account.pw_uid}:{account.pw_gid}'
+actual = subprocess.check_output(
+    ['docker', 'inspect', '--format={{.Config.User}}', f'lite-nas-{service}'],
+    text=True,
+).strip()
+assert account.pw_uid != 0
+assert f'{values[prefix + "_UID"]}:{values[prefix + "_GID"]}' == expected == actual
+"""
+    cli_client.execute(
+        f"python3 -c {shlex.quote(script)} {shlex.quote(service)} "
+        f"{shlex.quote(host_user)} {shlex.quote(prefix)}"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize(
+    "service",
+    [
+        pytest.param("system-email-notifier", marks=pytest.mark.SystemEmailNotifier),
+        pytest.param("security-email-notifier", marks=pytest.mark.SecurityEmailNotifier),
+        pytest.param("system-logging-manager", marks=pytest.mark.SystemLoggingManager),
+        pytest.param("security-logging-manager", marks=pytest.mark.SecurityLoggingManager),
+        pytest.param("system-metrics", marks=pytest.mark.SystemMetrics),
+        pytest.param("network-metrics", marks=pytest.mark.NetworkMetrics),
+        pytest.param("log-analysis", marks=pytest.mark.LogAnalysis),
+    ],
+)
+def test_container_runtime_has_service_security_baseline(
+    cli_client: CLIClient, service: str
+) -> None:
+    """Test case: each migrated service runs with confined, read-only privileges.
+
+    Preparation:
+    - The service container is running with its AppArmor profile loaded.
+
+    Action:
+    - Inspect root filesystem, capability, profile, and privilege settings.
+
+    Expected result:
+    - The root filesystem is read-only, all capabilities are dropped, and AppArmor and
+      no-new-privileges are active.
+    """
+    cli_client.execute(
+        "docker inspect --format='{{.HostConfig.ReadonlyRootfs}} "
+        "{{json .HostConfig.CapDrop}} {{.AppArmorProfile}} "
+        "{{json .HostConfig.SecurityOpt}}' "
+        f"lite-nas-{service}"
+    )
+    cli_client.assert_output_contains("true")
+    cli_client.assert_output_contains("ALL")
+    cli_client.assert_output_contains(f"lite-nas-{service}")
+    cli_client.assert_output_contains("no-new-privileges")
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize(
+    ("service", "host_path"),
+    [
+        pytest.param("system-metrics", "/proc", marks=pytest.mark.SystemMetrics),
+        pytest.param("network-metrics", "/proc", marks=pytest.mark.NetworkMetrics),
+        pytest.param("network-metrics", "/sys", marks=pytest.mark.NetworkMetrics),
+    ],
+)
+def test_metrics_container_mounts_host_sources_read_only(
+    cli_client: CLIClient, service: str, host_path: str
+) -> None:
+    """Test case: metrics services read only the host source trees they require.
+
+    Preparation:
+    - The metrics container is running with its host bind mounts.
+
+    Action:
+    - Inspect the bind mount for the parametrized host source.
+
+    Expected result:
+    - The source appears under `/mnt/host` and is not writable by the container.
+    """
+    cli_client.execute(
+        "docker inspect --format='{{range .Mounts}}{{.Source}}:{{.Destination}}:{{.RW}} {{end}}' "
+        f"lite-nas-{service}"
+    )
+    cli_client.assert_output_contains(f"{host_path}:/mnt/host{host_path}:false")
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize(
+    "service",
+    [
+        pytest.param("system-metrics", marks=pytest.mark.SystemMetrics),
+        pytest.param("network-metrics", marks=pytest.mark.NetworkMetrics),
+    ],
+)
+def test_metrics_config_selects_mounted_host_prefix(cli_client: CLIClient, service: str) -> None:
+    """Test case: installed metrics configuration selects the mounted host namespace.
+
+    Preparation:
+    - A metrics service has been deployed with its host configuration.
+
+    Action:
+    - Read its configured host prefix.
+
+    Expected result:
+    - The collector uses `/mnt/host` rather than its container-local `/proc` or `/sys`.
+    """
+    cli_client.execute(f"grep -Fx 'host_prefix=/mnt/host' /etc/lite-nas/{service}.conf")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.LogAnalysis
+def test_log_analysis_can_read_auth_identity_root_ca(cli_client: CLIClient) -> None:
+    """Test case: Log Analysis can verify host auth identities without broad group access.
+
+    Preparation:
+    - The auth-identity root CA and Log Analysis host account have been provisioned.
+
+    Action:
+    - Inspect the certificate's service-specific ACL.
+
+    Expected result:
+    - The Log Analysis account has read-only access to the shared trust anchor.
+    """
+    cli_client.execute(
+        "getfacl -cp /etc/lite-nas/certificates/identities/root-ca.crt | "
+        "grep -Fxq 'user:lite-nas-log-analysis:r--'"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
 @pytest.mark.NATS
-def test_nats_container_mounts_its_host_log_directory(cli_client: CLIClient) -> None:
-    """Test case: NATS writes its application log to its dedicated host directory.
+def test_nats_container_mounts_its_host_log_file(cli_client: CLIClient) -> None:
+    """Test case: NATS writes its application log under the standard LiteNAS log path.
 
     Preparation:
     - The NATS container service is running with its systemd unit installed.
@@ -451,13 +763,13 @@ def test_nats_container_mounts_its_host_log_directory(cli_client: CLIClient) -> 
     - Query the container's bind mounts through Docker.
 
     Expected result:
-    - `/var/log/container-logs/lite-nas-nats` is mounted at `/var/logs`.
+    - `/var/log/lite-nas/nats-server.log` is mounted at `/var/log/nats-server.log`.
     """
     cli_client.execute(
         "docker inspect --format='{{range .Mounts}}{{.Source}}:{{.Destination}}{{end}}' "
         "lite-nas-nats"
     )
-    cli_client.assert_output_contains("/var/log/container-logs/lite-nas-nats:/var/logs")
+    cli_client.assert_output_contains("/var/log/lite-nas/nats-server.log:/var/log/nats-server.log")
 
 
 @pytest.mark.infra
@@ -535,18 +847,18 @@ def test_postfix_check_succeeds_under_apparmor(cli_client: CLIClient) -> None:
 @pytest.mark.infra
 @pytest.mark.LogAnalysis
 def test_container_logs_are_rotated_daily_for_seven_days(cli_client: CLIClient) -> None:
-    """Test case: Host logrotate retains container log files for at most seven days.
+    """Test case: Host logrotate retains LiteNAS application log files for seven days.
 
     Preparation:
     - LiteNAS host logrotate configuration has been installed.
 
     Action:
-    - Read the container-log rule from the host logrotate configuration.
+    - Read the LiteNAS application-log rule from the host logrotate configuration.
 
     Expected result:
-    - The container log rule runs daily and retains seven rotations with a seven-day maximum age.
+    - The LiteNAS log rule runs daily and retains seven rotations with a seven-day maximum age.
     """
-    cli_client.execute("grep -F -A9 '/var/log/container-logs/*/*.log' /etc/logrotate.d/lite-nas")
+    cli_client.execute("grep -F -A9 '/var/log/lite-nas/*.log' /etc/logrotate.d/lite-nas")
     cli_client.assert_output_contains("daily")
     cli_client.assert_output_contains("rotate 7")
     cli_client.assert_output_contains("maxage 7")

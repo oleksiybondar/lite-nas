@@ -228,7 +228,7 @@ func readAnalysisRulesFile(path string) (rulesFile, error) {
 
 // validateAnalysisRules checks the complete merged construction plan.
 func validateAnalysisRules(spec rulesFile) (rulesFile, error) {
-	if len(spec.Sources) == 0 || len(spec.Sources) > 16 || len(spec.Instances) == 0 || len(spec.Instances) > 64 || len(spec.Rules) == 0 || len(spec.Rules) > 128 {
+	if len(spec.Sources) == 0 || len(spec.Sources) > 32 || len(spec.Instances) == 0 || len(spec.Instances) > 64 || len(spec.Rules) == 0 || len(spec.Rules) > 128 {
 		return rulesFile{}, errors.New("analysis rules file exceeds configured bounds")
 	}
 	if !validEventIDPrefix(spec.EventIDPrefix) {

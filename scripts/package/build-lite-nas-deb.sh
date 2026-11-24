@@ -841,6 +841,29 @@ docker build --platform "linux/$package_arch" --tag lite-nas/users-manager:local
 	--file "$LITE_NAS_REPO_ROOT/docker/users-manager/Dockerfile" "$users_manager_image_build_dir"
 docker save --output "$users_manager_image_archive_path" lite-nas/users-manager:local
 rm -rf "$users_manager_image_build_dir"
+
+for containerized_service in \
+	system-email-notifier \
+	security-email-notifier \
+	system-logging-manager \
+	security-logging-manager \
+	system-metrics \
+	network-metrics \
+	log-analysis; do
+	binary_path_variable="${containerized_service//-/_}_binary_path"
+	containerized_binary_path="${!binary_path_variable}"
+	containerized_image_archive_path="$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar"
+	containerized_image_build_dir="$(mktemp -d)"
+	if ! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_service" ||
+		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:local" \
+			--file "$LITE_NAS_REPO_ROOT/docker/$containerized_service/Dockerfile" "$containerized_image_build_dir" ||
+		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:local"; then
+		rm -rf -- "$containerized_image_build_dir"
+		exit 1
+	fi
+	rm -rf -- "$containerized_image_build_dir"
+done
+
 if [ ! -f "$log_analysis_binary_path" ]; then
 	log.error "Missing log-analysis binary: $log_analysis_binary_path"
 	exit 1
@@ -916,21 +939,9 @@ install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.s
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-auth-token-certificates.sh"
 install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-user-password.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-user-password.sh"
-install -D -m 0755 "$auth_service_binary_path" \
-	"$package_root/usr/libexec/lite-nas/auth-service"
 install -D -m 0644 -- "$auth_service_image_archive_path" "$package_root/usr/libexec/lite-nas/auth-service-image.tar"
 install -D -m 0755 "$rbac_service_binary_path" \
 	"$package_root/usr/libexec/lite-nas/rbac-service"
-install -D -m 0755 "$system_logging_manager_binary_path" \
-	"$package_root/usr/libexec/lite-nas/system-logging-manager"
-install -D -m 0755 "$security_logging_manager_binary_path" \
-	"$package_root/usr/libexec/lite-nas/security-logging-manager"
-install -D -m 0755 "$system_email_notifier_binary_path" \
-	"$package_root/usr/libexec/lite-nas/system-email-notifier"
-install -D -m 0755 "$security_email_notifier_binary_path" \
-	"$package_root/usr/libexec/lite-nas/security-email-notifier"
-install -D -m 0755 "$network_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/network-metrics"
 install -D -m 0755 "$sensor_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/sensor-monitor"
 install -D -m 0755 "$process_metrics_binary_path" \
@@ -939,8 +950,6 @@ install -D -m 0755 "$disk_metrics_binary_path" \
 	"$package_root/usr/libexec/lite-nas/disk-metrics"
 install -D -m 0755 "$service_metrics_binary_path" \
 	"$package_root/usr/libexec/lite-nas/service-metrics"
-install -D -m 0755 "$system_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/system-metrics"
 install -D -m 0755 "$system_logging_manager_cli_binary_path" \
 	"$package_root/usr/libexec/lite-nas/system-logging-manager-cli"
 install -D -m 0755 "$security_logging_manager_cli_binary_path" \
@@ -1007,6 +1016,18 @@ install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/li
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
+for containerized_service in \
+	system-email-notifier \
+	security-email-notifier \
+	system-logging-manager \
+	security-logging-manager \
+	system-metrics \
+	network-metrics \
+	log-analysis; do
+	install -D -m 0644 -- \
+		"$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar" \
+		"$package_root/usr/libexec/lite-nas/${containerized_service}-image.tar"
+done
 install -D -m 0755 -- "$zfs_manager_binary_path" "$package_root/usr/libexec/lite-nas/zfs-manager"
 install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-manager-image.tar"
 install -D -m 0644 -- "$zfs_metrics_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-metrics-image.tar"
@@ -1015,7 +1036,6 @@ install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/lib
 install -D -m 0755 "$session_manager_binary_path" "$package_root/usr/libexec/lite-nas/session-manager"
 install -D -m 0755 "$journal_manager_binary_path" "$package_root/usr/libexec/lite-nas/journal-manager"
 install -D -m 0755 "$usb_manager_binary_path" "$package_root/usr/libexec/lite-nas/usb-manager"
-install -D -m 0755 "$log_analysis_binary_path" "$package_root/usr/libexec/lite-nas/log-analysis"
 install -D -m 0755 "$network_security_binary_path" "$package_root/usr/libexec/lite-nas/network-security"
 install -D -m 0755 "$security_automation_binary_path" "$package_root/usr/libexec/lite-nas/security-automation"
 install -D -m 0755 "$operational_safety_automation_binary_path" "$package_root/usr/libexec/lite-nas/operational-safety-automation"
@@ -1051,18 +1071,11 @@ find "$package_root/usr" -type d -exec chmod 0755 {} +
 find "$package_root/usr" -type f -exec chmod 0644 {} +
 # Keep executable mode on real binaries and scripts only; the usr/bin entries are symlinks.
 chmod 0755 \
-	"$package_root/usr/libexec/lite-nas/auth-service" \
 	"$package_root/usr/libexec/lite-nas/rbac-service" \
-	"$package_root/usr/libexec/lite-nas/system-logging-manager" \
-	"$package_root/usr/libexec/lite-nas/security-logging-manager" \
-	"$package_root/usr/libexec/lite-nas/system-email-notifier" \
-	"$package_root/usr/libexec/lite-nas/security-email-notifier" \
-	"$package_root/usr/libexec/lite-nas/network-metrics" \
 	"$package_root/usr/libexec/lite-nas/sensor-monitor" \
 	"$package_root/usr/libexec/lite-nas/process-metrics" \
 	"$package_root/usr/libexec/lite-nas/disk-metrics" \
 	"$package_root/usr/libexec/lite-nas/service-metrics" \
-	"$package_root/usr/libexec/lite-nas/system-metrics" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
 	"$package_root/usr/libexec/lite-nas/litenas-integrity" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \
@@ -1075,7 +1088,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/session-manager" \
 	"$package_root/usr/libexec/lite-nas/journal-manager" \
 	"$package_root/usr/libexec/lite-nas/usb-manager" \
-	"$package_root/usr/libexec/lite-nas/log-analysis" \
 	"$package_root/usr/libexec/lite-nas/network-security" \
 	"$package_root/usr/libexec/lite-nas/security-automation" \
 	"$package_root/usr/libexec/lite-nas/operational-safety-automation" \

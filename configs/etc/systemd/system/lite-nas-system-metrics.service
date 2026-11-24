@@ -1,15 +1,36 @@
 [Unit]
 Description=LiteNAS system metrics service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-system-metrics
-Group=lite-nas-system-metrics
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/system-metrics
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/system-metrics.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-system-metrics \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-system-metrics \
+    --user=${SYSTEM_METRICS_UID}:${SYSTEM_METRICS_GID} \
+    --group-add=${SYSTEM_METRICS_LITE_NAS_GID} \
+    --volume /etc/lite-nas/system-metrics.conf:/etc/lite-nas/system-metrics.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-system-metrics:/etc/lite-nas/certificates/transport/lite-nas-system-metrics:ro \
+    --volume /proc:/mnt/host/proc:ro \
+    --volume /var/log/lite-nas/system-metrics.log:/var/log/system-metrics.log:rw \
+    ${SYSTEM_METRICS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-system-metrics
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-system-metrics
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -37,9 +58,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /proc/stat /proc/meminfo
-ReadWritePaths=/var/log/lite-nas/system-metrics.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

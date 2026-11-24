@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	contract "lite-nas/shared/contracts/zfsmanager"
@@ -63,6 +65,18 @@ func TestSetRejectsHostSystemMountpoint(t *testing.T) {
 func TestDevicePathRejectsNonBlockFile(t *testing.T) {
 	if _, err := devicePath("/dev/null"); err == nil {
 		t.Fatal("character device accepted")
+	}
+}
+
+// TestNewZFSObjectItemSerializesEmptyDevices keeps non-pool inventory JSON arrays non-null.
+func TestNewZFSObjectItemSerializesEmptyDevices(t *testing.T) {
+	item := newZFSObjectItem(map[string]string{"name": "tank/home"}, "dataset")
+	encoded, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"devices":[]`) {
+		t.Fatalf("expected an empty devices array, got %s", encoded)
 	}
 }
 

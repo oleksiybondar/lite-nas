@@ -230,6 +230,37 @@ deploy.normalizeLiteNAS() {
 	log.popTask
 }
 
+deploy.normalizeNginxCertificateACLs() {
+	local target_dir="$1"
+	local certificate_dir="$target_dir/lite-nas/certificates/nginx"
+	local certificate_file
+	local directory
+	local user=lite-nas-nginx
+
+	if ! id "$user" >/dev/null 2>&1 || [ ! -d "$certificate_dir" ]; then
+		return 0
+	fi
+
+	log.requireCommand setfacl "Install ACL tooling before normalizing Nginx certificate access."
+	for directory in "$target_dir/lite-nas" "$target_dir/lite-nas/certificates"; do
+		if [ -d "$directory" ] && ! setfacl -m "u:$user:--x" "$directory"; then
+			log.error "Could not grant Nginx traversal access to $directory."
+			return 1
+		fi
+	done
+	if ! setfacl -m "u:$user:rx" "$certificate_dir"; then
+		log.error "Could not grant Nginx access to $certificate_dir."
+		return 1
+	fi
+	for certificate_file in server.crt server.key moments.crt moments.key; do
+		if [ -f "$certificate_dir/$certificate_file" ] &&
+			! setfacl -m "u:$user:r" "$certificate_dir/$certificate_file"; then
+			log.error "Could not grant Nginx read access to $certificate_dir/$certificate_file."
+			return 1
+		fi
+	done
+}
+
 deploy.normalizeUFW() {
 	log.pushTask "Normalizing UFW config permissions"
 	deploy.normalizePath 0755 "$default_dir" "$owner"
@@ -464,4 +495,6 @@ deploy.normalizeEtcPermissions() {
 	deploy.normalizeSystemd
 	deploy.normalizeRsyslog
 	deploy.normalizeSudoers
+	# chmod changes ACL masks, so restore Nginx's certificate ACLs afterwards.
+	deploy.normalizeNginxCertificateACLs "$target_dir" || return 1
 }

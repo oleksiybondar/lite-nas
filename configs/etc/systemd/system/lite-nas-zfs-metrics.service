@@ -32,7 +32,7 @@ ExecStart=/usr/bin/docker run \
     --volume /dev/disk:/dev/disk:ro \
     --volume /sys:/sys:ro \
     --volume /run/udev/data:/run/udev/data:ro \
-    --volume /var/log/container-logs/lite-nas-zfs-metrics:/var/logs:rw \
+    --volume /var/log/lite-nas/zfs-metrics.log:/var/log/zfs-metrics.log:rw \
     ${ZFS_METRICS_IMAGE}
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-zfs-metrics
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-zfs-metrics

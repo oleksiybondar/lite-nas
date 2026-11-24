@@ -15,7 +15,7 @@ deploy.infrastructure.backupPath() {
 # Prepare a dedicated host identity and file log for a container service.
 deploy.infrastructure.prepare() {
 	local user="$1" log_file="$2" unit="$3" image="$4" profile="$5" archive="${6:-}"
-	local uid gid path log_path container
+	local uid gid path log_path legacy_path container
 	for tool in docker getent groupadd id useradd install setfacl apparmor_parser; do
 		log.requireCommand "$tool" "Install Docker, ACL, and AppArmor tooling."
 	done
@@ -31,21 +31,28 @@ deploy.infrastructure.prepare() {
 	fi
 	container="lite-nas-$unit"
 	if [ "$unit" = nats-server ]; then container=lite-nas-nats; fi
-	path="/var/log/container-logs/$container"
+	path=/var/log/lite-nas
 	if [ -L "$path" ] || { [ -e "$path" ] && [ ! -d "$path" ]; }; then
-		log.error "Expected a container log directory: $path"
+		log.error "Expected the LiteNAS log directory: $path"
 		return 1
 	fi
-	install -d -m 0750 -o "$user" -g "$user" "$path"
+	install -d -m 0751 -o root -g lite-nas "$path"
 	log_path="$path/$log_file"
+	legacy_path="/var/log/container-logs/$container/$log_file"
 	if [ -L "$log_path" ] || { [ -e "$log_path" ] && [ ! -f "$log_path" ]; }; then
-		log.error "Expected a regular log file: $log_path"
+		log.error "Expected a regular LiteNAS log file: $log_path"
 		return 1
 	fi
-	if [ ! -e "$log_path" ]; then install -m 0640 -o "$user" -g "$user" /dev/null "$log_path"; fi
+	if [ ! -e "$log_path" ]; then
+		if [ -f "$legacy_path" ]; then
+			install -m 0640 -o "$user" -g "$user" "$legacy_path" "$log_path" || return 1
+		else
+			install -m 0640 -o "$user" -g "$user" /dev/null "$log_path" || return 1
+		fi
+	fi
 	chown "$user:$user" "$log_path" && chmod 0640 "$log_path" || return 1
 	if getent passwd syslog >/dev/null; then
-		setfacl -m u:syslog:rx "$path" && setfacl -m u:syslog:r "$log_path" || return 1
+		setfacl -m u:syslog:x "$path" && setfacl -m u:syslog:r "$log_path" || return 1
 	fi
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		if [ -n "$archive" ]; then
@@ -76,7 +83,7 @@ deploy.infrastructure.validateNatsConfig() {
 		--volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
 		--volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
 		--volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
-		--tmpfs /var/logs:rw,nosuid,nodev,size=32m \
+		--tmpfs /var/log:rw,nosuid,nodev,size=32m \
 		lite-nas/nats:local -c /etc/nats-server.conf -t
 }
 

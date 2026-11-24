@@ -1,15 +1,38 @@
 [Unit]
 Description=LiteNAS security logging manager service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-sec-log-mgr
-Group=lite-nas-sec-log-mgr
-SupplementaryGroups=lite-nas-security lite-nas
-ExecStart=/usr/libexec/lite-nas/security-logging-manager
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/security-logging-manager.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-security-logging-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-security-logging-manager \
+    --user=${SECURITY_LOGGING_MANAGER_UID}:${SECURITY_LOGGING_MANAGER_GID} \
+    --group-add=${SECURITY_LOGGING_MANAGER_LITE_NAS_GID} \
+    --group-add=${SECURITY_LOGGING_MANAGER_LITE_NAS_SECURITY_GID} \
+    --volume /etc/lite-nas/security-logging-manager.conf:/etc/lite-nas/security-logging-manager.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-sec-log-mgr:/etc/lite-nas/certificates/transport/lite-nas-sec-log-mgr:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /var/lib/lite-nas/security-logging-manager:/var/lib/lite-nas/security-logging-manager:rw \
+    --volume /var/log/lite-nas/security-logging-manager.log:/var/log/security-logging-manager.log:rw \
+    ${SECURITY_LOGGING_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-security-logging-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-security-logging-manager
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -37,9 +60,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-ReadOnlyPaths=/etc/lite-nas
-ReadWritePaths=/var/log/lite-nas/security-logging-manager.log /var/lib/lite-nas/security-logging-manager
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 # The service name is supplied by a fixed entrypoint, never by a runtime request.
 deploy.securityMonitor.requireTools() {
@@ -35,6 +37,9 @@ deploy.securityMonitor.deploy() {
 	local unit_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-$name.service"
 	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d"
 	local rules_target=/etc/lite-nas/log-analysis/rules.d
+	local image_archive="${LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE:-}"
+	local image="lite-nas/log-analysis:local"
+	local log_dir=/var/log/lite-nas
 
 	case "$name" in
 	mount-monitor | antivirus | system-service-monitor | service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation) ;;
@@ -43,7 +48,14 @@ deploy.securityMonitor.deploy() {
 		return 2
 		;;
 	esac
-	if [ ! -f "$source_binary" ] || [ ! -f "$config_source" ] || [ ! -f "$unit_source" ]; then
+	if [ "$name" = "log-analysis" ]; then
+		deploy.containerizedGoService.requireTools || return 1
+		log_dir=/var/log/lite-nas
+		log_target="$log_dir/log-analysis.log"
+	fi
+	if [ ! -f "$config_source" ] || [ ! -f "$unit_source" ] ||
+		{ [ "$name" != "log-analysis" ] && [ ! -f "$source_binary" ]; } ||
+		{ [ "$name" = "log-analysis" ] && [ ! -f "$source_binary" ] && [ -z "$image_archive" ] && [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; }; then
 		log.error "Missing binary, configuration, or unit for $name"
 		return 1
 	fi
@@ -76,14 +88,27 @@ deploy.securityMonitor.deploy() {
 
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user"
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing
+	if [ "$name" = "log-analysis" ]; then
+		setfacl -m "u:$user:r" /etc/lite-nas/certificates/identities/root-ca.crt || return 1
+	fi
 	install -d -m 0755 /usr/libexec/lite-nas
-	if [ "$(realpath "$source_binary")" = "$(realpath -m "$target")" ]; then
-		chmod 0755 "$target"
+	if [ "$name" = "log-analysis" ]; then
+		deploy.containerizedGoService.installImage "$source_binary" "$image" \
+			"$LITE_NAS_REPO_ROOT/docker/log-analysis/Dockerfile" log-analysis "$image_archive" || return 1
+		deploy.containerizedGoService.installProfile usr.libexec.lite-nas.log-analysis || return 1
 	else
-		install -m 0755 "$source_binary" "$target"
+		if [ "$(realpath "$source_binary")" = "$(realpath -m "$target")" ]; then
+			chmod 0755 "$target"
+		else
+			install -m 0755 "$source_binary" "$target"
+		fi
 	fi
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas
-	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas
+	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	if [ "$name" = "log-analysis" ]; then
+		deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
+			/var/log/log-analysis.log /var/log/lite-nas/log-analysis.log || return 1
+	fi
 	# The old packaged value must follow the migrated drop-ins. Other host
 	# paths remain administrator-owned settings.
 	if [ "$name" = "log-analysis" ] || [ "$name" = "security-automation" ] || [ "$name" = "operational-safety-automation" ]; then
@@ -164,18 +189,40 @@ deploy.securityMonitor.deploy() {
 		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/operational-safety-automation/event-ids
 	fi
 	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas
-	if [ ! -f "$log_target" ]; then
-		install -m 0640 -o "$user" -g "$user" /dev/null "$log_target"
+	if [ "$name" = "log-analysis" ]; then
+		deploy.containerizedGoService.prepareLogTarget "$user" "$user" "$log_dir" "$log_target" \
+			/var/log/container-logs/lite-nas-log-analysis/log-analysis.log || return 1
+		deploy.containerizedGoService.installEnvironment \
+			"$user" "$user" /etc/lite-nas/log-analysis.env LOG_ANALYSIS "$image" \
+			lite-nas adm || return 1
+	else
+		if [ ! -f "$log_target" ]; then
+			install -m 0640 -o "$user" -g "$user" /dev/null "$log_target"
+		fi
+		# Existing logs may belong to an earlier service account after an upgrade.
+		chown "$user:$user" "$log_target"
 	fi
-	# Existing logs may belong to an earlier service account after an upgrade.
-	chown "$user:$user" "$log_target"
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/lite-nas-$name.service"
+	if [ "$name" = "log-analysis" ]; then
+		deploy.containerizedGoService.removeHostBinary "$target" || return 1
+	fi
 	if [ "$name" = "antivirus" ]; then
 		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus-updater.service" \
 			/etc/systemd/system/lite-nas-antivirus-updater.service
 	fi
-	if [ "$name" = "log-analysis" ]; then
-		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$user.socket" "/etc/systemd/system/$user.socket"
+	if [ "$name" = "log-analysis" ] && [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		if deploy.hasUsableSystemd; then
+			if systemctl is-active --quiet lite-nas-log-analysis.socket; then
+				systemctl stop lite-nas-log-analysis.socket || return 1
+			fi
+			if systemctl is-enabled --quiet lite-nas-log-analysis.socket; then
+				systemctl disable lite-nas-log-analysis.socket || return 1
+			fi
+		fi
+		rm -f /etc/systemd/system/lite-nas-log-analysis.socket || return 1
+		if deploy.hasUsableSystemd; then
+			systemctl daemon-reload || return 1
+		fi
 	fi
 	if [ "$name" = "service-watchdog" ]; then
 		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-service-watchdog" /etc/sudoers.d/lite-nas-service-watchdog
@@ -208,23 +255,18 @@ deploy.securityMonitor.installRuleDropins() {
 	done
 }
 
-# Log Analysis receives rsyslog records on a systemd-owned datagram socket.
-# The service is stopped while the socket is recreated, so an updated socket
-# unit takes effect; rsyslog's disk-assisted action queue holds records
-# meanwhile.
+# Log Analysis binds its datagram socket in the container. Start it before
+# reloading rsyslog; its disk-assisted action queue holds records while the
+# container restarts.
 deploy.securityMonitor.refreshLogAnalysis() {
 	if ! deploy.hasUsableSystemd; then
 		log.warn "No usable systemd is available for lite-nas-log-analysis; skipping enable/start."
 		return 0
 	fi
-	systemctl enable lite-nas-log-analysis.socket lite-nas-log-analysis.service
-	# Stop socket activation before stopping its service, otherwise systemd
-	# reports that the triggering socket remains active during the service stop.
-	systemctl stop lite-nas-log-analysis.socket
-	systemctl stop lite-nas-log-analysis.service
-	systemctl start lite-nas-log-analysis.socket
-	systemctl start lite-nas-log-analysis.service
-	deploy.securityMonitor.activateRsyslogForwarding
+	systemctl daemon-reload || return 1
+	systemctl enable lite-nas-log-analysis.service || return 1
+	systemctl restart lite-nas-log-analysis.service || return 1
+	deploy.securityMonitor.activateRsyslogForwarding || return 1
 }
 
 # rsyslog loads /etc/rsyslog.d only at startup, so the forwarding action is

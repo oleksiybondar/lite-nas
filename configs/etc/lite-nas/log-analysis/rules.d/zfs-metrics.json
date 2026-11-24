@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "container_zfs_metrics",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-zfs-metrics"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "zfs_metrics_rejection",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "seczfsm"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_zfs_metrics_access_denied",
+      "enabled": true,
+      "source": "container_zfs_metrics",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- .*(?:permission denied|operation not permitted)",
+      "instance": "zfs_metrics_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "ZFS Metrics host access denied",
+      "explanation": "Records ZFS Metrics being denied access to the host ZFS API or device.",
+      "possible_reactions": [
+        "Check the ZFS Metrics container's device mapping, host group IDs, and AppArmor denials.",
+        "Investigate unexpected access attempts against the host ZFS device."
+      ]
+    }
+  ]
+}

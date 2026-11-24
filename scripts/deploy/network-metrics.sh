@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_NETWORK_METRICS_SERVICE_NAME="${LITE_NAS_NETWORK_METRICS_SERVICE_NAME:-lite-nas-network-metrics}"
 readonly LITE_NAS_NETWORK_METRICS_RUNTIME_USER="${LITE_NAS_NETWORK_METRICS_RUNTIME_USER:-lite-nas-network-metrics}"
@@ -18,6 +20,11 @@ readonly LITE_NAS_NETWORK_METRICS_UNIT_TARGET="${LITE_NAS_NETWORK_METRICS_UNIT_T
 readonly LITE_NAS_NETWORK_METRICS_LOG_DIR="${LITE_NAS_NETWORK_METRICS_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_NETWORK_METRICS_LOG_FILE="${LITE_NAS_NETWORK_METRICS_LOG_FILE:-$LITE_NAS_NETWORK_METRICS_LOG_DIR/network-metrics.log}"
 readonly LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/network-metrics.log"
+readonly LITE_NAS_NETWORK_METRICS_HOST_LOG_FILE="/var/log/lite-nas/network-metrics.log"
+readonly LITE_NAS_NETWORK_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-network-metrics/network-metrics.log"
+readonly LITE_NAS_NETWORK_METRICS_ENV_FILE="${LITE_NAS_NETWORK_METRICS_ENV_FILE:-/etc/lite-nas/network-metrics.env}"
+readonly LITE_NAS_NETWORK_METRICS_IMAGE="${LITE_NAS_NETWORK_METRICS_IMAGE:-lite-nas/network-metrics:local}"
+readonly LITE_NAS_NETWORK_METRICS_PROFILE="usr.libexec.lite-nas.network-metrics"
 
 deploy.networkMetrics.usage() {
 	cat <<'MSG'
@@ -117,32 +124,34 @@ deploy.networkMetrics.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_NETWORK_METRICS_CONFIG_GROUP" "$LITE_NAS_NETWORK_METRICS_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_NETWORK_METRICS_CONFIG_SOURCE" "$LITE_NAS_NETWORK_METRICS_CONFIG_TARGET" "$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" "$LITE_NAS_NETWORK_METRICS_CONFIG_GROUP"
+	deploy.installMergedConfig "$LITE_NAS_NETWORK_METRICS_CONFIG_SOURCE" "$LITE_NAS_NETWORK_METRICS_CONFIG_TARGET" "$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" "$LITE_NAS_NETWORK_METRICS_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_NETWORK_METRICS_CONFIG_TARGET" metrics host_prefix \
+		/mnt/host / || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_NETWORK_METRICS_CONFIG_TARGET" logging file_path \
+		/var/log/network-metrics.log /var/log/lite-nas/network-metrics.log || return 1
 }
 
 deploy.networkMetrics.installLogTarget() {
-	install -d -m 0751 -o root -g "$LITE_NAS_NETWORK_METRICS_CONFIG_GROUP" "$LITE_NAS_NETWORK_METRICS_LOG_DIR"
+	deploy.containerizedGoService.prepareLogTarget \
+		"$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" \
+		"$LITE_NAS_NETWORK_METRICS_RUNTIME_GROUP" \
+		"$LITE_NAS_NETWORK_METRICS_LOG_DIR" \
+		"$LITE_NAS_NETWORK_METRICS_LOG_FILE" \
+		"$LITE_NAS_NETWORK_METRICS_OLD_CONTAINER_LOG_FILE" || return 1
 
 	if [ -f "$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE" ]; then
-		if [ ! -f "$LITE_NAS_NETWORK_METRICS_LOG_FILE" ]; then
-			install -m 0640 -o "$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" -g "$LITE_NAS_NETWORK_METRICS_RUNTIME_GROUP" \
-				"$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE" \
-				"$LITE_NAS_NETWORK_METRICS_LOG_FILE"
-		else
-			cat "$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE" >>"$LITE_NAS_NETWORK_METRICS_LOG_FILE"
-		fi
-		rm -f "$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE"
+		cat "$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE" >>"$LITE_NAS_NETWORK_METRICS_HOST_LOG_FILE" || return 1
+		rm -f "$LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE" || return 1
 	fi
+}
 
-	if [ ! -f "$LITE_NAS_NETWORK_METRICS_LOG_FILE" ]; then
-		install -m 0640 -o "$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" -g "$LITE_NAS_NETWORK_METRICS_RUNTIME_GROUP" \
-			/dev/null \
-			"$LITE_NAS_NETWORK_METRICS_LOG_FILE"
-		return 0
-	fi
-
-	chown "$LITE_NAS_NETWORK_METRICS_RUNTIME_USER:$LITE_NAS_NETWORK_METRICS_RUNTIME_GROUP" "$LITE_NAS_NETWORK_METRICS_LOG_FILE"
-	chmod 0640 "$LITE_NAS_NETWORK_METRICS_LOG_FILE"
+deploy.networkMetrics.installEnvironment() {
+	deploy.containerizedGoService.installEnvironment \
+		"$LITE_NAS_NETWORK_METRICS_RUNTIME_USER" \
+		"$LITE_NAS_NETWORK_METRICS_RUNTIME_GROUP" \
+		"$LITE_NAS_NETWORK_METRICS_ENV_FILE" NETWORK_METRICS \
+		"$LITE_NAS_NETWORK_METRICS_IMAGE" \
+		"$LITE_NAS_NETWORK_METRICS_CONFIG_GROUP"
 }
 
 deploy.networkMetrics.installUnitFile() {
@@ -161,15 +170,21 @@ deploy.networkMetrics.enableAndStart() {
 deploy.networkMetrics.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
+	local image_archive="${3:-${LITE_NAS_NETWORK_METRICS_IMAGE_ARCHIVE:-}}"
 
-	deploy.networkMetrics.ensureRuntimeUser
-	deploy.networkMetrics.installBinary "$source_binary"
-	deploy.networkMetrics.installConfig
-	deploy.networkMetrics.installLogTarget
-	deploy.networkMetrics.installUnitFile
+	deploy.containerizedGoService.requireTools || return 1
+	deploy.networkMetrics.ensureRuntimeUser || return 1
+	deploy.networkMetrics.installConfig || return 1
+	deploy.networkMetrics.installLogTarget || return 1
+	deploy.networkMetrics.installEnvironment || return 1
+	deploy.networkMetrics.installUnitFile || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$LITE_NAS_NETWORK_METRICS_IMAGE" \
+		"$LITE_NAS_REPO_ROOT/docker/network-metrics/Dockerfile" network-metrics "$image_archive" || return 1
+	deploy.containerizedGoService.installProfile "$LITE_NAS_NETWORK_METRICS_PROFILE" || return 1
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_NETWORK_METRICS_BINARY_TARGET" || return 1
 
 	if [ "$should_start" = "1" ]; then
-		deploy.networkMetrics.enableAndStart
+		deploy.networkMetrics.enableAndStart || return 1
 		return 0
 	fi
 

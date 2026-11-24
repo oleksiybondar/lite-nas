@@ -25,14 +25,15 @@ profile lite-nas-zfs-metrics flags=(attach_disconnected,mediate_deleted) {
   /proc/spl/kstat/ r,
   /proc/spl/kstat/zfs/ r,
   /proc/spl/kstat/zfs/** r,
+  /proc/sys/kernel/spl/hostid r,
   /sys/block/** r,
   /sys/bus/** r,
   /sys/class/** r,
   /sys/devices/** r,
   /sys/module/zfs/** r,
   /run/udev/data/** r,
-  /var/logs/ r,
-  /var/logs/zfs-metrics.log rw,
+  /var/log/ r,
+  /var/log/zfs-metrics.log rw,
 
   include if exists <local/usr.libexec.lite-nas.zfs-metrics>
 }

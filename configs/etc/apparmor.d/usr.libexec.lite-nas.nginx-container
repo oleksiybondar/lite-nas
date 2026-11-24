@@ -13,6 +13,8 @@ profile lite-nas-nginx flags=(attach_disconnected,mediate_deleted) {
   network inet stream,
   network inet6 stream,
   network unix stream,
+  signal (receive) set=(hup) peer=unconfined,
+  signal (receive) set=(hup) peer=runc,
 
   /usr/bin/setpriv ix,
   /usr/sbin/nginx ix,

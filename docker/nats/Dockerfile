@@ -5,8 +5,8 @@ LABEL org.opencontainers.image.title="LiteNAS NATS" \
 
 ARG DEBIAN_FRONTEND=noninteractive
 USER 0:0
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y nats-server=2.10.27-1build1 \
+RUN timeout -k 10s 900s apt-get update \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y nats-server=2.10.27-1build1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /etc/nats-server/certificates

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +17,22 @@ type sampleRuleCase struct {
 	rule    string
 	message string
 	want    bool
+}
+
+func TestAnalysisRulesRejectsMoreThanThirtyTwoSources(t *testing.T) {
+	t.Parallel()
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	for len(spec.Sources) <= 32 {
+		source := spec.Sources[0]
+		source.ID = fmt.Sprintf("extra_source_%d", len(spec.Sources))
+		spec.Sources = append(spec.Sources, source)
+	}
+	if _, err := validateAnalysisRules(spec); err == nil {
+		t.Fatal("accepted more than 32 analysis sources")
+	}
 }
 
 // Requirements: security-monitoring/FR-007, security-monitoring/FR-009.

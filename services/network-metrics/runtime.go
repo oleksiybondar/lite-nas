@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 
 	"lite-nas/services/network-metrics/modules"
 	"lite-nas/services/network-metrics/state"
@@ -41,16 +43,16 @@ func run(ctx context.Context) error {
 	store := state.NewHistoryStore(infra.Config.Metrics.HistorySize)
 	channels := modules.NewChannelsModule(1)
 	workerModule, err := modules.NewWorkersModule(infra.Config.Metrics, channels, modules.SourcePaths{
-		ProcNetDev:      procNetDevPath,
-		SysClassNet:     sysClassNetPath,
-		ProcNetSNMP:     procNetSNMPPath,
-		ProcNetNetstat:  procNetNetstatPath,
-		ProcNetTCP:      procNetTCPPath,
-		ProcNetTCP6:     procNetTCP6Path,
-		ProcNetUDP:      procNetUDPPath,
-		ProcNetUDP6:     procNetUDP6Path,
-		ProcNetSockstat: procNetSockstatPath,
-		ProcSoftIRQs:    procSoftIRQsPath,
+		ProcNetDev:      hostPath(infra.Config.Metrics.HostPrefix, procNetDevPath),
+		SysClassNet:     hostPath(infra.Config.Metrics.HostPrefix, sysClassNetPath),
+		ProcNetSNMP:     hostPath(infra.Config.Metrics.HostPrefix, procNetSNMPPath),
+		ProcNetNetstat:  hostPath(infra.Config.Metrics.HostPrefix, procNetNetstatPath),
+		ProcNetTCP:      hostPath(infra.Config.Metrics.HostPrefix, procNetTCPPath),
+		ProcNetTCP6:     hostPath(infra.Config.Metrics.HostPrefix, procNetTCP6Path),
+		ProcNetUDP:      hostPath(infra.Config.Metrics.HostPrefix, procNetUDPPath),
+		ProcNetUDP6:     hostPath(infra.Config.Metrics.HostPrefix, procNetUDP6Path),
+		ProcNetSockstat: hostPath(infra.Config.Metrics.HostPrefix, procNetSockstatPath),
+		ProcSoftIRQs:    hostPath(infra.Config.Metrics.HostPrefix, procSoftIRQsPath),
 	})
 	if err != nil {
 		return err
@@ -68,6 +70,10 @@ func run(ctx context.Context) error {
 		publisherDone <- serveSnapshots(workerCtx, channels.NetworkSnapshots, channels.PollErrors, store, infra.Client, infra.Logger)
 	}).Start(ctx)
 	return <-publisherDone
+}
+
+func hostPath(prefix string, path string) string {
+	return filepath.Join(prefix, strings.TrimLeft(path, string(filepath.Separator)))
 }
 
 // registerRPCHandlers registers snapshot read RPC handlers on the messaging

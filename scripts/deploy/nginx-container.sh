@@ -11,7 +11,7 @@ deploy.nginxContainer.deploy() {
 	local image_archive="${2:-${LITE_NAS_NGINX_IMAGE_ARCHIVE:-}}"
 	local image=lite-nas/nginx:local
 	local user=lite-nas-nginx
-	local uid gid file profile_source profile_target cache_dir
+	local uid gid profile_source profile_target cache_dir
 	profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.nginx-container"
 	profile_target=/etc/apparmor.d/usr.libexec.lite-nas.nginx-container
 	for tool in docker getent groupadd id useradd install setfacl apparmor_parser; do
@@ -42,17 +42,8 @@ deploy.nginxContainer.deploy() {
 		chown "$user:$user" "$path" && chmod 0640 "$path" || return 1
 		if getent passwd syslog >/dev/null; then setfacl -m u:syslog:r "$path" || return 1; fi
 	done
-	for file in server.crt server.key moments.crt moments.key; do
-		if [ ! -f "/etc/lite-nas/certificates/nginx/$file" ]; then
-			log.error "Missing Nginx certificate: $file"
-			return 1
-		fi
-		setfacl -m "u:$user:r" "/etc/lite-nas/certificates/nginx/$file" || return 1
-	done
-	for directory in /etc/lite-nas /etc/lite-nas/certificates; do
-		setfacl -m "u:$user:--x" "$directory" || return 1
-	done
-	setfacl -m "u:$user:rx" /etc/lite-nas/certificates/nginx || return 1
+	deploy.nginx.ensureCertificateAssets
+	deploy.nginx.grantCertificateACLs || return 1
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		if [ -n "$image_archive" ]; then
 			docker load "--input=$image_archive" || return 1

@@ -93,7 +93,7 @@ added. Other matching files under `/etc` are copied as before. The script
 normalizes permissions for LiteNAS-managed NATS config paths and restarts
 affected services. It also deploys the LiteNAS logrotate policy at
 `/etc/logrotate.d/lite-nas`, enables its daily timer, and configures a daily
-host journal vacuum with a 30 MiB storage limit.
+host journal vacuum with a 50 MiB storage limit.
 The root-owned [before-startup hook](before-startup.md) is preserved across
 config deployments and runs before LiteNAS services start.
 

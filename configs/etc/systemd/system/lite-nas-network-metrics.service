@@ -1,15 +1,37 @@
 [Unit]
 Description=LiteNAS network metrics service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-network-metrics
-Group=lite-nas-network-metrics
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/network-metrics
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/network-metrics.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-network-metrics \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-network-metrics \
+    --user=${NETWORK_METRICS_UID}:${NETWORK_METRICS_GID} \
+    --group-add=${NETWORK_METRICS_LITE_NAS_GID} \
+    --volume /etc/lite-nas/network-metrics.conf:/etc/lite-nas/network-metrics.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-network-metrics:/etc/lite-nas/certificates/transport/lite-nas-network-metrics:ro \
+    --volume /proc:/mnt/host/proc:ro \
+    --volume /sys:/mnt/host/sys:ro \
+    --volume /var/log/lite-nas/network-metrics.log:/var/log/network-metrics.log:rw \
+    ${NETWORK_METRICS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-network-metrics
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-network-metrics
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -23,8 +45,6 @@ ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
-# Network metrics polling requires access to /proc/net/* on the host.
-ProtectProc=default
 ProtectSystem=strict
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
@@ -38,9 +58,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /proc/net /proc/self/net /proc/softirqs /sys/class/net /sys/devices
-ReadWritePaths=/var/log/lite-nas/network-metrics.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

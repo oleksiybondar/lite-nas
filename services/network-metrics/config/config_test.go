@@ -36,6 +36,9 @@ func TestLoadMetricsConfigUsesDefaults(t *testing.T) {
 	if cfg.Metrics.HistorySize != 120 {
 		t.Fatalf("Metrics.HistorySize = %d, want 120", cfg.Metrics.HistorySize)
 	}
+	if cfg.Metrics.HostPrefix != "/mnt/host" {
+		t.Fatalf("Metrics.HostPrefix = %q, want /mnt/host", cfg.Metrics.HostPrefix)
+	}
 }
 
 func TestLoadConfigRejectsInvalidPollInterval(t *testing.T) {
@@ -46,6 +49,21 @@ func TestLoadConfigRejectsInvalidPollInterval(t *testing.T) {
 		LoadConfig,
 		strings.Replace(validConfigINI(), "poll_interval = 2s", "poll_interval = nope", 1),
 	)
+}
+
+func TestLoadConfigAcceptsNativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	cfg := configtest.MustLoadConfig(t, LoadConfig, validConfigINI()+"host_prefix = /\n")
+	if cfg.Metrics.HostPrefix != "/" {
+		t.Fatalf("Metrics.HostPrefix = %q, want /", cfg.Metrics.HostPrefix)
+	}
+}
+
+func TestLoadConfigRejectsRelativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	configtest.RunRejectsInvalidConfigCase(t, LoadConfig, validConfigINI()+"host_prefix = proc\n")
 }
 
 func validConfigINI() string {

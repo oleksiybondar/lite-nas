@@ -150,7 +150,7 @@ usage() {
 Usage: scripts/deploy-all.sh [options]
 
 Options:
-  --auth-service-binary PATH      Install an existing auth-service binary.
+  --auth-service-binary PATH      Use an existing binary to build the auth-service image.
   --rbac-service-binary PATH      Install an existing rbac-service binary.
   --system-logging-manager-binary PATH
                                   Install an existing system-logging-manager binary.
@@ -725,6 +725,11 @@ deploy.resourcesMonitor.requireTools
 deploy.liteNASIntegrity.requireTools
 deploy.securityMonitor.requireTools
 deploy.hostManager.requireTools
+
+LITE_NAS_LOCAL_SOURCE_DEPLOY=1
+if [ "$should_bootstrap" -eq 1 ] && [ "$LITE_NAS_LOCAL_SOURCE_DEPLOY" = "1" ]; then
+	deploy.hostContainerCleanup.preflight
+fi
 
 build.cleanLocalArtifactsOnce
 tmp_dir=""

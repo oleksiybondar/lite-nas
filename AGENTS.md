@@ -85,14 +85,13 @@ repository working style after explicit user instructions.
   Keep Docker options before the image reference and application arguments
   after it; direct entrypoints need no extra arguments unless the app requires
   them.
-- For a container that writes application logs to files, use a dedicated host
-  directory at `/var/log/container-logs/<container>` mounted at `/var/logs`;
-  create the directory with the runtime account's ownership (root for
-  documented exceptions), validate it is a directory, and repair ownership and
-  mode on upgrades. Grant only the required log paths in AppArmor. Existing
-  single-file mounts under `/var/log/lite-nas` may remain until migrated.
-  Keep stdout and stderr attached to the systemd journal as well.
-- For every container, verify its file logs are covered by the host
+- For a LiteNAS application that writes logs to files, use an individual host
+  file at `/var/log/lite-nas/<service>.log` mounted at
+  `/var/log/<service>.log` in the container. Create the file with the runtime
+  account's ownership (root for documented exceptions), validate it is regular,
+  and repair ownership and mode on upgrades. Grant only the required log paths
+  in AppArmor. Keep stdout and stderr attached to the systemd journal as well.
+- For every LiteNAS application, verify its file logs are covered by the host
   `/etc/logrotate.d/lite-nas` policy (currently daily rotation with seven
   retained archives); add or adjust a rule if the log path is not matched.
   Journal retention is shared at host level: ensure journald's 50 MiB storage

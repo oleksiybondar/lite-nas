@@ -5,6 +5,28 @@ This file tracks release-level changes for LiteNAS.
 The working format and guidance are documented in
 [docs/release-notes.md](docs/release-notes.md).
 
+## 0.43.0 - 2026-11-23
+
+### RL-0.43.0 Summary
+
+- Advanced the LiteNAS package baseline from 0.42.0 to 0.43.0.
+- Extended container deployment to selected notification, logging, metrics, and
+  log-analysis services while preserving their host identities and state.
+
+### RL-0.43.0 Platform
+
+- Added LiteNAS images and systemd units for system and security email
+  notification, system and security logging managers, Log Analysis, System
+  Metrics, Network Metrics, and ZFS Metrics.
+- Added configurable host filesystem prefixes and read-only `/dev`, `/proc`,
+  and `/sys` mounts for containerized metrics services.
+- Added dedicated host log directories, rsyslog forwarding, AppArmor access,
+  backup coverage, and AIDE image refresh for the new containerized services.
+- Bounded Ubuntu package download retries in the shared image build and deferred
+  legacy host-package removal until the LiteNAS dpkg transaction completes.
+- Documented daily file-log rotation and shared host journal retention with a
+  50 MiB limit and daily vacuum.
+
 ## 0.42.0 - 2026-11-21
 
 ### RL-0.42.0 Summary

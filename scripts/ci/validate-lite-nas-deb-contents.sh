@@ -139,21 +139,31 @@ assert_cmd "package depends on rsyslog" assert_depends_contains "rsyslog"
 assert_cmd "package includes postinst maintainer script" test -f "$package_control/postinst"
 assert_cmd "postinst invokes package runtime" grep -Fq "\"\$DEPLOY_RUNTIME_SCRIPT\" --mode \"\$mode\" \"\$@\"" "$package_control/postinst"
 
-assert_cmd "auth-service binary packaged" assert_executable usr/libexec/lite-nas/auth-service
+assert_cmd "auth-service host binary omitted" assert_file_absent usr/libexec/lite-nas/auth-service
 assert_cmd "auth-service image packaged" assert_file usr/libexec/lite-nas/auth-service-image.tar
 assert_cmd "auth container unit packaged" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-auth.service" 'apparmor=lite-nas-auth-container'
 assert_cmd "auth container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-container"
 assert_cmd "rbac-service binary packaged" assert_executable usr/libexec/lite-nas/rbac-service
-assert_cmd "system-logging-manager binary packaged" assert_executable usr/libexec/lite-nas/system-logging-manager
-assert_cmd "security-logging-manager binary packaged" assert_executable usr/libexec/lite-nas/security-logging-manager
-assert_cmd "system-email-notifier binary packaged" assert_executable usr/libexec/lite-nas/system-email-notifier
-assert_cmd "security-email-notifier binary packaged" assert_executable usr/libexec/lite-nas/security-email-notifier
-assert_cmd "network-metrics binary packaged" assert_executable usr/libexec/lite-nas/network-metrics
+for containerized_service in \
+	system-email-notifier security-email-notifier \
+	system-logging-manager security-logging-manager \
+	system-metrics network-metrics log-analysis; do
+	assert_cmd "$containerized_service image packaged" \
+		assert_file "usr/libexec/lite-nas/$containerized_service-image.tar"
+	assert_cmd "$containerized_service host binary omitted" \
+		assert_file_absent "usr/libexec/lite-nas/$containerized_service"
+	assert_cmd "$containerized_service AppArmor profile packaged" \
+		assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$containerized_service"
+	assert_cmd "$containerized_service unit selects its AppArmor profile" \
+		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$containerized_service.service" \
+		"apparmor=lite-nas-$containerized_service"
+	assert_cmd "$containerized_service identity backup target packaged" \
+		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$containerized_service.conf" \
+		"path=/etc/lite-nas/$containerized_service.env"
+done
 assert_cmd "process-metrics binary packaged" assert_executable usr/libexec/lite-nas/process-metrics
 assert_cmd "disk-metrics binary packaged" assert_executable usr/libexec/lite-nas/disk-metrics
 assert_cmd "service-metrics binary packaged" assert_executable usr/libexec/lite-nas/service-metrics
-assert_cmd "system-metrics binary packaged" assert_executable usr/libexec/lite-nas/system-metrics
-assert_cmd "zfs-metrics binary packaged" assert_executable usr/libexec/lite-nas/zfs-metrics
 assert_cmd "resources-monitor binary packaged" assert_executable usr/libexec/lite-nas/resources-monitor
 assert_cmd "litenas-integrity binary packaged" assert_executable usr/libexec/lite-nas/litenas-integrity
 for security_service in mount-monitor antivirus system-service-monitor service-watchdog log-analysis network-security; do
@@ -163,7 +173,8 @@ for security_service in mount-monitor antivirus system-service-monitor service-w
 done
 assert_cmd "Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/common.json"
 assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/migrate-rule-dropins.py
-assert_cmd "Log Analysis ingress socket packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-log-analysis.socket"
+assert_cmd "Log Analysis container owns its ingress socket" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_SOCKET_PATH=/run/lite-nas-log-analysis/rsyslog.sock'
+assert_cmd "obsolete Log Analysis socket unit omitted" assert_file_absent "$packaged_config_root/systemd/system/lite-nas-log-analysis.socket"
 assert_cmd "Log Analysis rsyslog forwarding packaged" assert_file "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf"
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
 assert_cmd "Watchdog sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
@@ -196,7 +207,6 @@ assert_cmd "journal-manager package start packaged" assert_file_contains usr/lib
 assert_cmd "host-manager creates its NATS identity" assert_file_contains usr/libexec/lite-nas/scripts/deploy/host-manager.sh 'rotate-nats-certificates.sh" --if-missing --user "$user"'
 assert_cmd "journal-manager journal access packaged" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-journal-manager.service" 'SupplementaryGroups=systemd-journal'
 assert_cmd "host manager deploy loads AppArmor profiles" assert_file_contains usr/libexec/lite-nas/scripts/deploy/host-manager.sh 'apparmor_parser -r'
-assert_cmd "log-analysis binary packaged" assert_executable usr/libexec/lite-nas/log-analysis
 assert_cmd "users-manager binary packaged" assert_executable usr/libexec/lite-nas/users-manager
 assert_cmd "docker-manager image packaged" assert_file usr/libexec/lite-nas/docker-manager-image.tar
 assert_cmd "Python bytecode omitted from package" assert_no_python_cache
@@ -265,6 +275,7 @@ assert_cmd "Moments frontend packaged" assert_file usr/libexec/lite-nas/moments-
 assert_cmd "Moments offline city data packaged" assert_file usr/share/lite-nas/moments/cities1000.zip
 assert_cmd "Moments city data attribution packaged" assert_file usr/share/lite-nas/moments/GEONAMES-ATTRIBUTION.md
 assert_cmd "package runtime deploy entrypoint packaged" assert_executable usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh
+assert_cmd "containerized Go service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/containerized-go-service.sh
 assert_cmd "file-writer deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-writer.sh
 assert_cmd "file-service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-service.sh
 assert_cmd "stream-service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/stream-service.sh
@@ -436,11 +447,7 @@ assert_cmd "postfix main.cf template packaged" assert_file "$packaged_config_roo
 assert_cmd "postfix master.cf template packaged" assert_file "$packaged_config_root/postfix/master.cf"
 assert_cmd "postfix container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.postfix-container"
 assert_cmd "NATS container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.nats-container"
-assert_cmd "auth AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service"
-assert_cmd "auth AppArmor permits shadow ownership preservation" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" 'capability chown,'
-assert_cmd "auth AppArmor permits shadow replacement file" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" '/etc/nshadow rwk,'
-assert_cmd "auth AppArmor permits PAM password lock" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" '/etc/.pwd.lock rwk,'
-assert_cmd "auth AppArmor permits host password dictionary" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service" '/var/cache/cracklib/cracklib_dict.{hwm,pwd,pwi} r,'
+assert_cmd "obsolete auth host AppArmor profile omitted" assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-service"
 assert_cmd "package bootstrap reloads AppArmor profiles" assert_file_contains usr/libexec/lite-nas/scripts/deploy/lite-nas.sh 'deploy.apparmor.deploy 1'
 assert_cmd "rbac AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.rbac-service"
 assert_cmd "system-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-metrics"

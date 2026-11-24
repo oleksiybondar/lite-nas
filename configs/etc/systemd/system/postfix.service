@@ -43,7 +43,7 @@ ExecStart=/usr/bin/docker run \
     --volume /var/spool/postfix:/var/spool/postfix:rw \
     --volume /var/lib/postfix:/var/lib/postfix:rw \
     --volume /var/mail:/var/mail:rw \
-    --volume /var/log/container-logs/lite-nas-postfix:/var/logs:rw \
+    --volume /var/log/lite-nas/postfix.log:/var/log/postfix.log:rw \
     ${POSTFIX_IMAGE}
 ExecStop=/usr/bin/docker stop --time 30 lite-nas-postfix
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-postfix

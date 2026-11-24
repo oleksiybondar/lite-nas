@@ -114,6 +114,66 @@ validate_sudoers_drop_ins() {
 	fi
 }
 
+# Removes only the legacy main.cf selection when the containing config directory is backed up.
+migrate_redundant_postfix_backup_selection() {
+	local spec="$target_dir/lite-nas/backup.d/postfix.conf"
+	local has_postfix_directory temporary_spec
+	[ -f "$spec" ] || return 0
+
+	has_postfix_directory="$(awk '
+		/^[[:space:]]*\[/ {
+			in_directory = $0 ~ /^[[:space:]]*\[directory\./
+			next
+		}
+		in_directory && /^[[:space:]]*path=/ {
+			path = $0
+			sub(/^[[:space:]]*path=/, "", path)
+			sub(/[[:space:]]+$/, "", path)
+			if (path == "/etc/postfix") found = 1
+		}
+		END { print found ? 1 : 0 }
+	' "$spec")" || return 1
+	[ "$has_postfix_directory" = 1 ] || return 0
+
+	temporary_spec="$(mktemp "${spec}.XXXXXX")" || return 1
+	if ! awk '
+		function flush() {
+			if (!(section ~ /^[[:space:]]*\[file\./ && path == "/etc/postfix/main.cf")) {
+				printf "%s", contents
+			}
+			contents = ""
+			section = ""
+			path = ""
+		}
+		{
+			if ($0 ~ /^[[:space:]]*\[[^]]+\][[:space:]]*$/) {
+				flush()
+				section = $0
+			}
+			contents = contents $0 ORS
+			if (section ~ /^[[:space:]]*\[file\./ && $0 ~ /^[[:space:]]*path=/) {
+				path = $0
+				sub(/^[[:space:]]*path=/, "", path)
+				sub(/[[:space:]]+$/, "", path)
+			}
+		}
+		END { flush() }
+	' "$spec" >"$temporary_spec"; then
+		rm -f -- "$temporary_spec"
+		return 1
+	fi
+	if cmp -s -- "$spec" "$temporary_spec"; then
+		rm -f -- "$temporary_spec"
+		return 0
+	fi
+	if ! cp --attributes-only --preserve=mode,ownership,xattr -- "$spec" "$temporary_spec" ||
+		! mv -f -- "$temporary_spec" "$spec"; then
+		rm -f -- "$temporary_spec"
+		return 1
+	fi
+	log.info "Removed the obsolete Postfix main.cf backup selection from $spec."
+}
+
 log.pushTask "Deploying etc configs"
 # postinst reaches this entrypoint through deploy-package-runtime. Migrate
 # before copying packaged configs, which would otherwise create rules.d and
@@ -203,6 +263,7 @@ fi
 if [ -d "$backup_specs_saved/backup.d" ]; then
 	cp -a "$backup_specs_saved/backup.d" "$target_dir/lite-nas/"
 fi
+migrate_redundant_postfix_backup_selection
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is
 # also copied from the saved local backup.d tree above. Remove it after all
 # config copies so package upgrades and later deployments cannot restore it.

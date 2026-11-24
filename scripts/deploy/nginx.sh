@@ -97,6 +97,32 @@ deploy.nginx.ensureCertificateAssets() {
 	done
 }
 
+deploy.nginx.grantCertificateACLs() {
+	local user=lite-nas-nginx
+	local directory
+	local certificate_file
+	local certificate_files=(
+		"$LITE_NAS_NGINX_CERTIFICATE_FILE"
+		"$LITE_NAS_NGINX_CERTIFICATE_KEY_FILE"
+		"$LITE_NAS_NGINX_MOMENTS_CERTIFICATE_FILE"
+		"$LITE_NAS_NGINX_MOMENTS_CERTIFICATE_KEY_FILE"
+	)
+
+	log.requireCommand setfacl "Install ACL tooling before deploying nginx."
+	if ! id "$user" >/dev/null 2>&1; then
+		log.error "Missing Nginx runtime user: $user"
+		return 1
+	fi
+
+	for directory in /etc/lite-nas /etc/lite-nas/certificates; do
+		setfacl -m "u:$user:--x" "$directory" || return 1
+	done
+	setfacl -m "u:$user:rx" "$LITE_NAS_NGINX_CERTIFICATE_DIR" || return 1
+	for certificate_file in "${certificate_files[@]}"; do
+		setfacl -m "u:$user:r" "$certificate_file" || return 1
+	done
+}
+
 deploy.nginx.enableSite() {
 	ln -sfn "$LITE_NAS_NGINX_SITE_TARGET" "$LITE_NAS_NGINX_SITE_SYMLINK"
 
@@ -107,6 +133,8 @@ deploy.nginx.enableSite() {
 
 deploy.nginx.validateConfig() {
 	log.requireCommand "docker" "Install Docker and retry."
+	deploy.nginx.ensureCertificateAssets
+	deploy.nginx.grantCertificateACLs || return 1
 	log.pushTask "Validating nginx configuration"
 	docker run --rm --network host --userns host --read-only \
 		--cap-drop=ALL --cap-add=NET_BIND_SERVICE --cap-add=SETUID --cap-add=SETGID \

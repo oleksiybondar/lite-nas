@@ -106,6 +106,10 @@ deploy.liteNAS.bootstrap() {
 	deploy.apparmor.requireTools
 	deploy.postfix.requireTools
 
+	if deploy.hostContainerCleanup.isLocalSourceDeploy; then
+		deploy.hostContainerCleanup.stopLocalMigrationServices || return 1
+	fi
+
 	if [ "$manage_nats_config" != "1" ]; then
 		log.warn "Skipping NATS config replacement; LiteNAS services may require manual NATS configuration."
 		config_deploy_args+=(--no-nats-config)

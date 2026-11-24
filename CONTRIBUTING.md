@@ -58,13 +58,20 @@ readability, maintenance, and consistent review quality.
   Keep Docker options before the image reference and put application arguments
   after it; omit application arguments when the image entrypoint and mounted
   config already select the service behavior.
-- For application file logging, bind-mount only the required writable log file
-  under `/var/log/lite-nas`, create it on the host with the runtime account's
-  ownership (root for documented exceptions), reject non-regular files, repair
-  ownership and mode on upgrade, and allow only that path in AppArmor. Keep
-  stdout and stderr attached so startup failures and uncaught errors reach
-  the unit journal. Record handled service and RPC failures through the
-  application logger as well; a response sent to a caller is not a host log.
+- For LiteNAS application file logging, use an individual host file at
+  `/var/log/lite-nas/<service>.log` mounted at `/var/log/<service>.log` in the
+  container. Create it with the runtime account's ownership (root for
+  documented exceptions), reject non-regular log files, repair ownership and
+  mode on upgrade, and allow only the required paths in AppArmor. Verify that
+  every file log is covered by the host's daily logrotate policy with seven
+  retained archives. Keep stdout and stderr attached so startup failures and
+  uncaught errors reach the unit journal.
+- Journal retention is host-wide: keep journald's persistent and runtime
+  storage limits at 50 MiB and the daily host journal-vacuum service/timer
+  enabled and covered by backup/restore. Do not add a per-container vacuum job
+  or describe the host limit as a per-container quota. Record handled service
+  and RPC failures through the application logger as well; a response sent to
+  a caller is not a host log.
 - When adding a Docker image, wire its application audit log into Log Analysis:
   add one `imfile` input and exact container-name forwarding condition to the
   rsyslog drop-in, one file read grant to the rsyslog AppArmor include, and a

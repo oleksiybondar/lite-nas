@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_AUTH_SERVICE_NAME="${LITE_NAS_AUTH_SERVICE_NAME:-lite-nas-auth}"
 readonly LITE_NAS_AUTH_CONFIG_GROUP="${LITE_NAS_GROUP:-lite-nas}"
@@ -25,7 +27,7 @@ deploy.authService.usage() {
 Usage: scripts/deploy-auth-service.sh [options]
 
 Options:
-  --binary PATH       Install an existing binary instead of building one.
+  --binary PATH       Use an existing binary to build the service image.
   --no-start          Install files but do not enable or start the service.
   --skip-bootstrap    Install files without running LiteNAS bootstrap first.
   -h, --help          Show this help.
@@ -75,26 +77,6 @@ deploy.authService.ensureServiceAccount() {
 	if ! id "$user" >/dev/null 2>&1; then
 		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid "$user" "$user"
 	fi
-}
-
-deploy.authService.installBinary() {
-	local source_binary="$1"
-	local target_dir
-
-	if [ ! -f "$source_binary" ]; then
-		log.error "Missing auth-service binary: $source_binary"
-		exit 1
-	fi
-
-	target_dir="$(dirname "$LITE_NAS_AUTH_BINARY_TARGET")"
-	install -d -m 0755 "$target_dir"
-
-	if [ "$(realpath "$source_binary")" = "$(realpath -m "$LITE_NAS_AUTH_BINARY_TARGET")" ]; then
-		chmod 0755 "$LITE_NAS_AUTH_BINARY_TARGET"
-		return 0
-	fi
-
-	install -m 0755 "$source_binary" "$LITE_NAS_AUTH_BINARY_TARGET"
 }
 
 deploy.authService.installConfig() {
@@ -250,7 +232,6 @@ deploy.authService.deploy() {
 
 	deploy.authService.ensureConfigGroup || return 1
 	deploy.authService.ensureServiceAccount || return 1
-	deploy.authService.installBinary "$source_binary" || return 1
 	deploy.authService.installConfig || return 1
 	deploy.authService.installLogTarget || return 1
 	deploy.authService.installStateTarget || return 1
@@ -258,6 +239,7 @@ deploy.authService.deploy() {
 	deploy.authService.installPAMService || return 1
 	deploy.authService.installPAMPolicy || return 1
 	deploy.authService.installContainer "$source_binary" "$should_start" "$image_archive" || return 1
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_AUTH_BINARY_TARGET" || return 1
 
 	if [ "$should_start" = "1" ]; then
 		deploy.authService.enableAndStart

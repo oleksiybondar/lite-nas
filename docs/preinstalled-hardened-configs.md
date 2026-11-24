@@ -34,9 +34,9 @@ keep their file open. Empty files rotate too, so archive age is checked daily.
 The host enables `logrotate.timer`.
 
 The host journald drop-in limits persistent and runtime journal storage to
-30 MiB and rotates active journal files after one day. A LiteNAS timer runs
-`journalctl --rotate --vacuum-size=30M` daily, including after missed runs.
-The journal's age is not capped: its history lasts as long as the 30 MiB budget
+50 MiB and rotates active journal files after one day. A LiteNAS timer runs
+`journalctl --rotate --vacuum-size=50M` daily, including after missed runs.
+The journal's age is not capped: its history lasts as long as the 50 MiB budget
 allows. Operators should check available storage and retention needs.
 
 ## Integrity Monitoring

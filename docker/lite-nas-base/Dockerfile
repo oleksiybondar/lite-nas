@@ -8,10 +8,13 @@ LABEL org.opencontainers.image.title="LiteNAS shared runtime base" \
 ARG DEBIAN_FRONTEND=noninteractive
 ENV HOME=/tmp
 
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y ca-certificates=20260816ubuntu0.26.04.2 \
+COPY apt.conf.d/99lite-nas-retries /etc/apt/apt.conf.d/99lite-nas-retries
+
+RUN timeout -k 10s 900s apt-get update -o Acquire::Retries=3 \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y ca-certificates=20260816ubuntu0.26.04.2 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0755 /mnt/host \
     && printf 'lite-nas:x:10001:\n' >> /etc/group \
     && printf 'lite-nas:x:10001:10001:LiteNAS service:/nonexistent:/usr/sbin/nologin\n' >> /etc/passwd
 

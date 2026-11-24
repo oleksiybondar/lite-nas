@@ -32,13 +32,9 @@ for package in nats-server postfix; do
 	fi
 done
 if [ "${#installed_packages[@]}" -gt 0 ]; then
-	removal_plan="$(apt-get -s remove "${installed_packages[@]}")"
-	if grep -Eq '^Remv lite-nas( |$)' <<<"$removal_plan"; then
-		log.error "Removing host packages would also remove the installed LiteNAS package. Upgrade to 0.42.0 first."
-		exit 1
-	fi
+	deploy.hostContainerCleanup.validateRemovalPlan "${installed_packages[@]}"
 	systemctl stop nats-server.service postfix.service 2>/dev/null || true
-	apt-get remove -y "${installed_packages[@]}"
+	deploy.hostContainerCleanup.executeRemoval "${installed_packages[@]}"
 fi
 
 deploy.liteNAS.bootstrap 1

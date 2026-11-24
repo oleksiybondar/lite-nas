@@ -3,18 +3,22 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_ZFS_METRICS_SERVICE_NAME="${LITE_NAS_ZFS_METRICS_SERVICE_NAME:-lite-nas-zfs-metrics}"
 readonly LITE_NAS_ZFS_METRICS_RUNTIME_USER="${LITE_NAS_ZFS_METRICS_RUNTIME_USER:-lite-nas-zfs-metrics}"
 readonly LITE_NAS_ZFS_METRICS_RUNTIME_GROUP="${LITE_NAS_ZFS_METRICS_RUNTIME_GROUP:-$LITE_NAS_ZFS_METRICS_RUNTIME_USER}"
+readonly LITE_NAS_ZFS_METRICS_BINARY_TARGET="${LITE_NAS_ZFS_METRICS_BINARY_TARGET:-/usr/libexec/lite-nas/zfs-metrics}"
 readonly LITE_NAS_ZFS_METRICS_CONFIG_GROUP="${LITE_NAS_GROUP:-lite-nas}"
 readonly LITE_NAS_ZFS_METRICS_CONFIG_DIR="${LITE_NAS_CONFIG_DIR:-/etc/lite-nas}"
 readonly LITE_NAS_ZFS_METRICS_CONFIG_SOURCE="${LITE_NAS_ZFS_METRICS_CONFIG_SOURCE:-$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/zfs-metrics.conf}"
 readonly LITE_NAS_ZFS_METRICS_CONFIG_TARGET="${LITE_NAS_ZFS_METRICS_CONFIG_TARGET:-$LITE_NAS_ZFS_METRICS_CONFIG_DIR/zfs-metrics.conf}"
 readonly LITE_NAS_ZFS_METRICS_UNIT_TEMPLATE="${LITE_NAS_ZFS_METRICS_UNIT_TEMPLATE:-$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-zfs-metrics.service}"
 readonly LITE_NAS_ZFS_METRICS_UNIT_TARGET="${LITE_NAS_ZFS_METRICS_UNIT_TARGET:-/etc/systemd/system/lite-nas-zfs-metrics.service}"
-readonly LITE_NAS_ZFS_METRICS_LOG_DIR="${LITE_NAS_ZFS_METRICS_LOG_DIR:-/var/log/container-logs/lite-nas-zfs-metrics}"
+readonly LITE_NAS_ZFS_METRICS_LOG_DIR="${LITE_NAS_ZFS_METRICS_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_ZFS_METRICS_LOG_FILE="${LITE_NAS_ZFS_METRICS_LOG_FILE:-$LITE_NAS_ZFS_METRICS_LOG_DIR/zfs-metrics.log}"
+readonly LITE_NAS_ZFS_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-zfs-metrics/zfs-metrics.log"
 readonly LITE_NAS_ZFS_METRICS_CERT_DIR="${LITE_NAS_ZFS_METRICS_CERT_DIR:-/etc/lite-nas/certificates/transport/lite-nas-zfs-metrics}"
 readonly LITE_NAS_ZFS_METRICS_IMAGE="${LITE_NAS_ZFS_METRICS_IMAGE:-lite-nas/zfs-metrics:local}"
 readonly LITE_NAS_ZFS_METRICS_ENV_FILE="${LITE_NAS_ZFS_METRICS_ENV_FILE:-/etc/lite-nas/zfs-metrics.env}"
@@ -22,7 +26,7 @@ readonly LITE_NAS_ZFS_METRICS_PROFILE="usr.libexec.lite-nas.zfs-metrics"
 
 deploy.zfsMetrics.requireTools() {
 	local tool
-	local tools=(docker getent groupadd install chmod chown id useradd usermod systemctl realpath setfacl apparmor_parser mktemp cut)
+	local tools=(docker getent groupadd install chmod chown id useradd usermod systemctl realpath setfacl apparmor_parser mktemp cut rm)
 	for tool in "${tools[@]}"; do
 		log.requireCommand "$tool" "Install the required system tooling and retry."
 	done
@@ -70,8 +74,9 @@ deploy.zfsMetrics.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_ZFS_METRICS_CONFIG_GROUP" "$LITE_NAS_ZFS_METRICS_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_ZFS_METRICS_CONFIG_SOURCE" "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" "$LITE_NAS_ZFS_METRICS_RUNTIME_USER" "$LITE_NAS_ZFS_METRICS_CONFIG_GROUP"
-	sed -i 's|^file_path=/var/log/lite-nas/zfs-metrics.log$|file_path=/var/logs/zfs-metrics.log|' "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" || return 1
+	deploy.installMergedConfig "$LITE_NAS_ZFS_METRICS_CONFIG_SOURCE" "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" "$LITE_NAS_ZFS_METRICS_RUNTIME_USER" "$LITE_NAS_ZFS_METRICS_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" logging file_path \
+		/var/log/zfs-metrics.log /var/log/lite-nas/zfs-metrics.log || return 1
 	chown "$LITE_NAS_ZFS_METRICS_RUNTIME_USER:$LITE_NAS_ZFS_METRICS_CONFIG_GROUP" "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" &&
 		chmod 0640 "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET"
 }
@@ -80,20 +85,24 @@ deploy.zfsMetrics.installLogTarget() {
 	local uid gid
 	uid="$(id -u "$LITE_NAS_ZFS_METRICS_RUNTIME_USER")" && gid="$(id -g "$LITE_NAS_ZFS_METRICS_RUNTIME_USER")" || return 1
 	if [ -L "$LITE_NAS_ZFS_METRICS_LOG_DIR" ] || { [ -e "$LITE_NAS_ZFS_METRICS_LOG_DIR" ] && [ ! -d "$LITE_NAS_ZFS_METRICS_LOG_DIR" ]; }; then
-		log.error "Expected a container log directory: $LITE_NAS_ZFS_METRICS_LOG_DIR"
+		log.error "Expected the LiteNAS log directory: $LITE_NAS_ZFS_METRICS_LOG_DIR"
 		return 1
 	fi
-	install -d -m 0750 -o "$uid" -g "$gid" "$LITE_NAS_ZFS_METRICS_LOG_DIR" || return 1
+	install -d -m 0751 -o root -g lite-nas "$LITE_NAS_ZFS_METRICS_LOG_DIR" || return 1
 	if [ -L "$LITE_NAS_ZFS_METRICS_LOG_FILE" ] || { [ -e "$LITE_NAS_ZFS_METRICS_LOG_FILE" ] && [ ! -f "$LITE_NAS_ZFS_METRICS_LOG_FILE" ]; }; then
-		log.error "Expected a regular container log file: $LITE_NAS_ZFS_METRICS_LOG_FILE"
+		log.error "Expected a regular LiteNAS log file: $LITE_NAS_ZFS_METRICS_LOG_FILE"
 		return 1
 	fi
 	if [ ! -e "$LITE_NAS_ZFS_METRICS_LOG_FILE" ]; then
-		install -m 0640 -o "$uid" -g "$gid" /dev/null "$LITE_NAS_ZFS_METRICS_LOG_FILE" || return 1
+		if [ -f "$LITE_NAS_ZFS_METRICS_OLD_CONTAINER_LOG_FILE" ]; then
+			install -m 0640 -o "$uid" -g "$gid" "$LITE_NAS_ZFS_METRICS_OLD_CONTAINER_LOG_FILE" "$LITE_NAS_ZFS_METRICS_LOG_FILE" || return 1
+		else
+			install -m 0640 -o "$uid" -g "$gid" /dev/null "$LITE_NAS_ZFS_METRICS_LOG_FILE" || return 1
+		fi
 	fi
 	chown "$uid:$gid" "$LITE_NAS_ZFS_METRICS_LOG_FILE" && chmod 0640 "$LITE_NAS_ZFS_METRICS_LOG_FILE" || return 1
 	if getent passwd syslog >/dev/null; then
-		setfacl -m u:syslog:rx "$LITE_NAS_ZFS_METRICS_LOG_DIR" &&
+		setfacl -m u:syslog:x "$LITE_NAS_ZFS_METRICS_LOG_DIR" &&
 			setfacl -m u:syslog:r "$LITE_NAS_ZFS_METRICS_LOG_FILE" || return 1
 	fi
 }
@@ -193,7 +202,7 @@ deploy.zfsMetrics.deploy() {
 	deploy.zfsMetrics.ensureMessagingCertificates
 	deploy.zfsMetrics.installConfig
 	if ! grep -Fxq 'output=file' "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET" ||
-		! grep -Fxq 'file_path=/var/logs/zfs-metrics.log' "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET"; then
+		! grep -Fxq 'file_path=/var/log/zfs-metrics.log' "$LITE_NAS_ZFS_METRICS_CONFIG_TARGET"; then
 		log.error "ZFS Metrics logging must use its mounted container log file."
 		return 1
 	fi
@@ -214,6 +223,7 @@ deploy.zfsMetrics.deploy() {
 	if [ "$should_start" = 1 ] && [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1
 	fi
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_ZFS_METRICS_BINARY_TARGET" || return 1
 
 	if [ "$should_start" = "1" ]; then
 		deploy.zfsMetrics.enableAndStart

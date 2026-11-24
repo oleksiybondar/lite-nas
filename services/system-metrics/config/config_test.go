@@ -21,6 +21,7 @@ func TestLoadConfigMetricsFields(t *testing.T) {
 	testCases := []testcasetest.FieldCase[Config]{
 		{Name: "poll interval", Got: func(cfg Config) any { return cfg.Metrics.PollInterval }, Want: 2 * time.Second},
 		{Name: "history size", Got: func(cfg Config) any { return cfg.Metrics.HistorySize }, Want: 10},
+		{Name: "host prefix", Got: func(cfg Config) any { return cfg.Metrics.HostPrefix }, Want: "/mnt/host"},
 	}
 
 	testcasetest.RunFieldCases(t, loadConfigFixture, testCases)
@@ -61,6 +62,25 @@ func TestLoadConfigRejectsInvalidMetricsValues(t *testing.T) {
 		LoadConfig,
 		"[metrics]\npoll_interval=nope\nhistory_size=10\n",
 	)
+}
+
+func TestLoadConfigAcceptsNativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	cfg := configtest.MustLoadConfig(t, LoadConfig,
+		configtest.MetricsServiceSharedConfigFixture("system-metrics")+
+			"\n[metrics]\npoll_interval=1s\nhistory_size=10\nhost_prefix=/\n")
+	if cfg.Metrics.HostPrefix != "/" {
+		t.Fatalf("Metrics.HostPrefix = %q, want /", cfg.Metrics.HostPrefix)
+	}
+}
+
+func TestLoadConfigRejectsRelativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	configtest.RunRejectsInvalidConfigCase(t, LoadConfig,
+		configtest.MetricsServiceSharedConfigFixture("system-metrics")+
+			"\n[metrics]\npoll_interval=1s\nhistory_size=10\nhost_prefix=proc\n")
 }
 
 func TestLoadConfigRejectsInvalidLoggingValues(t *testing.T) {

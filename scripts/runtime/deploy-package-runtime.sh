@@ -74,6 +74,13 @@ export LITE_NAS_NGINX_IMAGE_ARCHIVE="$PACKAGE_ROOT/nginx-image.tar"
 export LITE_NAS_NATS_IMAGE_ARCHIVE="$PACKAGE_ROOT/nats-image.tar"
 export LITE_NAS_POSTFIX_IMAGE_ARCHIVE="$PACKAGE_ROOT/postfix-image.tar"
 export LITE_NAS_ZFS_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/zfs-metrics-image.tar"
+export LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-email-notifier-image.tar"
+export LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE_ARCHIVE="$PACKAGE_ROOT/security-email-notifier-image.tar"
+export LITE_NAS_SYSTEM_LOGGING_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-logging-manager-image.tar"
+export LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/security-logging-manager-image.tar"
+export LITE_NAS_SYSTEM_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-metrics-image.tar"
+export LITE_NAS_NETWORK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/network-metrics-image.tar"
+export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
@@ -108,7 +115,7 @@ deploy_runtime_files_without_start() {
 	local captions_image_tag=""
 	local vectors_image_tag=""
 	local translate_image_tag=""
-	deploy.authService.deploy "$PACKAGE_ROOT/auth-service" 0 "$PACKAGE_ROOT/auth-service-image.tar"
+	deploy.authService.deploy "" 0 "$PACKAGE_ROOT/auth-service-image.tar"
 	deploy.rbacService.deploy "$PACKAGE_ROOT/rbac-service" 0
 	deploy.systemLoggingManager.deploy "$PACKAGE_ROOT/system-logging-manager" 0
 	deploy.securityLoggingManager.deploy "$PACKAGE_ROOT/security-logging-manager" 0

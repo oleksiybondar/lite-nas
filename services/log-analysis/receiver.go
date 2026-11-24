@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -25,26 +26,64 @@ const listenFDsStart = 3
 // read error, so a persistent fault cannot spin the receiver.
 const readRetryDelay = 100 * time.Millisecond
 
-// activatedDatagramSocket adopts the single Unix datagram socket passed by
-// lite-nas-log-analysis.socket using the systemd LISTEN_FDS protocol. The
-// socket stays owned by systemd, so records queued while the service
-// restarts remain available to the next process.
+// activatedDatagramSocket adopts the systemd-provided socket when available;
+// container deployments bind the configured path directly and set its host
+// group and mode for rsyslog access.
 func activatedDatagramSocket() (*net.UnixConn, error) {
-	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) || os.Getenv("LISTEN_FDS") != "1" {
-		return nil, errors.New("log analysis requires exactly one socket from lite-nas-log-analysis.socket")
+	if os.Getenv("LISTEN_PID") == strconv.Itoa(os.Getpid()) && os.Getenv("LISTEN_FDS") == "1" {
+		file := os.NewFile(listenFDsStart, "lite-nas-log-analysis.socket")
+		defer file.Close()
+		conn, err := net.FilePacketConn(file)
+		if err != nil {
+			return nil, err
+		}
+		unixConn, ok := conn.(*net.UnixConn)
+		if !ok {
+			_ = conn.Close()
+			return nil, errors.New("activated log analysis socket is not a Unix datagram socket")
+		}
+		return unixConn, nil
 	}
-	file := os.NewFile(listenFDsStart, "lite-nas-log-analysis.socket")
-	defer file.Close()
-	conn, err := net.FilePacketConn(file)
+
+	socketPath := os.Getenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH")
+	socketGroup := os.Getenv("LITE_NAS_LOG_ANALYSIS_SOCKET_GID")
+	if !filepath.IsAbs(socketPath) || filepath.Clean(socketPath) != socketPath {
+		return nil, errors.New("log analysis requires a clean absolute socket path or systemd socket activation")
+	}
+	groupID, err := strconv.Atoi(socketGroup)
+	if err != nil || groupID < 0 {
+		return nil, errors.New("log analysis requires a numeric socket group ID")
+	}
+	if info, err := os.Lstat(socketPath); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, errors.New("log analysis socket path exists and is not a socket")
+		}
+		if err := os.Remove(socketPath); err != nil {
+			return nil, fmt.Errorf("remove stale log analysis socket: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	conn, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: socketPath, Net: "unixgram"})
 	if err != nil {
 		return nil, err
 	}
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
+	if err := conn.SetReadBuffer(1 << 20); err != nil {
 		_ = conn.Close()
-		return nil, errors.New("activated log analysis socket is not a Unix datagram socket")
+		_ = os.Remove(socketPath)
+		return nil, fmt.Errorf("set log analysis socket receive buffer: %w", err)
 	}
-	return unixConn, nil
+	if err := os.Chown(socketPath, -1, groupID); err != nil {
+		_ = conn.Close()
+		_ = os.Remove(socketPath)
+		return nil, fmt.Errorf("set log analysis socket group: %w", err)
+	}
+	if err := os.Chmod(socketPath, 0o620); err != nil {
+		_ = conn.Close()
+		_ = os.Remove(socketPath)
+		return nil, fmt.Errorf("set log analysis socket mode: %w", err)
+	}
+	return conn, nil
 }
 
 // resolveSenderUIDs maps configured rsyslog account names to numeric
@@ -75,14 +114,15 @@ func resolveSenderUIDs(names []string) (map[uint32]bool, error) {
 // per selecting source into the dispatcher channel. It closes no shared
 // channel; the runtime closes the output after Done.
 type rsyslogReceiver struct {
-	conn     *net.UnixConn
-	sources  []sourceSpec
-	senders  map[uint32]bool
-	validate *validator.Validate
-	output   chan<- logRecord
-	worker   workers.BaseWorker
-	done     chan struct{}
-	log      sharedlogger.Logger
+	conn       *net.UnixConn
+	socketPath string
+	sources    []sourceSpec
+	senders    map[uint32]bool
+	validate   *validator.Validate
+	output     chan<- logRecord
+	worker     workers.BaseWorker
+	done       chan struct{}
+	log        sharedlogger.Logger
 }
 
 // newRsyslogReceiver enables kernel sender credentials on the socket. The
@@ -102,8 +142,12 @@ func newRsyslogReceiver(conn *net.UnixConn, sources []sourceSpec, senders map[ui
 	if optErr != nil {
 		return nil, optErr
 	}
+	ownedSocketPath := ""
+	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) || os.Getenv("LISTEN_FDS") != "1" {
+		ownedSocketPath = os.Getenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH")
+	}
 	receiver := &rsyslogReceiver{
-		conn: conn, sources: sources, senders: senders,
+		conn: conn, socketPath: ownedSocketPath, sources: sources, senders: senders,
 		validate: validator.New(validator.WithRequiredStructEnabled()),
 		output:   output, done: make(chan struct{}), log: log,
 	}
@@ -119,7 +163,12 @@ func (r *rsyslogReceiver) Done() <-chan struct{} { return r.done }
 
 func (r *rsyslogReceiver) run(ctx context.Context) {
 	defer close(r.done)
-	defer r.conn.Close()
+	defer func() {
+		_ = r.conn.Close()
+		if r.socketPath != "" {
+			_ = os.Remove(r.socketPath)
+		}
+	}()
 	// Closing this process's descriptor unblocks the read on shutdown;
 	// systemd keeps its own copy of the socket open.
 	stop := context.AfterFunc(ctx, func() { _ = r.conn.Close() })

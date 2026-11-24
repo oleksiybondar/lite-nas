@@ -35,6 +35,14 @@ decision. This protects stored image bytes. It does not verify which image tag
 a unit starts or independently hash containerd's unpacked snapshots; those
 require a separate runtime image identity and filesystem check.
 
+The shared Ubuntu base installs a host-independent APT policy with 30-second
+HTTP/HTTPS transport timeouts and three fetch retries. Every APT update and
+install step in the LiteNAS image chain also has a 900-second wall-clock
+deadline. This prevents an indefinitely stalled build, including a connection
+that remains active but transfers data too slowly; it cannot make a slow or
+unavailable Ubuntu mirror fast. Retry a failed build after network recovery;
+its successfully completed layers remain cached.
+
 The units also use `--read-only` to prevent normal writes to the container
 root filesystem. This does not make writable host mounts or Docker's storage
 itself immutable. AIDE and rsyslog remain host services; no per-container AIDE
@@ -69,17 +77,15 @@ choice.
 Application logs configured for file output use individual writable bind
 mounts under the host's `/var/log/lite-nas` directory. Deployment creates each
 file with its runtime account ownership (root for Auth Service, Users Manager,
-and ZFS Manager),
-rejects non-regular files, and repairs ownership and mode on upgrades. AppArmor
-permits only each service's file.
-The host's `lite-nas` logrotate rule truncates these files daily and retains
-seven days of compressed archives. Container-specific file logs use a
-dedicated host directory at `/var/log/container-logs/<container>`, mounted at
-`/var/logs`; the host rule rotates matching `*.log` files daily and retains
-seven days of archives. When adding a file log, verify its host path matches a
-logrotate rule, adding a rule if needed. Container stdout and stderr remain
-attached to systemd and available in the host journal, whose persistent and
-runtime storage modes each have a 50 MiB journald limit and are vacuumed daily
+and ZFS Manager), rejects non-regular files, and repairs ownership and mode on
+upgrades. AppArmor permits only each service's file. Dockerized LiteNAS
+applications mount their individual host log file at
+`/var/log/<service>.log` in the container. The host's `lite-nas` logrotate rule
+truncates these files daily and retains seven days of compressed archives.
+When adding a file log, verify its host path matches a logrotate rule, adding a
+rule if needed. Container stdout and stderr remain attached to systemd and
+available in the host journal, whose persistent and runtime storage modes each
+have a 50 MiB journald limit and are vacuumed daily
 by the host timer. Journal capture and application file logging serve different
 outputs. These are host-wide limits and vacuuming, not independent
 per-container journal quotas; do not install a separate per-container vacuum
@@ -108,6 +114,35 @@ includes the ZFS Metrics executable only inside its final image archive; it
 does not install a host executable for the containerized service. ZFS Manager
 still carries a host copy as image-build input, while its service executes the
 copy installed in its final image.
+
+System and security email notifiers, system and security logging managers,
+System Metrics, Network Metrics, and Log Analysis now have direct Stage 0 to
+final images. Their Debian package contains the final image archives rather
+than duplicate host executables; the local deploy path builds those images
+from temporary binary inputs. Their dedicated host environment files supply
+the numeric UID/GID and required supplementary groups to systemd, and the
+backup targets include those files and persistent manager databases. The
+managers write only to their own database and log directories; both notifiers
+reach the loopback SMTP listener and NATS over the host network. These Go
+services handle SIGTERM directly as PID 1; they do not need a separate Docker
+init executable.
+
+System Metrics reads host `/proc` at `/mnt/host/proc`, and Network Metrics
+reads host `/proc` and `/sys` at `/mnt/host/proc` and `/mnt/host/sys`. Both use
+`host_prefix=/mnt/host` in deployed container configuration; their source
+host configuration uses `/` for native execution. Neither collector reads
+`/dev`, so no host device tree is mounted. Log Analysis creates its Unix
+datagram ingress at `/run/lite-nas-log-analysis/rsyslog.sock` inside its
+container on a dedicated host directory; the previous systemd socket is
+disabled. The socket remains group-writable to `adm`, and read-only host
+account files preserve kernel-sender UID validation. Host rsyslog continues
+to queue and retry forwarded messages while the container restarts. The new
+per-service Log Analysis rule drop-ins match explicit structured security
+audit events, not ordinary application errors.
+
+Systemd monitor, watchdog, and manager services still require a separate
+host-management design and are not containerized here. USBGuard, AIDE, and
+ClamAV also remain outside this migration.
 
 Every Dockerized application has a host environment file referenced by its
 systemd unit. Deployment resolves the actual host service account UID and
@@ -166,12 +201,23 @@ existing `nats-server.service` name, loopback listener, TLS files, and `nats`
 host account. Postfix keeps its `postfix.service` name, local SMTP listener,
 relay settings, aliases, queue, and local mailboxes. Its container reads the
 host account database so local delivery resolves the same recipient UIDs.
-The installer checks that removing the host packages would not remove an older
-installed LiteNAS package; upgrade that package to 0.42.0 first if needed.
+The infrastructure installer requires LiteNAS 0.42.0 or newer before removing
+host packages, because older package metadata depends on those services.
+`scripts/deploy-all.sh` is a source-based local test path: after validating the
+exact APT plan and before deployment, it may non-purging remove the installed
+LiteNAS package and `bsd-mailx` along with the legacy host services. It refuses
+the removal if APT proposes additional removals or package installations, or
+if LiteNAS owns non-conffile paths under `/etc`. The package remains uninstalled
+after a local source deployment; install a `.deb` separately when needed. The
+source deploy stops active legacy host services and repository-defined
+Docker-backed units before replacing AppArmor policies. It builds or loads
+current service images, removes obsolete host binaries for services that no
+longer need them, and unloads renamed host AppArmor profiles before loading the
+container profiles used by their Docker units.
 
 NATS runs as its dedicated host UID/GID with a read-only root filesystem and
-only its `/var/logs` directory writable, mapped to
-`/var/log/container-logs/lite-nas-nats` on the host. Its CPU ceiling is 200%.
+only `/var/log/nats-server.log` writable, mapped to
+`/var/log/lite-nas/nats-server.log` on the host. Its CPU ceiling is 200%.
 The NATS unit mounts each required configuration
 and certificate file separately, excluding the certificate authority private
 key. The Postfix image defaults to the unprivileged `postfix` account for
@@ -183,9 +229,9 @@ capabilities. Both use host networking for existing
 loopback clients and `--userns host` for bind-mount ownership. Their AppArmor
 profiles restrict mounted paths. Their individual log files feed rsyslog Log
 Analysis for explicit NATS permission violations and rejected Postfix relay
-attempts. Postfix mounts `/var/log/container-logs/lite-nas-postfix` at `/var/logs`;
-its CPU ceiling is 100%. The host rotates these container files daily and retains
-seven days of archives.
+attempts. Postfix mounts `/var/log/lite-nas/postfix.log` at
+`/var/log/postfix.log`; its CPU ceiling is 100%. The host rotates these LiteNAS
+application files daily and retains seven days of archives.
 
 ## Mount and privilege inventory
 
@@ -193,25 +239,31 @@ seven days of archives.
 | --- | --- | --- |
 | Docker Manager | `/var/run/docker.sock`, `docker-manager.log` | Calls the local Docker Engine. Socket access can control the host daemon; the service alone receives the `docker` GID and its AppArmor socket rule. Its application log is a single writable host file. |
 | Nginx | `/etc/nginx`, Nginx TLS certificates, LiteNAS static assets, `nginx-access.log`, `nginx-error.log`; host network and user namespaces; `NET_BIND_SERVICE` | Serves ports 80 and 443 and reaches loopback upstreams. The dedicated host account reads only its mounted configuration, certificates, and assets; its two logs are the only persistent writable mounts. Host networking and the bind capability are required by the existing listener and proxy configuration. |
-| NATS | `/etc/nats-server.conf`, five NATS config drop-ins, three TLS files, `/var/log/container-logs/lite-nas-nats`; host network and user namespaces; 200% CPU ceiling | Preserves the loopback TLS broker and host `nats` identity. Configuration and certificates are read-only; `/var/logs` is the only persistent writable container mount. The CA private key is not mounted. |
-| Postfix | Host account database, `/etc/aliases*`, `/etc/postfix`, `/var/spool/postfix`, `/var/lib/postfix`, `/var/mail`, `/var/log/container-logs/lite-nas-postfix`; host network and user namespaces; listed root capabilities; 100% CPU ceiling | Preserves local delivery, relay configuration, and queued mail. Master starts as root and drops worker identities; the queue, data, aliases, mailboxes, and `/var/logs` are writable host mounts. |
+| NATS | `/etc/nats-server.conf`, five NATS config drop-ins, three TLS files, `/var/log/lite-nas/nats-server.log`; host network and user namespaces; 200% CPU ceiling | Preserves the loopback TLS broker and host `nats` identity. Configuration and certificates are read-only; its individual application log is the only persistent writable log mount. The CA private key is not mounted. |
+| Postfix | Host account database, `/etc/aliases*`, `/etc/postfix`, `/var/spool/postfix`, `/var/lib/postfix`, `/var/mail`, `/var/log/lite-nas/postfix.log`; host network and user namespaces; listed root capabilities; 100% CPU ceiling | Preserves local delivery, relay configuration, and queued mail. Master starts as root and drops worker identities; the queue, data, aliases, mailboxes, and individual log file are writable host mounts. |
 | Auth Service | Host `/etc`, `/var/lib/faillock`, `/var/lib/lite-nas-auth`, read-only CrackLib dictionary, `auth-service.log`; host user namespace and root runtime | Authenticates through host PAM, issues tokens, and owns sessions. Its existing password change RPC uses host PAM; it never creates or removes accounts. Writable `/etc` permits PAM to replace shadow atomically. |
 | ZFS Manager | `/dev/zfs`, host `/dev`, `/proc`, `/sys`; host PID and user namespaces; `SYS_ADMIN` and `SYS_CHROOT`; `zfs-manager.log` | Reaches the host ZFS module and enters the host mount namespace/root to execute host ZFS tools. This is intentional host-level privilege. Its application log is a single writable host file. |
 | Users Manager | Host `/etc`, `/home`, `/var/lib/faillock`, read-only CrackLib dictionary, `users-manager.log`; host user namespace and root runtime | Creates and removes local host accounts and changes passwords through the host PAM policy. `/etc` must be a directory mount so account tools can atomically replace passwd, group, and shadow files. Root with narrow capabilities and AppArmor has direct host account authority; `/home` is writable to create account homes. This is intentional host-level privilege. |
 | Moments API | Config, signing certificate, transport identity/trust, city data, SQLite state, `moments.log` | Reads configuration and trust material; writes only its state and single log-file mounts. |
 | Moments media processor | Config, transport identity/trust, `moments-media-processor.log` | Fetches source media through File Service; no host media directory is mounted. Its application log is a single writable host file. |
 | Moments model workers | Config, transport identity/trust, dedicated model directories, one log file per worker | Reads model weights and File Service data; the vector worker's model directories are mounted writable for managed model updates. Caption, vector, and translation errors go to their respective host log files; uncaught output remains in the journal. |
+| System/security email notifiers | Config, service transport identity, read-only templates, individual container log directories; host network | Run as mapped non-root identities; send to local SMTP and NATS without a host binary or writable config. |
+| System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories; host network | Run as mapped non-root identities; only their own state and log directory mounts are writable. |
+| System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
+| Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
+| Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
 
-Each unit has comments beside `ExecStart` describing its exact mounts. Docker
-Manager and ZFS Manager requirements record their exceptional host privileges.
+Unit mounts are listed above; exceptional writable resources and host
+privileges must also be documented beside their `ExecStart` declarations.
+Docker Manager and ZFS Manager requirements record their exceptions.
 
 ## Host identity and access
 
 The host owns service accounts, groups, and ACLs for host files, devices, and
 sockets. A container adds process and filesystem isolation; it does not replace
 host access control. Each ordinary service container has a named account in its
-image and a dedicated host service account. Dockerfiles set `USER` to that
-named, non-root account, which provides a safe default for direct image runs.
+image and a dedicated host service account. Dockerfiles set `USER` to the
+numeric, non-root image account, which provides a safe default for direct runs.
 Its numeric ID is an image-local default, not a promise about the host's system
 UID. When the host UID differs, the process runs under that numeric UID even
 though the image's account record still uses its image-local ID. Software
@@ -250,8 +302,15 @@ from an older installation may have the wrong owner.
 | Nginx | `lite-nas-nginx` | Primary `lite-nas-nginx`; no supplementary groups. Certificate files receive a host ACL for that account. |
 | NATS | `nats` | Primary `nats`; only the mounted log directory and read-only configuration/certificate files are accessible. |
 | Postfix | Host root | The Postfix master requires root to bind SMTP, create queue sockets, chroot workers, and change worker identities; AppArmor, read-only root filesystem, a restricted capability set, and explicit writable mounts constrain it. |
-| Auth Service | `lite-nas-auth-service` | Named image default; runtime explicitly uses host root for PAM and shadow access |
-| Users Manager | `lite-nas-users-manager` | Named image default; runtime explicitly uses host root for PAM and account file updates |
+| Auth Service | `lite-nas-auth-service` | Numeric non-root image default; runtime explicitly uses host root for PAM and shadow access |
+| Users Manager | `lite-nas-users-manager` | Numeric non-root image default; runtime explicitly uses host root for PAM and account file updates |
+| System email notifier | `lite-nas-sys-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
+| Security email notifier | `lite-nas-sec-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-security` |
+| System logging manager | `lite-nas-sys-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
+| Security logging manager | `lite-nas-sec-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-security` |
+| System Metrics | `lite-nas-system-metrics` | Primary service group; additional `lite-nas` |
+| Network Metrics | `lite-nas-network-metrics` | Primary service group; additional `lite-nas` |
+| Log Analysis | `lite-nas-log-analysis` | Primary service group; additional `lite-nas` and `adm` for its socket; read ACL on the auth-identity root CA |
 
 The systemd units launch the Docker CLI as root so it can reach the host daemon.
 The `--user` option determines the service process identity inside the
@@ -263,7 +322,7 @@ is the UID of the systemd manager, normally `0`, and does not refer to
 unit's environment file. Docker Manager's `docker` group is a deliberate
 exception because managing the Docker daemon is its purpose.
 
-ZFS Manager has a named, non-root image default but its systemd unit explicitly
+ZFS Manager has a numeric, non-root image default but its systemd unit explicitly
 uses `--user=0:0` because it enters the host mount namespace and root, then
 executes host `zfs` and `zpool` programs. Its service account on the host owns
 its configuration, but that account is not yet the runtime identity. Changing
@@ -271,7 +330,7 @@ this requires a tested privilege design for `nsenter`, ZFS device access, and
 host namespace operations; simply adding the host service UID would break
 those operations.
 
-Users Manager also has a named, non-root image default and a dedicated host
+Users Manager also has a numeric, non-root image default and a dedicated host
 service account for configuration and transport identity. Its unit explicitly
 uses `--user=0:0` with `--userns host` because host PAM, `useradd`, `usermod`,
 and `userdel` must update host account files and create owned home directories.
@@ -311,12 +370,14 @@ Use these steps when moving a service into an image or adding a new one:
 1. Build from the internal LiteNAS base at Stage 0, adding optional
    intermediate stages only for reusable components. Make the final stage the
    deployable service image, whether it contains a support daemon or a LiteNAS
-   application with its runtime dependencies. Give it a named, non-root
-   `USER` and an exec-form `ENTRYPOINT` that runs the foreground application.
+   application with its runtime dependencies. Give it a numeric, non-root
+   `USER` resolving to an image account and an exec-form `ENTRYPOINT` that runs
+   the foreground application.
    Use a startup script only for required preparation, and end it with `exec`.
    Document any base-image or root-runtime exception. Do not mount host
-   `/etc/passwd` or `/etc/group` into the container; image names and host
-   numeric IDs have different roles.
+   `/etc/passwd` or `/etc/group` unless the service needs host identity
+   resolution (as Log Analysis does for rsyslog senders); such mounts must be
+   read-only and narrowly allowed by AppArmor.
 2. Run each service as its dedicated host account's numeric UID and primary
    GID, with only required supplementary groups. Deployment must generate an
    environment file from the actual host account IDs, and the systemd unit must
@@ -333,13 +394,13 @@ Use these steps when moving a service into an image or adding a new one:
    path, state why it is needed in the unit comment, the service requirement,
    and the mount inventory above. Give the service its own container AppArmor
    profile with rules for those paths and privileges.
-4. For file-based container logs, create a dedicated host directory at
-   `/var/log/container-logs/<container>`, validate it is a directory, and
-   repair its runtime UID/GID and mode on deployment. Mount it at `/var/logs`,
-   allow only required log paths in AppArmor, and keep stdout/stderr attached
-   to the unit journal. Confirm every file path is covered by host logrotate's
-   daily, seven-day retention rule; add a rule if the shared container-log
-   pattern does not match. Record handled failures in the application logger
+4. For LiteNAS application file logs, create an individual host file at
+   `/var/log/lite-nas/<service>.log`, validate it is a regular file, and repair
+   its runtime UID/GID and mode on deployment. Mount it at
+   `/var/log/<service>.log`, allow only required log paths in AppArmor, and
+   keep stdout/stderr attached to the unit journal. Confirm every file path is
+   covered by host logrotate's daily, seven-day retention rule; add a rule if
+   needed. Record handled failures in the application logger
    without request bodies or credentials. Add each file to the Log Analysis
    rsyslog `imfile` inputs, exact container-name forwarding condition, and
    rsyslog AppArmor read allowlist. Grant `syslog` read ACL after repairing

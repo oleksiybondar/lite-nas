@@ -8,25 +8,43 @@ import pytest
 from hyperiontf import CLIClient, expect
 
 APPARMOR_PROFILE_CASES = [
-    pytest.param("/usr/libexec/lite-nas/auth-service", id="auth-service-profile"),
+    pytest.param("lite-nas-auth-container", id="auth-service-profile"),
     pytest.param("/usr/libexec/lite-nas/rbac-service", id="rbac-service-profile"),
     pytest.param("/usr/libexec/lite-nas/resources-monitor", id="resources-monitor-profile"),
-    pytest.param("/usr/libexec/lite-nas/system-metrics", id="system-metrics-profile"),
+    pytest.param(
+        "lite-nas-system-metrics",
+        marks=pytest.mark.SystemMetrics,
+        id="system-metrics-profile",
+    ),
+    pytest.param(
+        "lite-nas-network-metrics",
+        marks=pytest.mark.NetworkMetrics,
+        id="network-metrics-profile",
+    ),
+    pytest.param(
+        "lite-nas-log-analysis",
+        marks=pytest.mark.LogAnalysis,
+        id="log-analysis-profile",
+    ),
     pytest.param("lite-nas-zfs-metrics", marks=pytest.mark.ZFSMetrics, id="zfs-metrics-profile"),
     pytest.param(
-        "/usr/libexec/lite-nas/system-logging-manager",
+        "lite-nas-system-logging-manager",
+        marks=pytest.mark.SystemLoggingManager,
         id="system-logging-manager-profile",
     ),
     pytest.param(
-        "/usr/libexec/lite-nas/security-logging-manager",
+        "lite-nas-security-logging-manager",
+        marks=pytest.mark.SecurityLoggingManager,
         id="security-logging-manager-profile",
     ),
     pytest.param(
-        "/usr/libexec/lite-nas/system-email-notifier",
+        "lite-nas-system-email-notifier",
+        marks=pytest.mark.SystemEmailNotifier,
         id="system-email-notifier-profile",
     ),
     pytest.param(
-        "/usr/libexec/lite-nas/security-email-notifier",
+        "lite-nas-security-email-notifier",
+        marks=pytest.mark.SecurityEmailNotifier,
         id="security-email-notifier-profile",
     ),
     pytest.param("/usr/libexec/lite-nas/web-gateway", id="web-gateway-profile"),
@@ -107,6 +125,13 @@ class InvalidProfileStatesMappingError(AssertionError):
 
     def __init__(self, value: object) -> None:
         super().__init__(f"Expected string profile mapping, got {value!r}")
+
+
+class ObsoleteProfileLoadedError(AssertionError):
+    """Raised when an obsolete host profile remains loaded."""
+
+    def __init__(self, profile_name: str) -> None:
+        super().__init__(f"Obsolete host Auth Service profile remains loaded: {profile_name}")
 
 
 def assert_profile_count(
@@ -259,3 +284,31 @@ def test_apparmor_profile_is_in_enforce_mode(
     - Exactly one matching profile is reported in enforce mode.
     """
     assert_profile_count(testsudo_cli_client, profile_name, enforce_mode_only=True)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+def test_legacy_auth_host_profile_is_not_loaded(testsudo_cli_client: CLIClient) -> None:
+    """Test case: the obsolete host Auth Service profile is not loaded.
+
+    Preparation:
+    - The containerized Auth Service deployment has replaced its host profile.
+    - The restricted sudo test user can execute `aa-status` without a password.
+
+    Action:
+    - Query `aa-status` for the former host executable profile.
+
+    Expected result:
+    - The former host profile is absent from the loaded profile mapping.
+    """
+    legacy_profile = "/usr/libexec/lite-nas/auth-service"
+    testsudo_cli_client.execute(
+        "sudo -n aa-status "
+        "--show=profiles "
+        f"--filter.profiles={shlex.quote(legacy_profile)} "
+        "--json --quiet"
+    )
+    testsudo_cli_client.assert_exit_code(0)
+    profile_states = extract_profile_states(extract_json_payload(testsudo_cli_client.output))
+    if legacy_profile in profile_states:
+        raise ObsoleteProfileLoadedError(legacy_profile)

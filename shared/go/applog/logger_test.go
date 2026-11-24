@@ -129,6 +129,24 @@ func TestBuildLogWriterRejectsPathOutsideAllowedDirectory(t *testing.T) {
 	}
 }
 
+func TestValidateLogFilePathAcceptsContainerLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/log/system-metrics.log"); err != nil {
+		t.Fatalf("validateLogFilePath() error = %v", err)
+	}
+}
+
+func TestValidateLogFilePathAcceptsLiteNasLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/log/lite-nas/system-metrics.log"); err != nil {
+		t.Fatalf("validateLogFilePath() error = %v", err)
+	}
+}
+
+func TestValidateLogFilePathRejectsOldContainerLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/logs/system-metrics.log"); err == nil {
+		t.Fatal("expected path validation error for old container log root")
+	}
+}
+
 func TestBuildLogWriterRequiresLogrotateCoveredPath(t *testing.T) {
 	baseDir := t.TempDir()
 	restoreAllowedLogDir := allowedLogDir

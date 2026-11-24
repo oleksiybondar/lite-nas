@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -89,6 +90,9 @@ func run(ctx context.Context) error {
 	receiver, err := newRsyslogReceiver(conn, spec.Sources, senders, records, infra.Logger)
 	if err != nil {
 		_ = conn.Close()
+		if socketPath := os.Getenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH"); socketPath != "" {
+			_ = os.Remove(socketPath)
+		}
 		return err
 	}
 	firewallAttempts := make(chan networksecuritycontract.FirewallAttempt, 64)

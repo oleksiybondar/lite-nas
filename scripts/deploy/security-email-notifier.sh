@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_SERVICE_NAME="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_SERVICE_NAME:-lite-nas-security-email-notifier}"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER:-lite-nas-sec-email-notifier}"
@@ -19,6 +21,10 @@ readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TEMPLATE="${LITE_NAS_SECURITY_EMA
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TARGET="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TARGET:-/etc/systemd/system/lite-nas-security-email-notifier.service}"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE:-$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR/security-email-notifier.log}"
+readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-security-email-notifier/security-email-notifier.log"
+readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_ENV_FILE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_ENV_FILE:-/etc/lite-nas/security-email-notifier.env}"
+readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE:-lite-nas/security-email-notifier:local}"
+readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_PROFILE="usr.libexec.lite-nas.security-email-notifier"
 
 deploy.securityEmailNotifier.requireTools() {
 	local tool
@@ -77,7 +83,9 @@ deploy.securityEmailNotifier.installConfig() {
 		exit 1
 	fi
 	install -d -m 0711 -o root -g "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_SOURCE" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP"
+	deploy.installMergedConfig "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_SOURCE" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" logging file_path \
+		/var/log/security-email-notifier.log /var/log/lite-nas/security-email-notifier.log || return 1
 }
 
 deploy.securityEmailNotifier.installTemplates() {
@@ -97,14 +105,22 @@ deploy.securityEmailNotifier.installTemplates() {
 }
 
 deploy.securityEmailNotifier.installLogTarget() {
-	install -d -m 0751 -o root -g "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR"
-	if [ ! -f "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE" ]; then
-		install -m 0640 -o "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" -g "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_GROUP" \
-			/dev/null "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE"
-		return 0
-	fi
-	chown "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER:$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_GROUP" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE"
-	chmod 0640 "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE"
+	deploy.containerizedGoService.prepareLogTarget \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_GROUP" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_OLD_CONTAINER_LOG_FILE"
+}
+
+deploy.securityEmailNotifier.installEnvironment() {
+	deploy.containerizedGoService.installEnvironment \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_GROUP" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_ENV_FILE" SECURITY_EMAIL_NOTIFIER \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" \
+		"$LITE_NAS_SECURITY_EMAIL_NOTIFIER_ACCESS_GROUP"
 }
 
 deploy.securityEmailNotifier.installUnitFile() {
@@ -122,16 +138,22 @@ deploy.securityEmailNotifier.enableAndStart() {
 deploy.securityEmailNotifier.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
+	local image_archive="${3:-${LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE_ARCHIVE:-}}"
 
-	deploy.securityEmailNotifier.ensureRuntimeUser
-	deploy.securityEmailNotifier.installBinary "$source_binary"
-	deploy.securityEmailNotifier.installConfig
-	deploy.securityEmailNotifier.installTemplates
-	deploy.securityEmailNotifier.installLogTarget
-	deploy.securityEmailNotifier.installUnitFile
+	deploy.containerizedGoService.requireTools || return 1
+	deploy.securityEmailNotifier.ensureRuntimeUser || return 1
+	deploy.securityEmailNotifier.installConfig || return 1
+	deploy.securityEmailNotifier.installTemplates || return 1
+	deploy.securityEmailNotifier.installLogTarget || return 1
+	deploy.securityEmailNotifier.installEnvironment || return 1
+	deploy.securityEmailNotifier.installUnitFile || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE" \
+		"$LITE_NAS_REPO_ROOT/docker/security-email-notifier/Dockerfile" security-email-notifier "$image_archive" || return 1
+	deploy.containerizedGoService.installProfile "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_PROFILE" || return 1
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_BINARY_TARGET" || return 1
 
 	if [ "$should_start" = "1" ]; then
-		deploy.securityEmailNotifier.enableAndStart
+		deploy.securityEmailNotifier.enableAndStart || return 1
 		return 0
 	fi
 

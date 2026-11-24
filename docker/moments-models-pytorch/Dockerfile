@@ -6,9 +6,9 @@ LABEL org.opencontainers.image.title="LiteNAS Moments PyTorch runtime" \
     org.lite-nas.origin="lite-nas"
 
 USER 0:0
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y python3-torch=2.9.1+dfsg-1~exp1ubuntu2 \
+RUN timeout -k 10s 900s apt-get update \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y python3-torch=2.9.1+dfsg-1~exp1ubuntu2 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-USER moments-model:moments-model
+USER 10001:10001

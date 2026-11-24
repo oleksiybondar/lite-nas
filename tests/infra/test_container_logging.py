@@ -21,13 +21,13 @@ CONTAINER_LOGS = (
     ),
     (
         "lite-nas-nats",
-        ("/var/log/container-logs/lite-nas-nats/nats-server.log",),
+        ("/var/log/lite-nas/nats-server.log",),
         pytest.mark.NATS,
         "nats",
     ),
     (
         "lite-nas-postfix",
-        ("/var/log/container-logs/lite-nas-postfix/postfix.log",),
+        ("/var/log/lite-nas/postfix.log",),
         pytest.mark.Postfix,
         "postfix",
     ),
@@ -64,7 +64,7 @@ CONTAINER_LOGS = (
     ),
     (
         "lite-nas-zfs-metrics",
-        ("/var/log/container-logs/lite-nas-zfs-metrics/zfs-metrics.log",),
+        ("/var/log/lite-nas/zfs-metrics.log",),
         pytest.mark.ZFSMetrics,
         "zfs-metrics",
     ),
@@ -73,6 +73,48 @@ CONTAINER_LOGS = (
         ("/var/log/lite-nas/users-manager.log",),
         pytest.mark.UsersManager,
         "users-manager",
+    ),
+    (
+        "lite-nas-system-email-notifier",
+        ("/var/log/lite-nas/system-email-notifier.log",),
+        pytest.mark.SystemEmailNotifier,
+        "system-email-notifier",
+    ),
+    (
+        "lite-nas-security-email-notifier",
+        ("/var/log/lite-nas/security-email-notifier.log",),
+        pytest.mark.SecurityEmailNotifier,
+        "security-email-notifier",
+    ),
+    (
+        "lite-nas-system-logging-manager",
+        ("/var/log/lite-nas/system-logging-manager.log",),
+        pytest.mark.SystemLoggingManager,
+        "system-logging-manager",
+    ),
+    (
+        "lite-nas-security-logging-manager",
+        ("/var/log/lite-nas/security-logging-manager.log",),
+        pytest.mark.SecurityLoggingManager,
+        "security-logging-manager",
+    ),
+    (
+        "lite-nas-system-metrics",
+        ("/var/log/lite-nas/system-metrics.log",),
+        pytest.mark.SystemMetrics,
+        "system-metrics",
+    ),
+    (
+        "lite-nas-network-metrics",
+        ("/var/log/lite-nas/network-metrics.log",),
+        pytest.mark.NetworkMetrics,
+        "network-metrics",
+    ),
+    (
+        "lite-nas-log-analysis",
+        ("/var/log/lite-nas/log-analysis.log",),
+        pytest.mark.LogAnalysis,
+        "log-analysis",
     ),
 )
 
@@ -110,6 +152,31 @@ def test_container_log_is_ingested_by_rsyslog(
     cli_client.execute(
         f'grep -F \'File="{log_path}" Tag="{program}"\' '
         "/etc/rsyslog.d/30-lite-nas-log-analysis.conf"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.LogAnalysis
+@pytest.mark.parametrize(("_program", "log_path"), CONTAINER_LOG_INPUT_CASES)
+def test_container_log_is_allowed_by_rsyslog_apparmor(
+    cli_client: CLIClient,
+    _program: str,
+    log_path: str,
+) -> None:
+    """Test case: rsyslog AppArmor permits each configured LiteNAS log file.
+
+    Preparation:
+    - LiteNAS rsyslog AppArmor include is installed.
+
+    Action:
+    - Search its allowlist for the parametrized host log path.
+
+    Expected result:
+    - The exact application log file has read permission.
+    """
+    cli_client.execute(
+        f"grep -Fxq '{log_path} r,' " "/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis"
     )
     cli_client.assert_exit_code(0)
 
