@@ -269,6 +269,16 @@ Unit mounts are listed above; exceptional writable resources and host
 privileges must also be documented beside their `ExecStart` declarations.
 Docker Manager and ZFS Manager requirements record their exceptions.
 
+Antivirus is a constrained startup exception: Docker starts `/usr/bin/setpriv`
+as root with only `CAP_DAC_READ_SEARCH`, `SETUID`, and `SETGID`. `setpriv`
+drops to the host-mapped Antivirus UID/GID, sets only the configured
+supplementary groups, and retains only ambient `CAP_DAC_READ_SEARCH` for
+protected host-path resolution and reads. The application itself is not run as
+root, and the capability cannot write through DAC-protected paths. The
+container root filesystem is read-only and AppArmor restricts host access.
+Do not set Docker's `no-new-privileges` option for this service: its fixed
+sudoers rules must elevate only the scanner and updater-control commands.
+
 ## Host identity and access
 
 The host owns service accounts, groups, and ACLs for host files, devices, and

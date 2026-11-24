@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.title="LiteNAS Antivirus" \
 ARG DEBIAN_FRONTEND=noninteractive
 USER 0:0
 RUN timeout -k 10s 900s apt-get update \
-    && timeout -k 10s 900s apt-get install --no-install-recommends -y clamav clamav-freshclam sudo systemd \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y clamav clamav-freshclam sudo systemd util-linux \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0755 /etc/sudoers.d \

@@ -18,12 +18,12 @@ ExecStart=/usr/bin/docker run \
     --read-only \
     --cap-drop=ALL \
     --cap-add=CAP_DAC_READ_SEARCH \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
     --pids-limit=64 \
     --security-opt=apparmor=lite-nas-antivirus-container \
-    --user=${ANTIVIRUS_UID}:${ANTIVIRUS_GID} \
-    --group-add=${ANTIVIRUS_LITE_NAS_GID} \
-    --group-add=${ANTIVIRUS_LITE_NAS_OPERATOR_GID} \
-    --group-add=${ANTIVIRUS_LITE_NAS_SECURITY_GID} \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
     --volume /etc/lite-nas/antivirus.conf:/etc/lite-nas/antivirus.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-antivirus:/etc/lite-nas/certificates/transport/lite-nas-antivirus:ro \
@@ -38,7 +38,14 @@ ExecStart=/usr/bin/docker run \
     --volume /var/log/lite-nas/antivirus.log:/var/log/antivirus.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
     --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    ${ANTIVIRUS_IMAGE}
+    ${ANTIVIRUS_IMAGE} \
+    --ambient-caps=+dac_read_search \
+    --inh-caps=+dac_read_search \
+    --reuid=${ANTIVIRUS_UID} \
+    --regid=${ANTIVIRUS_GID} \
+    --groups=${ANTIVIRUS_LITE_NAS_GID},${ANTIVIRUS_LITE_NAS_OPERATOR_GID},${ANTIVIRUS_LITE_NAS_SECURITY_GID} \
+    -- \
+    /usr/libexec/lite-nas/antivirus
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-antivirus
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-antivirus
 Restart=on-failure

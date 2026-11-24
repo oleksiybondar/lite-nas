@@ -47,6 +47,11 @@ APPARMOR_PROFILE_CASES = [
         marks=pytest.mark.SecurityEmailNotifier,
         id="security-email-notifier-profile",
     ),
+    pytest.param(
+        "lite-nas-antivirus-container",
+        marks=pytest.mark.Antivirus,
+        id="antivirus-container-profile",
+    ),
     pytest.param("/usr/libexec/lite-nas/web-gateway", id="web-gateway-profile"),
     pytest.param(
         "/usr/libexec/lite-nas/stream-service",
@@ -284,6 +289,60 @@ def test_apparmor_profile_is_in_enforce_mode(
     - Exactly one matching profile is reported in enforce mode.
     """
     assert_profile_count(testsudo_cli_client, profile_name, enforce_mode_only=True)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.Antivirus
+@pytest.mark.parametrize(
+    "rule",
+    [
+        pytest.param("  /etc/sudoers.d/ r,", id="sudoers-directory"),
+        pytest.param("  /etc/pam.d/sudo r,", id="sudo-pam-config"),
+        pytest.param("  /etc/pam.d/other r,", id="other-pam-config"),
+    ],
+)
+def test_antivirus_apparmor_allows_sudo_configuration_reads(
+    cli_client: CLIClient,
+    rule: str,
+) -> None:
+    """Test case: Antivirus AppArmor permits sudo's required configuration reads.
+
+    Preparation:
+    - The LiteNAS package has installed the Antivirus container profile.
+
+    Action:
+    - Check the installed profile for one required sudo configuration rule.
+
+    Expected result:
+    - The profile includes the exact rule needed to read the sudoers directory or PAM file.
+    """
+    cli_client.execute(
+        f"grep -Fxq {shlex.quote(rule)} " "/etc/apparmor.d/usr.libexec.lite-nas.antivirus-container"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.Antivirus
+def test_antivirus_apparmor_allows_resolved_sudo_executable(cli_client: CLIClient) -> None:
+    """Test case: Antivirus AppArmor permits the resolved sudo executable.
+
+    Preparation:
+    - The LiteNAS package has installed the Antivirus container profile.
+
+    Action:
+    - Check the installed profile for the exact `sudo.ws` execute rule.
+
+    Expected result:
+    - AppArmor can authorize the executable path reported by the kernel audit log.
+    """
+    cli_client.execute(
+        "grep -Fxq '  /usr/bin/sudo.ws ix,' "
+        "/etc/apparmor.d/usr.libexec.lite-nas.antivirus-container"
+    )
+    cli_client.assert_exit_code(0)
 
 
 @pytest.mark.infra

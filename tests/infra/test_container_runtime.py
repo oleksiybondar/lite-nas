@@ -104,6 +104,59 @@ def test_nginx_container_uses_the_host_service_uid_and_gid(cli_client: CLIClient
 
 
 @pytest.mark.infra
+@pytest.mark.Antivirus
+def test_antivirus_runs_as_host_user_with_read_search_capability(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: Antivirus has read/search access without running as root.
+
+    Preparation:
+    - The Antivirus service is running with its generated identity environment.
+
+    Action:
+    - Compare its process UID/GID and effective capabilities with the environment.
+
+    Expected result:
+    - It runs as the mapped non-root identity with only `CAP_DAC_READ_SEARCH` effective.
+    """
+    script = """import subprocess
+with open('/etc/lite-nas/antivirus.env', encoding='utf-8') as env_file:
+    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
+pid = subprocess.check_output(
+    ['docker', 'inspect', '--format={{.State.Pid}}', 'lite-nas-antivirus'],
+    text=True,
+).strip()
+status = {}
+with open(f'/proc/{pid}/status', encoding='utf-8') as status_file:
+    for line in status_file:
+        if ':' in line:
+            key, value = line.split(':', 1)
+            status[key] = value.strip()
+actual = (
+    status['Uid'].split()[1],
+    status['Gid'].split()[1],
+    int(status['CapEff'], 16),
+    set(status['Groups'].split()),
+    status['NoNewPrivs'],
+)
+expected = (
+    values['ANTIVIRUS_UID'],
+    values['ANTIVIRUS_GID'],
+    1 << 2,
+    {
+        values['ANTIVIRUS_LITE_NAS_GID'],
+        values['ANTIVIRUS_LITE_NAS_OPERATOR_GID'],
+        values['ANTIVIRUS_LITE_NAS_SECURITY_GID'],
+    },
+    '0',
+)
+assert actual == expected, f'Antivirus process identity/capabilities = {actual!r}'
+"""
+    cli_client.execute(f"python3 -c {shlex.quote(script)}")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
 @pytest.mark.Nginx
 def test_nginx_service_reload_can_signal_the_container(cli_client: CLIClient) -> None:
     """Test case: The Nginx service can reload its containerized master process.

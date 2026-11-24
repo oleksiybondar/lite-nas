@@ -121,8 +121,8 @@ func scanMount(ctx context.Context, mount mountinfo.Record, hostPrefix string, t
 	}
 	commandCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	// ClamAV checks access(R_OK) before opening each file. That check ignores
-	// CAP_DAC_READ_SEARCH for a non-root UID, so only the scanner runs as root.
+	// ClamAV checks access(R_OK) before opening each file and does not honor
+	// CAP_DAC_READ_SEARCH for a non-root UID, so only clamscan runs as root.
 	command := exec.CommandContext(commandCtx, sudoBinary, "-n", clamscanBinary,
 		"--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
 		"--suppress-ok-results", "--", containerPoint)

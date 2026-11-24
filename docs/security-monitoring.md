@@ -343,10 +343,27 @@ log files and
 is not added to `adm`; deployments made before the socket ingress keep that existing membership until it is
 removed manually. The Antivirus Go service runs as its mapped non-root account. It invokes only
 fixed ClamAV and systemd commands through its image-local sudoers policy. The
-scanner receives only `CAP_DAC_READ_SEARCH`, sees the host root filesystem
-read-only at `/mnt/host`, and never follows symlinks or crosses filesystems.
-The host `rslave` bind propagates newly mounted filesystems into the container;
-`host_prefix` maps host mount and on-demand paths to their container locations.
+container starts a fixed `setpriv` entrypoint as root only long enough to drop
+to the mapped UID/GID and explicit supplementary groups. The profile permits
+the required `setpriv`, `setuid`, and `setgid` startup transition. The service
+retains only the ambient `CAP_DAC_READ_SEARCH` capability so it can resolve
+and read protected host paths; this capability does not grant writes. The host
+root filesystem is mounted read-only at `/mnt/host`, and the scanner never
+follows symlinks or crosses filesystems. The host `rslave` bind propagates
+newly mounted filesystems into the container; `host_prefix` maps host mount and
+on-demand paths to their container locations. Docker's `no-new-privileges`
+option is intentionally not set for this container because the fixed sudoers
+rules require privilege elevation for scanning and updater control.
+The Antivirus AppArmor profile must allow both `/usr/bin/sudo` and
+`/usr/bin/sudo.ws` with inherited execution (`ix`). On systems where `sudo`
+resolves to `sudo.ws`, AppArmor reports the resolved executable path; omitting
+that exact rule blocks the update request before it can start the updater unit.
+The profile also grants read access to `/etc/pam.d/sudo` and
+`/etc/pam.d/other`, plus directory access to `/etc/sudoers.d/` while keeping
+the actual sudoers read permission limited to the Antivirus drop-in. Without
+these configuration permissions, AppArmor can make sudo abort during PAM
+initialization before the fixed command runs.
+The packaged profile is installed and reloaded during deployment.
 
 Change service settings under `/etc/lite-nas/`, then restart that unit. For Watchdog policy changes, keep
 `/etc/sudoers.d/lite-nas-service-watchdog` aligned with the allowed starts and validate with `visudo -c -f`
