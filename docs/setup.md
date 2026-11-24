@@ -265,7 +265,11 @@ The `lite-nas` package:
 - installs the AIDE binary as a platform dependency, but LiteNAS does not
   initialize an AIDE database or use the distribution default AIDE config during
   package installation
-- depends on `clamav`, `usbguard`, `ffmpeg`, `rsyslog`, and `libheif` support packages
+- depends on `clamav`, `usbguard`, `ffmpeg`, `rsyslog`, and `libheif` support
+  packages. ClamAV is also installed in the Antivirus image; the host package
+  supplies the `clamav` identity, configuration, and signature directory
+  mounted into its containers, while the host FreshClam daemon is disabled in
+  favor of the container updater timer.
 - shows a GPLv3 notice during installation
 - explains that it applies a managed LiteNAS host profile
 - asks whether LiteNAS may replace the local NATS configuration

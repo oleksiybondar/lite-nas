@@ -20,6 +20,141 @@ deploy.securityMonitor.ensureGroup() {
 	fi
 }
 
+deploy.securityMonitor.deployAntivirus() {
+	local source_binary="$1"
+	local should_start="${2:-1}"
+	local user=lite-nas-antivirus
+	local image="${LITE_NAS_ANTIVIRUS_IMAGE:-lite-nas/antivirus:local}"
+	local image_archive="${LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE:-}"
+	local config_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/antivirus.conf"
+	local config_target=/etc/lite-nas/antivirus.conf
+	local log_file=/var/log/lite-nas/antivirus.log
+	local unit_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus.service"
+	local updater_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus-updater.service"
+	local updater_timer_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus-updater.timer"
+	local legacy_profile=/etc/apparmor.d/usr.libexec.lite-nas.antivirus
+	local legacy_sudoers=/etc/sudoers.d/lite-nas-antivirus
+	local rsyslog_source="$LITE_NAS_REPO_ROOT/configs/etc/rsyslog.d/30-lite-nas-log-analysis.conf"
+	local rsyslog_target=/etc/rsyslog.d/30-lite-nas-log-analysis.conf
+	local rsyslog_apparmor_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis"
+	local rsyslog_apparmor_target=/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis
+	local antivirus_rule_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d/antivirus.json"
+	local antivirus_rule_target=/etc/lite-nas/log-analysis/rules.d/antivirus.json
+	local old_profile_name=/usr/libexec/lite-nas/antivirus
+	local unit
+
+	deploy.securityMonitor.requireTools || return 1
+	deploy.containerizedGoService.requireTools || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		image_archive=""
+	elif [ ! -f "$source_binary" ] && [ -z "$image_archive" ]; then
+		log.error "Missing antivirus binary or image archive."
+		return 1
+	fi
+	if [ ! -f "$config_source" ] || [ ! -f "$unit_source" ] || [ ! -f "$updater_source" ] ||
+		[ ! -f "$updater_timer_source" ] ||
+		[ ! -f "$antivirus_rule_source" ]; then
+		log.error "Missing antivirus configuration, unit, updater timer, or Log Analysis rule."
+		return 1
+	fi
+	if ! getent passwd clamav >/dev/null || ! getent group clamav >/dev/null; then
+		log.error "The host ClamAV package must provide its clamav account and mounted configuration."
+		return 1
+	fi
+
+	if deploy.hasUsableSystemd; then
+		for unit in lite-nas-antivirus.service lite-nas-antivirus-updater.service \
+			lite-nas-antivirus-updater.timer; do
+			if systemctl cat "$unit" >/dev/null 2>&1; then
+				systemctl stop "$unit" || return 1
+			fi
+		done
+		for unit in clamav-freshclam.service clamav-freshclam.timer; do
+			if systemctl cat "$unit" >/dev/null 2>&1; then
+				systemctl disable --now "$unit" || return 1
+			fi
+		done
+	fi
+	if [ -f "$legacy_profile" ]; then
+		if [ -r /sys/kernel/security/apparmor/profiles ] &&
+			grep -Fq "$old_profile_name " /sys/kernel/security/apparmor/profiles; then
+			apparmor_parser -R "$legacy_profile" || return 1
+		fi
+		rm -f -- "$legacy_profile" || return 1
+	fi
+	if [ -L "$legacy_sudoers" ] || { [ -e "$legacy_sudoers" ] && [ ! -f "$legacy_sudoers" ]; }; then
+		log.error "Refusing to remove a non-regular legacy antivirus sudoers file."
+		return 1
+	fi
+	rm -f -- "$legacy_sudoers" || return 1
+
+	deploy.securityMonitor.ensureGroup lite-nas
+	deploy.securityMonitor.ensureGroup "$user"
+	deploy.securityMonitor.ensureGroup lite-nas-operator
+	deploy.securityMonitor.ensureGroup lite-nas-security
+	if ! id "$user" >/dev/null 2>&1; then
+		useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+			--gid "$user" --groups "lite-nas,lite-nas-operator,lite-nas-security" "$user" || return 1
+	else
+		usermod --gid "$user" --append --groups "lite-nas,lite-nas-operator,lite-nas-security" "$user" || return 1
+	fi
+
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user" || return 1
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
+	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
+	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue "$config_target" scan host_prefix \
+		/mnt/host / || return 1
+	deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
+		/var/log/antivirus.log /var/log/lite-nas/antivirus.log || return 1
+	deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "$log_file" || return 1
+	deploy.containerizedGoService.installEnvironment \
+		"$user" "$user" /etc/lite-nas/antivirus.env ANTIVIRUS "$image" \
+		lite-nas lite-nas-operator lite-nas-security || return 1
+	deploy.containerizedGoService.installEnvironment \
+		clamav clamav /etc/lite-nas/antivirus-updater.env ANTIVIRUS_UPDATER "$image" || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$image" \
+		"$LITE_NAS_REPO_ROOT/docker/antivirus/Dockerfile" antivirus "$image_archive" || return 1
+	deploy.containerizedGoService.installProfile usr.libexec.lite-nas.antivirus-container || return 1
+	deploy.containerizedGoService.installProfile usr.libexec.lite-nas.antivirus-updater || return 1
+	deploy.containerizedGoService.removeHostBinary /usr/libexec/lite-nas/antivirus || return 1
+
+	install -D -m 0644 "$unit_source" /etc/systemd/system/lite-nas-antivirus.service || return 1
+	install -D -m 0644 "$updater_source" /etc/systemd/system/lite-nas-antivirus-updater.service || return 1
+	install -D -m 0644 "$updater_timer_source" /etc/systemd/system/lite-nas-antivirus-updater.timer || return 1
+	install -D -m 0644 "$rsyslog_source" "$rsyslog_target" || return 1
+	install -D -m 0644 "$rsyslog_apparmor_source" "$rsyslog_apparmor_target" || return 1
+	if getent passwd lite-nas-log-analysis >/dev/null; then
+		install -d -m 0750 -o lite-nas-log-analysis -g lite-nas /etc/lite-nas/log-analysis/rules.d || return 1
+		if [ -L "$antivirus_rule_target" ] ||
+			{ [ -e "$antivirus_rule_target" ] && [ ! -f "$antivirus_rule_target" ]; }; then
+			log.error "Expected a regular antivirus Log Analysis rule file."
+			return 1
+		fi
+		if [ ! -e "$antivirus_rule_target" ]; then
+			install -m 0640 -o lite-nas-log-analysis -g lite-nas \
+				"$antivirus_rule_source" "$antivirus_rule_target" || return 1
+		else
+			chown lite-nas-log-analysis:lite-nas "$antivirus_rule_target" || return 1
+			chmod 0640 "$antivirus_rule_target" || return 1
+		fi
+	fi
+
+	if [ "$should_start" = "1" ]; then
+		if deploy.hasUsableSystemd; then
+			if systemctl cat lite-nas-log-analysis.service >/dev/null 2>&1; then
+				systemctl try-restart lite-nas-log-analysis.service || return 1
+			fi
+			deploy.securityMonitor.activateRsyslogForwarding || return 1
+		fi
+		deploy.enableAndRefreshService lite-nas-antivirus.service || return 1
+		deploy.enableAndRefreshService lite-nas-antivirus-updater.timer || return 1
+		return 0
+	fi
+
+	log.info "Skipping antivirus enable/start."
+}
+
 deploy.securityMonitor.deploy() {
 	local name="$1"
 	local source_binary="$2"
@@ -41,8 +176,13 @@ deploy.securityMonitor.deploy() {
 	local image="lite-nas/log-analysis:local"
 	local log_dir=/var/log/lite-nas
 
+	if [ "$name" = "antivirus" ]; then
+		deploy.securityMonitor.deployAntivirus "$source_binary" "$should_start"
+		return $?
+	fi
+
 	case "$name" in
-	mount-monitor | antivirus | system-service-monitor | service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation) ;;
+	mount-monitor | system-service-monitor | service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation) ;;
 	*)
 		log.error "Unknown security monitor: $name"
 		return 2
@@ -65,11 +205,6 @@ deploy.securityMonitor.deploy() {
 	mount-monitor | system-service-monitor)
 		deploy.securityMonitor.ensureGroup lite-nas-operator
 		extra_groups="$extra_groups,lite-nas-operator"
-		;;
-	antivirus)
-		deploy.securityMonitor.ensureGroup lite-nas-operator
-		deploy.securityMonitor.ensureGroup lite-nas-security
-		extra_groups="$extra_groups,lite-nas-operator,lite-nas-security"
 		;;
 	service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation)
 		deploy.securityMonitor.ensureGroup lite-nas-security
@@ -142,6 +277,7 @@ deploy.securityMonitor.deploy() {
 				/var/log/lite-nas/stream-service.log \
 				/var/log/lite-nas/auth-service.log \
 				/var/log/lite-nas/docker-manager.log \
+				/var/log/lite-nas/antivirus.log \
 				/var/log/lite-nas/moments.log \
 				/var/log/lite-nas/moments-media-processor.log \
 				/var/log/lite-nas/moments-captions.log \
@@ -206,10 +342,6 @@ deploy.securityMonitor.deploy() {
 	if [ "$name" = "log-analysis" ]; then
 		deploy.containerizedGoService.removeHostBinary "$target" || return 1
 	fi
-	if [ "$name" = "antivirus" ]; then
-		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-antivirus-updater.service" \
-			/etc/systemd/system/lite-nas-antivirus-updater.service
-	fi
 	if [ "$name" = "log-analysis" ] && [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		if deploy.hasUsableSystemd; then
 			if systemctl is-active --quiet lite-nas-log-analysis.socket; then
@@ -226,9 +358,6 @@ deploy.securityMonitor.deploy() {
 	fi
 	if [ "$name" = "service-watchdog" ]; then
 		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-service-watchdog" /etc/sudoers.d/lite-nas-service-watchdog
-	fi
-	if [ "$name" = "antivirus" ]; then
-		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-antivirus" /etc/sudoers.d/lite-nas-antivirus
 	fi
 	if [ "$should_start" = "1" ]; then
 		if [ "$name" = "log-analysis" ]; then

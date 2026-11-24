@@ -1,15 +1,36 @@
 [Unit]
 Description=LiteNAS ClamAV signature database updater
-After=network-online.target lite-nas-before-startup.service
+Requires=docker.service lite-nas-before-startup.service
+After=docker.service network-online.target lite-nas-before-startup.service
 Wants=network-online.target
-
-Requires=lite-nas-before-startup.service
 
 [Service]
 Type=oneshot
-User=clamav
-Group=clamav
-ExecStart=/usr/bin/freshclam --config-file=/etc/clamav/freshclam.conf --stdout
+TimeoutStartSec=20min
+EnvironmentFile=/etc/lite-nas/antivirus-updater.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-antivirus-updater \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=32 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-antivirus-updater \
+    --user=${ANTIVIRUS_UPDATER_UID}:${ANTIVIRUS_UPDATER_GID} \
+    --volume /etc/clamav:/etc/clamav:ro \
+    --volume /var/lib/clamav:/var/lib/clamav:rw \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --entrypoint=/usr/bin/freshclam \
+    ${ANTIVIRUS_UPDATER_IMAGE} \
+    --config-file=/etc/clamav/freshclam.conf \
+    --stdout
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-antivirus-updater
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
@@ -32,7 +53,5 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/clamav
-ReadWritePaths=/var/lib/clamav /var/log/clamav/freshclam.log
 StandardOutput=journal
 StandardError=journal

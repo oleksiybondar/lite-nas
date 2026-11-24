@@ -1,0 +1,25 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-antivirus-updater flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+
+  network inet stream,
+  network inet6 stream,
+  /usr/bin/freshclam ix,
+  /lib/** mr,
+  /usr/lib/** mr,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/clamav/** r,
+  /var/lib/clamav/ rw,
+  /var/lib/clamav/** rwk,
+  /tmp/** rwk,
+  /dev/null rw,
+
+  include if exists <local/usr.libexec.lite-nas.antivirus-updater>
+}

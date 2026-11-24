@@ -42,7 +42,7 @@ const (
 	maxScanQueue            = 64
 	maxScanEffectQueue      = 64
 	maxSignatureUpdateQueue = 1
-	signatureUpdateTimeout  = 10 * time.Minute
+	signatureUpdateTimeout  = 20 * time.Minute
 	sudoBinary              = "/usr/bin/sudo"
 	systemctlBinary         = "/usr/bin/systemctl"
 	updateUnitName          = "lite-nas-antivirus-updater.service"
@@ -130,7 +130,9 @@ func run(ctx context.Context) error {
 	}
 	coordinatorDone := make(chan struct{})
 	reporterDone := make(chan struct{})
-	workers.NewBaseWorker(func(workerCtx context.Context) { runScanWorker(workerCtx, jobs, results, cfg.ScanTimeout) }).Start(ctx)
+	workers.NewBaseWorker(func(workerCtx context.Context) {
+		runScanWorker(workerCtx, jobs, results, cfg.HostPrefix, cfg.ScanTimeout)
+	}).Start(ctx)
 	workers.NewBaseWorker(func(workerCtx context.Context) {
 		coordinateScans(workerCtx, cfg, incoming, jobs, results, effects, infra.Logger)
 		close(coordinatorDone)
@@ -309,7 +311,7 @@ func runSignatureUpdateWorker(ctx context.Context, updates <-chan struct{}, serv
 			service.updateState = "updating"
 			service.mu.Unlock()
 			commandCtx, cancel := context.WithTimeout(ctx, signatureUpdateTimeout)
-			output, err := exec.CommandContext(commandCtx, sudoBinary, systemctlBinary, "start", "--no-block", updateUnitName).CombinedOutput()
+			output, err := exec.CommandContext(commandCtx, sudoBinary, "-n", systemctlBinary, "start", "--no-block", updateUnitName).CombinedOutput()
 			if err != nil {
 				err = fmt.Errorf("start signature updater: %w: %s", err, strings.TrimSpace(string(output)))
 			}
@@ -343,7 +345,7 @@ func waitForSignatureUpdate(ctx context.Context) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		output, err := exec.CommandContext(ctx, systemctlBinary, "show", "--property=ActiveState", "--value", updateUnitName).Output()
+		output, err := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "show", "--property=ActiveState", "--value", updateUnitName).Output()
 		if err != nil {
 			return err
 		}
@@ -352,7 +354,7 @@ func waitForSignatureUpdate(ctx context.Context) error {
 			return errors.New("FreshClam updater unit failed")
 		}
 		if state == "inactive" {
-			result, resultErr := exec.CommandContext(ctx, systemctlBinary, "show", "--property=Result", "--value", updateUnitName).Output()
+			result, resultErr := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "show", "--property=Result", "--value", updateUnitName).Output()
 			if resultErr != nil {
 				return resultErr
 			}
@@ -382,11 +384,14 @@ func (service *antivirusTaskService) start(ctx context.Context, envelope messagi
 	if err := service.authorize(ctx, request.AccessToken); err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	mount, folder, err := resolveScanFolder(request.Folder)
+	mount, folder, err := resolveScanFolder(request.Folder, service.cfg.HostPrefix)
 	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	spec := execTaskSpec(mount, folder, service.cfg.ScanTimeout)
+	spec, err := execTaskSpec(mount, folder, service.cfg.HostPrefix, service.cfg.ScanTimeout)
+	if err != nil {
+		return antiviruscontract.StartScanResponse{}, err
+	}
 	service.mu.Lock()
 	snapshot, err := service.manager.Start(spec)
 	if err != nil {
@@ -433,6 +438,7 @@ func forwardScanTaskResults(snapshots <-chan backgroundtasks.Snapshot, service *
 			service.logger.Error("on-demand antivirus result has no validated scan target", "task_id", snapshot.ID)
 			continue
 		}
+		snapshot.Output = hostScanOutput(snapshot.Output, service.cfg.HostPrefix)
 		queueScanResult(service.effects, target.mount, target.folder, snapshot)
 	}
 }
@@ -472,23 +478,27 @@ func (service *antivirusTaskService) status(ctx context.Context, envelope messag
 	if err != nil {
 		return antiviruscontract.StatusResponse{}, err
 	}
-	return antiviruscontract.StatusResponse{TaskID: snapshot.ID, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated, Progress: progressContract(snapshot.Progress)}, nil
+	return antiviruscontract.StatusResponse{TaskID: snapshot.ID, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: hostScanOutput(snapshot.Output, service.cfg.HostPrefix), OutputTruncated: snapshot.OutputTruncated, Progress: progressContract(snapshot.Progress)}, nil
 }
 
 // authorize requires a current authenticated identity with a security role.
 func (service *antivirusTaskService) authorize(ctx context.Context, token string) error {
 	var validated authcontract.ValidateAccessTokenResponse
 	if err := service.client.Request(ctx, authcontract.ValidateAccessTokenRPCSubject, authcontract.ValidateAccessTokenRequest{AccessToken: token}, &validated); err != nil {
+		service.logger.Error("antivirus access-token validation failed", "error", err)
 		return err
 	}
 	if !validated.Valid || validated.Status != authcontract.StatusAuthenticated || strings.TrimSpace(validated.Username) == "" {
+		service.logger.Warn("security_audit event=authorization_denied")
 		return errors.New("unauthorized task request")
 	}
 	var roles rbaccontract.GetSubjectRolesResponse
 	if err := service.client.Request(ctx, rbaccontract.GetSubjectRolesRPCSubject, rbaccontract.GetSubjectRolesRequest{Username: validated.Username}, &roles); err != nil {
+		service.logger.Error("antivirus role lookup failed", "error", err)
 		return err
 	}
 	if !roleauth.HasAnyRole(roles.Groups, roleauth.AllowedRoles(roleauth.RequirementSecurity)) {
+		service.logger.Warn("security_audit event=authorization_denied")
 		return errors.New("unauthorized task request")
 	}
 	return nil
@@ -496,19 +506,23 @@ func (service *antivirusTaskService) authorize(ctx context.Context, token string
 
 // resolveScanFolder validates any administrator-selected directory and records
 // its current mount identity so execution can reject a changed mount.
-func resolveScanFolder(value string) (mountinfo.Record, string, error) {
+func resolveScanFolder(value, hostPrefix string) (mountinfo.Record, string, error) {
 	if !filepath.IsAbs(value) || filepath.Clean(value) != value {
 		return mountinfo.Record{}, "", errors.New("scan folder must be a clean absolute path")
 	}
-	resolved, err := filepath.EvalSymlinks(value)
-	if err != nil || filepath.Clean(resolved) != value {
+	containerFolder, err := hostPathInContainer(hostPrefix, value)
+	if err != nil {
+		return mountinfo.Record{}, "", err
+	}
+	resolved, err := filepath.EvalSymlinks(containerFolder)
+	if err != nil || filepath.Clean(resolved) != containerFolder {
 		return mountinfo.Record{}, "", errors.New("scan folder must exist and contain no symlinks")
 	}
-	info, err := os.Stat(value)
+	info, err := os.Stat(containerFolder)
 	if err != nil || !info.IsDir() {
 		return mountinfo.Record{}, "", errors.New("scan target must be a directory")
 	}
-	mounts, err := mountinfo.ReadCurrent()
+	mounts, err := readHostMounts(hostPrefix)
 	if err != nil {
 		return mountinfo.Record{}, "", err
 	}
@@ -525,16 +539,20 @@ func resolveScanFolder(value string) (mountinfo.Record, string, error) {
 	if selected.Point == "" {
 		return mountinfo.Record{}, "", errors.New("scan folder has no current mount")
 	}
-	if err := liveMount(selected); err != nil {
+	if err := liveMount(selected, hostPrefix); err != nil {
 		return mountinfo.Record{}, "", err
 	}
 	return selected, value, nil
 }
 
 // execTaskSpec maps a verified folder to fixed ClamAV options and bounded task output.
-func execTaskSpec(mount mountinfo.Record, folder string, timeout time.Duration) backgroundtasks.CommandSpec {
+func execTaskSpec(mount mountinfo.Record, folder, hostPrefix string, timeout time.Duration) (backgroundtasks.CommandSpec, error) {
+	containerFolder, err := hostPathInContainer(hostPrefix, folder)
+	if err != nil {
+		return backgroundtasks.CommandSpec{}, err
+	}
 	validateFolder := func() error {
-		current, currentFolder, err := resolveScanFolder(folder)
+		current, currentFolder, err := resolveScanFolder(folder, hostPrefix)
 		if err != nil {
 			return err
 		}
@@ -544,9 +562,9 @@ func execTaskSpec(mount mountinfo.Record, folder string, timeout time.Duration) 
 		return nil
 	}
 	return backgroundtasks.CommandSpec{
-		Name: sudoBinary, Args: []string{"-n", clamscanBinary, "--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0", "--suppress-ok-results", "--", folder}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}, Timeout: timeout, OutputLimit: maxScanOutput,
+		Name: sudoBinary, Args: []string{"-n", clamscanBinary, "--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0", "--suppress-ok-results", "--", containerFolder}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}, Timeout: timeout, OutputLimit: maxScanOutput,
 		BeforeRun: validateFolder, AfterRun: validateFolder,
-	}
+	}, nil
 }
 
 // progressContract converts the runner's optional progress into the shared NATS DTO.
@@ -645,7 +663,7 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 			log.Error("antivirus scan queue full", "mount_id", mount.ID)
 		}
 	}
-	if mounts, err := mountinfo.ReadCurrent(); err != nil {
+	if mounts, err := readHostMounts(cfg.HostPrefix); err != nil {
 		log.Error("startup mount reconciliation failed", "error", err)
 	} else {
 		for _, mount := range mounts {
@@ -681,7 +699,7 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 				}
 				continue
 			}
-			mounts, err := mountinfo.ReadCurrent()
+			mounts, err := readHostMounts(cfg.HostPrefix)
 			if err != nil {
 				log.Error("mount recheck failed", "error", err)
 				continue
@@ -748,10 +766,10 @@ func sameMountIdentity(mount mountinfo.Record, point, source, fsType string) boo
 
 // runScanWorker serially executes bounded scans and drains queued jobs as
 // cancelled results after process cancellation.
-func runScanWorker(_ context.Context, jobs <-chan scanJob, results chan<- scanResult, timeout time.Duration) {
+func runScanWorker(_ context.Context, jobs <-chan scanJob, results chan<- scanResult, hostPrefix string, timeout time.Duration) {
 	defer close(results)
 	for job := range jobs {
-		results <- scanMount(job.ctx, job.mount, timeout)
+		results <- scanMount(job.ctx, job.mount, hostPrefix, timeout)
 	}
 }
 

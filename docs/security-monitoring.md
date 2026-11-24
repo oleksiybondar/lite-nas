@@ -38,7 +38,7 @@ lifecycles. Snapshot collection in metrics services is stateless and was not mig
 | Log Analysis           | Receives rsyslog records on a socket-activated Unix datagram socket; publishes security alert lifecycle and optionally calls `auth.rpc.lockdown.set`                                                                                              | One-shot auth-failure alerts; 3 known-account failures or 3 unknown-account failures in 2 minutes with a 3 minute cooldown; account lockout and fifth-lockout alerts; one critical, emailed alert per newly connected USB device; source probing and lockdown disabled |
 | Network Security       | Subscribes to Log Analysis UFW blocked TCP attempt events and Network Metrics snapshots; reports port scans, horizontal scans, and repeated blocked attempts                                                                                      | Each detector defaults to 12 attempts in 2 minutes with a 30 minute cooldown                                                                                                                                                                                           |
 | Mount Monitor          | Reads `/proc/self/mountinfo`; publishes `mount.events.lifecycle` and system alerts                                                                                                                                                                | 5 second poll; first snapshot is a baseline; configured path exclusions suppress routine session and Docker mounts                                                                                                                                                    |
-| Antivirus              | Subscribes to mount events and reconciles existing mounts; runs `clamscan`; reports clean scans as normal info events, incomplete scans as warnings, and malware as error events in Security Logging Manager; cancels scans when mounts disappear | One scan at a time; `vfat,exfat,ntfs,ntfs3,ext4` under `/media` or `/mnt`; 30 minute timeout                                                                                                                                                                           |
+| Antivirus              | Subscribes to host mount events and reconciles the recursively bind-mounted host filesystem; runs `clamscan` in the mapped host path; reports clean scans as normal info events, incomplete scans as warnings, and malware as error events in Security Logging Manager; cancels scans when mounts disappear | One scan at a time; `vfat,exfat,ntfs,ntfs3,ext4` under host `/media` or `/mnt`; container prefix `/mnt/host`; 30 minute timeout |
 | System Service Monitor | Probes configured systemd units; publishes `service.monitor.events.state` and system alert lifecycle                                                                                                                                              | 10 second poll; units in `system-service-monitor.conf`                                                                                                                                                                                                                 |
 | Service Watchdog       | Subscribes to service events and independently probes its own protected list; publishes security alert lifecycle and starts allowlisted units                                                                                                     | 10 second poll, 30 second recovery delay, 1 minute exponential backoff, at most 3 attempts                                                                                                                                                                             |
 
@@ -77,6 +77,11 @@ and `format` (`auth`, `kernel`, or `access`) chooses the compiled field extracti
 `inputs: ["imklog"]` rather than the `kern` facility, because local processes can claim a facility but not the
 input module. Authentication-facility records can still be written by any local process through `logger`, as
 with the previous file source.
+
+The `imklog` source represents the host kernel, which containers share; it is
+not a per-container `dmesg` stream. Do not copy all host kernel records into
+each container's log directory. Container attribution belongs to the tagged
+application-log sources and their container-specific rules.
 
 Rules can provide `account_pattern` with exactly one capture group when a
 selected log format places the account outside the parser's existing fields.
@@ -336,8 +341,12 @@ needed for Auth and security alert delivery. The backup specifications include i
 unit, AppArmor profile, NATS authorization, and transport and identity certificates. Log Analysis no longer reads
 log files and
 is not added to `adm`; deployments made before the socket ingress keep that existing membership until it is
-removed manually. The Antivirus scanner runs without root and never follows symlinks or crosses
-filesystems.
+removed manually. The Antivirus Go service runs as its mapped non-root account. It invokes only
+fixed ClamAV and systemd commands through its image-local sudoers policy. The
+scanner receives only `CAP_DAC_READ_SEARCH`, sees the host root filesystem
+read-only at `/mnt/host`, and never follows symlinks or crosses filesystems.
+The host `rslave` bind propagates newly mounted filesystems into the container;
+`host_prefix` maps host mount and on-demand paths to their container locations.
 
 Change service settings under `/etc/lite-nas/`, then restart that unit. For Watchdog policy changes, keep
 `/etc/sudoers.d/lite-nas-service-watchdog` aligned with the allowed starts and validate with `visudo -c -f`

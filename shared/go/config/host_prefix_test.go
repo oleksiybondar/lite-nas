@@ -1,0 +1,55 @@
+package config_test
+
+import (
+	"testing"
+
+	"lite-nas/shared/config"
+
+	"gopkg.in/ini.v1"
+)
+
+func TestHostPrefixUsesSharedDefault(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.HostPrefix(ini.Empty().Section("scan"))
+	if err != nil {
+		t.Fatalf("HostPrefix() error = %v", err)
+	}
+	if got != config.DefaultHostPrefix {
+		t.Fatalf("HostPrefix() = %q, want %q", got, config.DefaultHostPrefix)
+	}
+}
+
+func TestHostPrefixAcceptsNativeRoot(t *testing.T) {
+	t.Parallel()
+
+	section := ini.Empty().Section("scan")
+	section.Key("host_prefix").SetValue("/")
+	got, err := config.HostPrefix(section)
+	if err != nil {
+		t.Fatalf("HostPrefix() error = %v", err)
+	}
+	if got != "/" {
+		t.Fatalf("HostPrefix() = %q, want /", got)
+	}
+}
+
+func TestHostPrefixRejectsRelativePath(t *testing.T) {
+	t.Parallel()
+
+	section := ini.Empty().Section("scan")
+	section.Key("host_prefix").SetValue("mnt/host")
+	if _, err := config.HostPrefix(section); err == nil {
+		t.Fatal("HostPrefix() accepted a relative path")
+	}
+}
+
+func TestHostPrefixRejectsUncleanPath(t *testing.T) {
+	t.Parallel()
+
+	section := ini.Empty().Section("scan")
+	section.Key("host_prefix").SetValue("/mnt/../host")
+	if _, err := config.HostPrefix(section); err == nil {
+		t.Fatal("HostPrefix() accepted a path with parent traversal")
+	}
+}

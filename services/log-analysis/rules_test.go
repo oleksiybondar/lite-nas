@@ -56,6 +56,14 @@ func TestSampleRulesSelectSecurityRecords(t *testing.T) {
 			message: "status=deferred (connect to example.com timed out)",
 		},
 		{
+			name: "antivirus authorization denial", rule: "container_antivirus_security_audit", want: true,
+			message: "<132>1 2026-10-25T08:26:06Z nas antivirus - - - security_audit event=authorization_denied",
+		},
+		{
+			name: "antivirus ordinary scan warning", rule: "container_antivirus_security_audit", want: false,
+			message: "<132>1 2026-10-25T08:26:06Z nas antivirus - - - antivirus scan incomplete",
+		},
+		{
 			name: "sudo password failure", rule: "pam_password_guessing", want: true,
 			message: "pam_unix(sudo:auth): authentication failure; logname=alice uid=1001 euid=0 tty=/dev/pts/1 ruser=alice rhost=  user=alice",
 		},

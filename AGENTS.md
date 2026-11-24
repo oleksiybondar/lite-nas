@@ -85,6 +85,13 @@ repository working style after explicit user instructions.
   Keep Docker options before the image reference and application arguments
   after it; direct entrypoints need no extra arguments unless the app requires
   them.
+- Containers share the host kernel and do not have independent `dmesg`,
+  journald, or audit logs by default. Do not mount the host's whole `/var/log`,
+  `/dev/kmsg`, or journal into a container to create per-container system logs.
+  Ingest host kernel records once through host rsyslog; use tagged application
+  logs and container-specific Log Analysis rules for service-originated
+  security events. `/var/log/container-logs/<container>/` is a legacy log
+  migration/rotation path, not the current destination for container logs.
 - For a LiteNAS application that writes logs to files, use an individual host
   file at `/var/log/lite-nas/<service>.log` mounted at
   `/var/log/<service>.log` in the container. Create the file with the runtime

@@ -21,6 +21,7 @@ type antivirusConfig struct {
 	FSTypes               map[string]bool
 	MountPrefixes         []string
 	ExcludedMountPrefixes []string
+	HostPrefix            string
 	ScanTimeout           time.Duration
 }
 
@@ -28,6 +29,10 @@ type antivirusConfig struct {
 func loadAntivirusConfig(reader fileio.Reader) (antivirusConfig, error) {
 	return sharedconfig.LoadConfigWithSharedSections(reader, func(file *ini.File, shared sharedconfig.SharedConfig) (antivirusConfig, error) {
 		section := file.Section("scan")
+		hostPrefix, err := sharedconfig.HostPrefix(section)
+		if err != nil {
+			return antivirusConfig{}, err
+		}
 		timeout, err := time.ParseDuration(section.Key("timeout").MustString("30m"))
 		if err != nil || timeout < time.Minute || timeout > 24*time.Hour {
 			return antivirusConfig{}, fmt.Errorf("scan timeout must be between 1m and 24h")
@@ -67,7 +72,8 @@ func loadAntivirusConfig(reader fileio.Reader) (antivirusConfig, error) {
 		}
 		return antivirusConfig{
 			Messaging: shared.Messaging, Auth: shared.Auth, Logging: shared.Logging,
-			FSTypes: types, MountPrefixes: prefixes, ExcludedMountPrefixes: excludedPrefixes, ScanTimeout: timeout,
+			FSTypes: types, MountPrefixes: prefixes, ExcludedMountPrefixes: excludedPrefixes,
+			HostPrefix: hostPrefix, ScanTimeout: timeout,
 		}, nil
 	})
 }

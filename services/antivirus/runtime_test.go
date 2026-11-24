@@ -256,9 +256,21 @@ func TestDecodeMountEventRejectsOversize(t *testing.T) {
 }
 
 // Requirements: security-monitoring/FR-003.
+func TestExecTaskSpecMapsHostAbsoluteFolderToContainerPath(t *testing.T) {
+	t.Parallel()
+	spec, err := execTaskSpec(mountinfo.Record{ID: 704, Point: "/mnt"}, "/mnt/data", "/mnt/host", time.Minute)
+	if err != nil {
+		t.Fatalf("execTaskSpec() error = %v", err)
+	}
+	if got := spec.Args[len(spec.Args)-1]; got != "/mnt/host/mnt/data" {
+		t.Fatalf("scanner folder argument = %q, want /mnt/host/mnt/data", got)
+	}
+}
+
+// Requirements: security-monitoring/FR-003.
 func TestScanMountCancelsDisappearedMount(t *testing.T) {
 	t.Parallel()
-	result := scanMount(context.Background(), mountinfo.Record{ID: 0, Point: "/tmp", FSType: "vfat"}, 1)
+	result := scanMount(context.Background(), mountinfo.Record{ID: 0, Point: "/tmp", FSType: "vfat"}, "/", 1)
 	if result.status != scanCancelled {
 		t.Fatalf("status = %s", result.status)
 	}

@@ -81,6 +81,7 @@ export LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/security-l
 export LITE_NAS_SYSTEM_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-metrics-image.tar"
 export LITE_NAS_NETWORK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/network-metrics-image.tar"
 export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar"
+export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
@@ -153,7 +154,7 @@ deploy_runtime_files_without_start() {
 	deploy.resourcesMonitor.deploy "$PACKAGE_ROOT/resources-monitor" 0
 	deploy.liteNASIntegrity.deploy "$PACKAGE_ROOT/litenas-integrity" 0
 	deploy.securityMonitor.deploy "mount-monitor" "$PACKAGE_ROOT/mount-monitor" 0
-	deploy.securityMonitor.deploy "antivirus" "$PACKAGE_ROOT/antivirus" 0
+	deploy.securityMonitor.deploy "antivirus" "" 0
 	deploy.securityMonitor.deploy "system-service-monitor" "$PACKAGE_ROOT/system-service-monitor" 0
 	deploy.securityMonitor.deploy "service-watchdog" "$PACKAGE_ROOT/service-watchdog" 0
 	deploy.hostManager.deploy "services-manager" "$PACKAGE_ROOT/services-manager" 0
@@ -301,6 +302,7 @@ deploy.resourcesMonitor.enableAndStart
 deploy.liteNASIntegrity.enableAndStart
 deploy.enableAndRefreshService "lite-nas-mount-monitor.service"
 deploy.enableAndRefreshService "lite-nas-antivirus.service"
+deploy.enableAndRefreshService "lite-nas-antivirus-updater.timer"
 deploy.enableAndRefreshService "lite-nas-system-service-monitor.service"
 deploy.enableAndRefreshService "lite-nas-services-manager.service"
 deploy.enableAndRefreshService "lite-nas-docker-manager.service"

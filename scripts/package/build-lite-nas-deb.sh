@@ -55,6 +55,7 @@ users_manager_binary_path=""
 docker_manager_image_archive_path=""
 zfs_manager_image_archive_path=""
 zfs_metrics_image_archive_path=""
+antivirus_image_archive_path=""
 session_manager_binary_path=""
 journal_manager_binary_path=""
 usb_manager_binary_path=""
@@ -804,6 +805,16 @@ docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-base:1.0.0
 # ZFS Manager and Metrics share this internal ZFS runtime stage.
 docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-zfs:1.0.0 \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs"
+antivirus_image_archive_path="$output_dir/${package_name}-${package_arch}/antivirus-image.tar"
+antivirus_image_build_dir="$(mktemp -d)"
+if ! install -m 0755 -- "$antivirus_binary_path" "$antivirus_image_build_dir/antivirus" ||
+	! docker build --platform "linux/$package_arch" --tag lite-nas/antivirus:local \
+		--file "$LITE_NAS_REPO_ROOT/docker/antivirus/Dockerfile" "$antivirus_image_build_dir" ||
+	! docker save --output "$antivirus_image_archive_path" lite-nas/antivirus:local; then
+	rm -rf -- "$antivirus_image_build_dir"
+	exit 1
+fi
+rm -rf -- "$antivirus_image_build_dir"
 nginx_image_archive_path="$output_dir/${package_name}-${package_arch}/nginx-image.tar"
 docker build --platform "linux/$package_arch" --tag lite-nas/nginx:local \
 	--file "$LITE_NAS_REPO_ROOT/docker/nginx/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nginx"
@@ -1008,7 +1019,6 @@ chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root
 install -D -m 0755 "$resources_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor"
 install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"
-install -D -m 0755 "$antivirus_binary_path" "$package_root/usr/libexec/lite-nas/antivirus"
 install -D -m 0755 "$system_service_monitor_binary_path" "$package_root/usr/libexec/lite-nas/system-service-monitor"
 install -D -m 0755 "$service_watchdog_binary_path" "$package_root/usr/libexec/lite-nas/service-watchdog"
 install -D -m 0755 "$services_manager_binary_path" "$package_root/usr/libexec/lite-nas/services-manager"
@@ -1016,6 +1026,7 @@ install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/li
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
+install -D -m 0644 -- "$antivirus_image_archive_path" "$package_root/usr/libexec/lite-nas/antivirus-image.tar"
 for containerized_service in \
 	system-email-notifier \
 	security-email-notifier \
@@ -1079,7 +1090,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
 	"$package_root/usr/libexec/lite-nas/litenas-integrity" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \
-	"$package_root/usr/libexec/lite-nas/antivirus" \
 	"$package_root/usr/libexec/lite-nas/system-service-monitor" \
 	"$package_root/usr/libexec/lite-nas/service-watchdog" \
 	"$package_root/usr/libexec/lite-nas/services-manager" \

@@ -161,12 +161,38 @@ for containerized_service in \
 		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$containerized_service.conf" \
 		"path=/etc/lite-nas/$containerized_service.env"
 done
+assert_cmd "antivirus host binary omitted" assert_file_absent usr/libexec/lite-nas/antivirus
+assert_cmd "antivirus image packaged" assert_file usr/libexec/lite-nas/antivirus-image.tar
+assert_cmd "antivirus container profile packaged" \
+	assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.antivirus-container"
+assert_cmd "antivirus updater profile packaged" \
+	assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.antivirus-updater"
+assert_cmd "antivirus unit selects container profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-antivirus.service" \
+	'apparmor=lite-nas-antivirus-container'
+assert_cmd "antivirus updater unit selects container profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-antivirus-updater.service" \
+	'apparmor=lite-nas-antivirus-updater'
+assert_cmd "antivirus updater timer packaged" \
+	assert_file "$packaged_config_root/systemd/system/lite-nas-antivirus-updater.timer"
+assert_cmd "antivirus ClamAV configuration backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/antivirus.conf" \
+	"path=/etc/clamav"
+assert_cmd "antivirus identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/antivirus.conf" \
+	"path=/etc/lite-nas/antivirus.env"
+assert_cmd "antivirus updater identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/antivirus.conf" \
+	"path=/etc/lite-nas/antivirus-updater.env"
+assert_cmd "antivirus updater timer enabled after package deployment" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	'deploy.enableAndRefreshService "lite-nas-antivirus-updater.timer"'
 assert_cmd "process-metrics binary packaged" assert_executable usr/libexec/lite-nas/process-metrics
 assert_cmd "disk-metrics binary packaged" assert_executable usr/libexec/lite-nas/disk-metrics
 assert_cmd "service-metrics binary packaged" assert_executable usr/libexec/lite-nas/service-metrics
 assert_cmd "resources-monitor binary packaged" assert_executable usr/libexec/lite-nas/resources-monitor
 assert_cmd "litenas-integrity binary packaged" assert_executable usr/libexec/lite-nas/litenas-integrity
-for security_service in mount-monitor antivirus system-service-monitor service-watchdog log-analysis network-security; do
+for security_service in mount-monitor system-service-monitor service-watchdog log-analysis network-security; do
 	assert_cmd "$security_service config packaged" assert_file "$packaged_config_root/lite-nas/$security_service.conf"
 	assert_cmd "$security_service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$security_service.service"
 	assert_cmd "$security_service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$security_service"
@@ -176,11 +202,14 @@ assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite
 assert_cmd "Log Analysis container owns its ingress socket" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_SOCKET_PATH=/run/lite-nas-log-analysis/rsyslog.sock'
 assert_cmd "obsolete Log Analysis socket unit omitted" assert_file_absent "$packaged_config_root/systemd/system/lite-nas-log-analysis.socket"
 assert_cmd "Log Analysis rsyslog forwarding packaged" assert_file "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf"
+assert_cmd "antivirus Log Analysis drop-in packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/antivirus.json"
+assert_cmd "antivirus rsyslog forwarding packaged" \
+	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-antivirus"'
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
 assert_cmd "Watchdog sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
 assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-security-automation"
 assert_cmd "mount-monitor binary packaged" assert_executable usr/libexec/lite-nas/mount-monitor
-assert_cmd "antivirus binary packaged" assert_executable usr/libexec/lite-nas/antivirus
 assert_cmd "system-service-monitor binary packaged" assert_executable usr/libexec/lite-nas/system-service-monitor
 assert_cmd "service-watchdog binary packaged" assert_executable usr/libexec/lite-nas/service-watchdog
 for manager in services-manager session-manager journal-manager usb-manager; do

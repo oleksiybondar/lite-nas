@@ -1,4 +1,4 @@
-lite-nas (0.43.0) unstable; urgency=medium
+lite-nas (0.59.0) unstable; urgency=medium
 
   * Move NATS and Postfix into LiteNAS images while preserving host state,
     identities, local delivery, and TLS broker configuration.

@@ -13,8 +13,9 @@ implementations and tests are the evidence for the current behavior.
   mountinfo snapshots, publish typed lifecycle events, and create or normalize
   informational system alerts using readable `sysmnt` counter IDs.
 - **security-monitoring/FR-003 — Antivirus:** Consume validated mount events,
-  scan eligible mounts with ClamAV, and publish security alerts for detections
-  using readable `secav` counter IDs.
+  scan eligible host mounts with ClamAV through the configured host filesystem
+  prefix, and publish security alerts for detections using readable `secav`
+  counter IDs.
 - **security-monitoring/FR-004 — Service monitoring:** Observe configured
   systemd units, publish typed state changes, and report unavailable units to
   System Logging Manager using readable `syssvc` counter IDs.

@@ -1,8 +1,6 @@
 package config
 
 import (
-	"fmt"
-	"path/filepath"
 	"time"
 
 	"lite-nas/shared/config"
@@ -79,9 +77,9 @@ func loadMetricsConfig(cfgFile *ini.File) (MetricsConfig, error) {
 	if err != nil {
 		return MetricsConfig{}, err
 	}
-	hostPrefix := section.Key("host_prefix").MustString("/mnt/host")
-	if !filepath.IsAbs(hostPrefix) || filepath.Clean(hostPrefix) != hostPrefix {
-		return MetricsConfig{}, fmt.Errorf("metrics host_prefix must be an absolute clean path")
+	hostPrefix, err := config.HostPrefix(section)
+	if err != nil {
+		return MetricsConfig{}, err
 	}
 
 	return MetricsConfig{

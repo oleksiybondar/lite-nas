@@ -76,6 +76,8 @@ create_systemd_validation_root() {
 		"$systemd_root/etc/systemd/system/lite-nas-integrity.service"
 	cp configs/etc/systemd/system/lite-nas-mount-monitor.service "$systemd_root/etc/systemd/system/lite-nas-mount-monitor.service"
 	cp configs/etc/systemd/system/lite-nas-antivirus.service "$systemd_root/etc/systemd/system/lite-nas-antivirus.service"
+	cp configs/etc/systemd/system/lite-nas-antivirus-updater.service "$systemd_root/etc/systemd/system/lite-nas-antivirus-updater.service"
+	cp configs/etc/systemd/system/lite-nas-antivirus-updater.timer "$systemd_root/etc/systemd/system/lite-nas-antivirus-updater.timer"
 	cp configs/etc/systemd/system/lite-nas-system-service-monitor.service "$systemd_root/etc/systemd/system/lite-nas-system-service-monitor.service"
 	cp configs/etc/systemd/system/lite-nas-service-watchdog.service "$systemd_root/etc/systemd/system/lite-nas-service-watchdog.service"
 	cp configs/etc/systemd/system/lite-nas-services-manager.service "$systemd_root/etc/systemd/system/lite-nas-services-manager.service"
@@ -87,13 +89,15 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor litenas-integrity mount-monitor antivirus system-service-monitor service-watchdog services-manager session-manager journal-manager usb-manager log-analysis network-security operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor litenas-integrity mount-monitor system-service-monitor service-watchdog services-manager session-manager journal-manager usb-manager log-analysis network-security operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
 
 	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/true"
 	chmod 0755 "$systemd_root/usr/bin/true"
+	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/docker"
+	chmod 0755 "$systemd_root/usr/bin/docker"
 
 	printf '[Unit]\nDescription=NATS server validation stub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' \
 		>"$systemd_root/etc/systemd/system/nats-server.service"
@@ -217,6 +221,8 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 		lite-nas-integrity.service \
 		lite-nas-mount-monitor.service \
 		lite-nas-antivirus.service \
+		lite-nas-antivirus-updater.service \
+		lite-nas-antivirus-updater.timer \
 		lite-nas-system-service-monitor.service \
 		lite-nas-service-watchdog.service \
 		lite-nas-services-manager.service \

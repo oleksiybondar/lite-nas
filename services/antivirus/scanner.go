@@ -60,8 +60,8 @@ func (out *boundedOutput) Write(chunk []byte) (int, error) {
 
 // liveMount verifies the mount ID and all relevant metadata immediately
 // before a scan. The mount may still change while clamscan traverses it.
-func liveMount(expected mountinfo.Record) error {
-	current, err := mountinfo.ReadCurrent()
+func liveMount(expected mountinfo.Record, hostPrefix string) error {
+	current, err := readHostMounts(hostPrefix)
 	if err != nil {
 		return err
 	}
@@ -69,14 +69,18 @@ func liveMount(expected mountinfo.Record) error {
 	if !exists || actual != expected {
 		return errMountDisappeared
 	}
-	resolved, err := filepath.EvalSymlinks(expected.Point)
+	containerPoint, err := hostPathInContainer(hostPrefix, expected.Point)
 	if err != nil {
 		return err
 	}
-	if filepath.Clean(resolved) != filepath.Clean(expected.Point) {
+	resolved, err := filepath.EvalSymlinks(containerPoint)
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(resolved) != filepath.Clean(containerPoint) {
 		return errors.New("mount point contains a symlink")
 	}
-	info, err := os.Stat(expected.Point)
+	info, err := os.Stat(containerPoint)
 	if err != nil {
 		return err
 	}
@@ -89,18 +93,24 @@ func liveMount(expected mountinfo.Record) error {
 // scanMount uses only fixed ClamAV options, an end-of-options delimiter, and
 // a validated absolute mount path. It never invokes a shell or destructive
 // ClamAV flags. The caller's context cancels on unmount or shutdown.
-func scanMount(ctx context.Context, mount mountinfo.Record, timeout time.Duration) scanResult {
+func scanMount(ctx context.Context, mount mountinfo.Record, hostPrefix string, timeout time.Duration) scanResult {
 	result := scanResult{mount: mount}
 	if err := ctx.Err(); err != nil {
 		result.status = scanCancelled
 		result.err = err
 		return result
 	}
-	if err := liveMount(mount); err != nil {
+	if err := liveMount(mount, hostPrefix); err != nil {
 		result.status = scanIncomplete
 		if errors.Is(err, errMountDisappeared) {
 			result.status = scanCancelled
 		}
+		result.err = err
+		return result
+	}
+	containerPoint, err := hostPathInContainer(hostPrefix, mount.Point)
+	if err != nil {
+		result.status = scanIncomplete
 		result.err = err
 		return result
 	}
@@ -115,13 +125,13 @@ func scanMount(ctx context.Context, mount mountinfo.Record, timeout time.Duratio
 	// CAP_DAC_READ_SEARCH for a non-root UID, so only the scanner runs as root.
 	command := exec.CommandContext(commandCtx, sudoBinary, "-n", clamscanBinary,
 		"--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
-		"--suppress-ok-results", "--", mount.Point)
+		"--suppress-ok-results", "--", containerPoint)
 	command.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
 	var output boundedOutput
 	command.Stdout = &output
 	command.Stderr = &output
-	err := command.Run()
-	result.evidence = strings.TrimSpace(string(output.data))
+	err = command.Run()
+	result.evidence = hostScanOutput(strings.TrimSpace(string(output.data)), hostPrefix)
 	if ctx.Err() != nil {
 		result.status = scanCancelled
 		result.err = ctx.Err()
@@ -137,7 +147,7 @@ func scanMount(ctx context.Context, mount mountinfo.Record, timeout time.Duratio
 		result.err = errors.New("scanner output exceeded limit")
 		return result
 	}
-	if identityErr := liveMount(mount); identityErr != nil {
+	if identityErr := liveMount(mount, hostPrefix); identityErr != nil {
 		result.status = scanIncomplete
 		if errors.Is(identityErr, errMountDisappeared) {
 			result.status = scanCancelled

@@ -10,7 +10,8 @@
 	copytruncate
 }
 
-# Preserve rotation for legacy or unrelated per-container logs.
+# Preserve rotation for leftover legacy per-container files during migration;
+# this is not the current LiteNAS container log destination.
 /var/log/container-logs/*/*.log {
 	daily
 	rotate 7
