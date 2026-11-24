@@ -807,7 +807,8 @@ docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-zfs:1.0.0 
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs"
 antivirus_image_archive_path="$output_dir/${package_name}-${package_arch}/antivirus-image.tar"
 antivirus_image_build_dir="$(mktemp -d)"
-if ! install -m 0755 -- "$antivirus_binary_path" "$antivirus_image_build_dir/antivirus" ||
+if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/antivirus/." "$antivirus_image_build_dir/" ||
+	! install -m 0755 -- "$antivirus_binary_path" "$antivirus_image_build_dir/antivirus" ||
 	! docker build --platform "linux/$package_arch" --tag lite-nas/antivirus:local \
 		--file "$LITE_NAS_REPO_ROOT/docker/antivirus/Dockerfile" "$antivirus_image_build_dir" ||
 	! docker save --output "$antivirus_image_archive_path" lite-nas/antivirus:local; then

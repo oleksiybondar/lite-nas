@@ -19,7 +19,7 @@ profile lite-nas-antivirus-updater flags=(attach_disconnected,mediate_deleted) {
   /var/lib/clamav/ rw,
   /var/lib/clamav/** rwk,
   /tmp/** rwk,
-  /dev/null rw,
+  /dev/null rwk,
 
   include if exists <local/usr.libexec.lite-nas.antivirus-updater>
 }

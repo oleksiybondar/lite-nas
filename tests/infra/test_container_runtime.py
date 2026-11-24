@@ -157,6 +157,84 @@ assert actual == expected, f'Antivirus process identity/capabilities = {actual!r
 
 
 @pytest.mark.infra
+@pytest.mark.Antivirus
+def test_antivirus_service_user_can_query_updater_through_sudo(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: the Antivirus account can query the host updater through sudo.
+
+    Preparation:
+    - The Antivirus container and updater systemd unit are running on the host.
+
+    Action:
+    - Run the permitted system-scope updater state query as the mapped service identity.
+
+    Expected result:
+    - The host systemd query succeeds without a password prompt.
+    """
+    script = """import subprocess
+with open('/etc/lite-nas/antivirus.env', encoding='utf-8') as env_file:
+    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
+uid = values['ANTIVIRUS_UID']
+gid = values['ANTIVIRUS_GID']
+if not all(value.isascii() and value.isdigit() for value in (uid, gid)):
+    raise ValueError('Antivirus UID and GID must be decimal integers')
+subprocess.run(
+    [
+        'docker', 'exec', '--user', f'{uid}:{gid}', 'lite-nas-antivirus',
+        '/usr/bin/sudo', '-n', '/usr/bin/systemctl', '--system', 'show',
+        '--property=ActiveState', '--value', 'lite-nas-antivirus-updater.service',
+    ],
+    check=True,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.PIPE,
+    text=True,
+)
+"""
+    cli_client.execute(f"python3 -c {shlex.quote(script)}")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.Antivirus
+def test_antivirus_container_mounts_host_systemd_runtime_marker(cli_client: CLIClient) -> None:
+    """Test case: Antivirus has the host systemd runtime marker mounted read-only.
+
+    Preparation:
+    - The Antivirus service is running with its systemd unit installed.
+
+    Action:
+    - Inspect the Antivirus container's bind mounts.
+
+    Expected result:
+    - The host systemd runtime directory is mounted read-only at the standard path.
+    """
+    cli_client.execute("docker inspect --format='{{json .HostConfig.Binds}}' lite-nas-antivirus")
+    cli_client.assert_output_contains("/run/systemd/system:/run/systemd/system:ro")
+
+
+@pytest.mark.infra
+@pytest.mark.Antivirus
+def test_antivirus_updater_sends_logs_to_journal(cli_client: CLIClient) -> None:
+    """Test case: the updater ignores its configured file log and uses the journal.
+
+    Preparation:
+    - The Antivirus updater systemd unit is installed.
+
+    Action:
+    - Check its FreshClam arguments for the file-log override and stdout output.
+
+    Expected result:
+    - FreshClam writes operational output to the journal without opening a log under `/var/log`.
+    """
+    unit_file = "/etc/systemd/system/lite-nas-antivirus-updater.service"
+    cli_client.execute(
+        f"grep -Fq -- '--log=/dev/null' {unit_file} && " f"grep -Fq -- '--stdout' {unit_file}"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
 @pytest.mark.Nginx
 def test_nginx_service_reload_can_signal_the_container(cli_client: CLIClient) -> None:
     """Test case: The Nginx service can reload its containerized master process.

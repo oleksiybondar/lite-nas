@@ -297,25 +297,32 @@ def test_apparmor_profile_is_in_enforce_mode(
 @pytest.mark.parametrize(
     "rule",
     [
+        pytest.param("  include <abstractions/authentication>", id="pam-authentication-helper"),
         pytest.param("  /etc/sudoers.d/ r,", id="sudoers-directory"),
+        pytest.param("  /etc/sudoers.d/** r,", id="sudoers-files"),
         pytest.param("  /etc/pam.d/sudo r,", id="sudo-pam-config"),
         pytest.param("  /etc/pam.d/other r,", id="other-pam-config"),
+        pytest.param("  /etc/pam.d/common-* r,", id="common-pam-configs"),
+        pytest.param("  /etc/login.defs r,", id="login-definitions"),
+        pytest.param("  /run/systemd/ r,", id="systemd-runtime-directory"),
+        pytest.param("  /run/systemd/system/ r,", id="systemd-runtime-marker"),
+        pytest.param("  /run/systemd/private rw,", id="systemd-private-socket"),
     ],
 )
-def test_antivirus_apparmor_allows_sudo_configuration_reads(
+def test_antivirus_apparmor_allows_sudo_pam_and_systemd_access(
     cli_client: CLIClient,
     rule: str,
 ) -> None:
-    """Test case: Antivirus AppArmor permits sudo's required configuration reads.
+    """Test case: Antivirus AppArmor permits sudo PAM and host systemd access.
 
     Preparation:
     - The LiteNAS package has installed the Antivirus container profile.
 
     Action:
-    - Check the installed profile for one required sudo configuration rule.
+    - Check the installed profile for one required sudoers, PAM, or systemd rule.
 
     Expected result:
-    - The profile includes the exact rule needed to read the sudoers directory or PAM file.
+    - The profile includes the required sudoers, PAM, or systemd rule.
     """
     cli_client.execute(
         f"grep -Fxq {shlex.quote(rule)} " "/etc/apparmor.d/usr.libexec.lite-nas.antivirus-container"
@@ -341,6 +348,27 @@ def test_antivirus_apparmor_allows_resolved_sudo_executable(cli_client: CLIClien
     cli_client.execute(
         "grep -Fxq '  /usr/bin/sudo.ws ix,' "
         "/etc/apparmor.d/usr.libexec.lite-nas.antivirus-container"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.Antivirus
+def test_antivirus_updater_apparmor_allows_null_log_lock(cli_client: CLIClient) -> None:
+    """Test case: Antivirus updater AppArmor permits FreshClam to lock its null log.
+
+    Preparation:
+    - The LiteNAS package has installed the Antivirus updater profile.
+
+    Action:
+    - Check the installed profile for read, write, and file-lock permission on `/dev/null`.
+
+    Expected result:
+    - FreshClam can initialize its logger without a host log-file mount.
+    """
+    cli_client.execute(
+        "grep -Fxq '  /dev/null rwk,' " "/etc/apparmor.d/usr.libexec.lite-nas.antivirus-updater"
     )
     cli_client.assert_exit_code(0)
 

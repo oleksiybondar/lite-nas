@@ -311,7 +311,7 @@ func runSignatureUpdateWorker(ctx context.Context, updates <-chan struct{}, serv
 			service.updateState = "updating"
 			service.mu.Unlock()
 			commandCtx, cancel := context.WithTimeout(ctx, signatureUpdateTimeout)
-			output, err := exec.CommandContext(commandCtx, sudoBinary, "-n", systemctlBinary, "start", "--no-block", updateUnitName).CombinedOutput()
+			output, err := exec.CommandContext(commandCtx, sudoBinary, "-n", systemctlBinary, "--system", "start", "--no-block", updateUnitName).CombinedOutput()
 			if err != nil {
 				err = fmt.Errorf("start signature updater: %w: %s", err, strings.TrimSpace(string(output)))
 			}
@@ -345,7 +345,7 @@ func waitForSignatureUpdate(ctx context.Context) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		output, err := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "show", "--property=ActiveState", "--value", updateUnitName).Output()
+		output, err := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "--system", "show", "--property=ActiveState", "--value", updateUnitName).Output()
 		if err != nil {
 			return err
 		}
@@ -354,7 +354,7 @@ func waitForSignatureUpdate(ctx context.Context) error {
 			return errors.New("FreshClam updater unit failed")
 		}
 		if state == "inactive" {
-			result, resultErr := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "show", "--property=Result", "--value", updateUnitName).Output()
+			result, resultErr := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "--system", "show", "--property=Result", "--value", updateUnitName).Output()
 			if resultErr != nil {
 				return resultErr
 			}

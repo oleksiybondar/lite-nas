@@ -11,7 +11,7 @@ source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 
 deploy.containerizedGoService.requireTools() {
 	local tool
-	for tool in apparmor_parser chmod chown cut dirname docker getent grep id install mktemp rm sed setfacl tr; do
+	for tool in apparmor_parser chmod chown cp cut dirname docker getent grep id install mktemp rm sed setfacl tr; do
 		log.requireCommand "$tool" "Install Docker, AppArmor, and ACL tooling." || return 1
 	done
 }
@@ -38,9 +38,10 @@ deploy.containerizedGoService.installImage() {
 			return 1
 		}
 		build_dir="$(mktemp -d)" || return 1
-		if ! docker build --tag lite-nas/lite-nas-base:1.0.0 \
-			--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
-			"$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
+		if ! cp -a -- "$(dirname "$dockerfile")/." "$build_dir/" ||
+			! docker build --tag lite-nas/lite-nas-base:1.0.0 \
+				--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
+				"$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
 			! install -m 0755 -- "$binary" "$build_dir/$binary_name" ||
 			! docker build --tag "$image" --file "$dockerfile" "$build_dir"; then
 			rm -rf -- "$build_dir"

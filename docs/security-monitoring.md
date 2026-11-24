@@ -358,11 +358,31 @@ The Antivirus AppArmor profile must allow both `/usr/bin/sudo` and
 `/usr/bin/sudo.ws` with inherited execution (`ix`). On systems where `sudo`
 resolves to `sudo.ws`, AppArmor reports the resolved executable path; omitting
 that exact rule blocks the update request before it can start the updater unit.
-The profile also grants read access to `/etc/pam.d/sudo` and
-`/etc/pam.d/other`, plus directory access to `/etc/sudoers.d/` while keeping
-the actual sudoers read permission limited to the Antivirus drop-in. Without
-these configuration permissions, AppArmor can make sudo abort during PAM
-initialization before the fixed command runs.
+The container mounts the host `/run/systemd/system` directory read-only because
+`systemctl` checks for this marker before connecting to the manager. It also
+mounts `/run/systemd/private` for the control connection; AppArmor permits
+read-only access to the marker and access to that socket. The sudoers rules
+allow only the fixed start and state-query commands for the updater unit. The
+updater remains a separate container with write access only to the host
+signature database.
+The profile also grants read access to `/etc/pam.d/sudo`, `/etc/pam.d/other`,
+all `/etc/pam.d/common-*` files as read-only, plus read-only access to the
+image-local `/etc/sudoers.d/` directory and its files. `sudo` reads the included
+directory, including its `README`, while loading its policy. The directory is
+not mounted from the host and is not writable by the service, so these AppArmor
+read rules do not grant permission to modify sudo policy. Without the required
+reads, AppArmor can make sudo abort before the fixed command runs.
+The authentication abstraction permits PAM's `unix_chkpwd` helper transition;
+the profile also grants read-only access to `/etc/login.defs`, which PAM reads
+during account validation.
+The image inserts an account-only `pam_succeed_if` exception for
+`lite-nas-antivirus` before the common account stack. The host service account
+remains locked; only the image-local, exact-command NOPASSWD sudoers rules can
+authorize its privileged operations. Host `/etc/shadow` is not mounted.
+The updater overrides FreshClam's configured file log with `/dev/null` and
+uses `--stdout`; this keeps the host-mounted configuration unchanged while
+sending updater output to the systemd journal. Its AppArmor profile allows the
+logger to lock `/dev/null` during initialization.
 The packaged profile is installed and reloaded during deployment.
 
 Change service settings under `/etc/lite-nas/`, then restart that unit. For Watchdog policy changes, keep

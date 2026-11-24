@@ -6,6 +6,7 @@ profile lite-nas-antivirus-container flags=(attach_disconnected,mediate_deleted)
   include <abstractions/lite-nas-go-base>
   include <abstractions/lite-nas-nats-client>
   include <abstractions/lite-nas-auth-client>
+  include <abstractions/authentication>
 
   capability dac_read_search,
   capability setgid,
@@ -24,9 +25,11 @@ profile lite-nas-antivirus-container flags=(attach_disconnected,mediate_deleted)
   /etc/sudo.conf r,
   /etc/sudoers r,
   /etc/sudoers.d/ r,
-  /etc/sudoers.d/lite-nas-antivirus r,
+  /etc/sudoers.d/** r,
   /etc/pam.d/sudo r,
   /etc/pam.d/other r,
+  /etc/pam.d/common-* r,
+  /etc/login.defs r,
   /usr/lib/sudo/** mr,
   /usr/libexec/sudo/** mr,
   /run/sudo/** rwk,
@@ -48,7 +51,9 @@ profile lite-nas-antivirus-container flags=(attach_disconnected,mediate_deleted)
   /mnt/host/**/ r,
   /mnt/host/** r,
   /proc/*/mountinfo r,
+  /run/systemd/ r,
   /run/systemd/private rw,
+  /run/systemd/system/ r,
   /var/log/ r,
   /var/log/antivirus.log rw,
   /tmp/ rw,

@@ -1,0 +1,4 @@
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/systemctl --system start --no-block lite-nas-antivirus-updater.service
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/systemctl --system show --property=ActiveState --value lite-nas-antivirus-updater.service
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/systemctl --system show --property=Result --value lite-nas-antivirus-updater.service
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/clamscan --recursive=yes --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0 --suppress-ok-results -- *
