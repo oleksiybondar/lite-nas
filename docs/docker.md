@@ -45,8 +45,9 @@ its successfully completed layers remain cached.
 
 The units also use `--read-only` to prevent normal writes to the container
 root filesystem. This does not make writable host mounts or Docker's storage
-itself immutable. AIDE and rsyslog remain host services; no per-container AIDE
-database or rsyslog daemon is needed. See [Security
+itself immutable. The AIDE package, its host configuration and database, USBGuard, and rsyslog
+remain host-managed; LiteNAS runs its AIDE integration and USBGuard client in
+containers. No per-container AIDE database or rsyslog daemon is needed. See [Security
 Hardening](./security-hardening.md) for the host and container control boundary.
 
 The application runs in the foreground. Each service image currently uses a
@@ -150,10 +151,14 @@ per-service Log Analysis rule drop-ins match explicit structured security
 audit events, not ordinary application errors.
 
 Systemd monitor, watchdog, and manager services still require a separate
-host-management design and are not containerized here. USBGuard and AIDE remain
-host services. Antivirus and its signature updater share a LiteNAS image with
-ClamAV preinstalled; the host retains the ClamAV configuration, account, and
-signature database as mounted state.
+host-management design and are not containerized here. The host retains AIDE
+and USBGuard packages: AIDE supplies host configuration/database paths while
+its LiteNAS checks run in the Integrity image, and USBGuard's daemon remains
+host-side while USB Manager runs the image-local client over its IPC socket.
+The deployment disables AIDE's independent scheduled checks, but does not
+remove either host package. Antivirus and its signature updater share a
+LiteNAS image with ClamAV preinstalled; the host retains the ClamAV
+configuration, account, and signature database as mounted state.
 
 Every Dockerized application has a host environment file referenced by its
 systemd unit. Deployment resolves the actual host service account UID and
@@ -264,6 +269,8 @@ application files daily and retains seven days of archives.
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
 | Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
+| Integrity / AIDE | Host `/` read-only at `/mnt/host` with `rslave`; `/etc/aide` read-only; `/var/lib/aide` writable; service config, credentials, and `lite-nas-integrity.log`; host network; `CAP_DAC_READ_SEARCH` | AIDE is installed in the image. `host_prefix` defaults to `/mnt/host` and is passed as AIDE's `root_prefix`; the bind target and configured prefix must remain aligned. `setpriv` maps the process to the dedicated host service UID/GID and required groups. AIDE's database remains host state; the host package is retained and its standalone timer is disabled. |
+| USB Manager | Host `/run/usbguard/ipc.sock` writable socket mount; service config, transport identity, token verification certificate, and `usb-manager.log`; host network | The host `usbguard.service` and package remain installed and active. The image contains the USBGuard client and invokes it only through the service's fixed command construction and image-local sudoers policy. The manager runs with its mapped non-root host identity; its successful device changes are reported through Security Logging Manager, while Log Analysis selects only explicit authorization-denial audit records. |
 
 Unit mounts are listed above; exceptional writable resources and host
 privileges must also be documented beside their `ExecStart` declarations.
@@ -278,6 +285,16 @@ root, and the capability cannot write through DAC-protected paths. The
 container root filesystem is read-only and AppArmor restricts host access.
 Do not set Docker's `no-new-privileges` option for this service: its fixed
 sudoers rules must elevate only the scanner and updater-control commands.
+
+Integrity and USB Manager also use `/usr/bin/setpriv` as a short-lived root
+entrypoint, then run their Go applications under the generated host UID/GID.
+Integrity retains only `CAP_DAC_READ_SEARCH` so AIDE can read protected host
+files and metadata; USB Manager retains only the UID/GID transition
+capabilities and accesses the host USBGuard socket as its owner. Their
+sudoers policies are image-local, and no host AIDE or USBGuard package is
+removed. Docker's `no-new-privileges` option must remain unset inside these
+containers because their fixed image-local sudoers rules invoke the required
+privileged tools.
 
 ## Host identity and access
 
@@ -335,6 +352,8 @@ from an older installation may have the wrong owner.
 | System Metrics | `lite-nas-system-metrics` | Primary service group; additional `lite-nas` |
 | Network Metrics | `lite-nas-network-metrics` | Primary service group; additional `lite-nas` |
 | Log Analysis | `lite-nas-log-analysis` | Primary service group; additional `lite-nas` and `adm` for its socket; read ACL on the auth-identity root CA |
+| Integrity | `lite-nas-integrity` | Primary service group; additional `lite-nas` and `lite-nas-security` |
+| USB Manager | `lite-nas-usb-manager` | Primary service group; additional `lite-nas` |
 
 The systemd units launch the Docker CLI as root so it can reach the host daemon.
 The `--user` option determines the service process identity inside the

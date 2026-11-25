@@ -64,6 +64,22 @@ func TestSampleRulesSelectSecurityRecords(t *testing.T) {
 			message: "<132>1 2026-10-25T08:26:06Z nas antivirus - - - antivirus scan incomplete",
 		},
 		{
+			name: "integrity authorization denial", rule: "container_litenas_integrity_authorization_denied", want: true,
+			message: "<132>1 2026-10-25T08:26:06Z nas lite-nas-integrity - - - security_audit event=authorization_denied",
+		},
+		{
+			name: "integrity ordinary AIDE warning", rule: "container_litenas_integrity_authorization_denied", want: false,
+			message: "<132>1 2026-10-25T08:26:06Z nas lite-nas-integrity - - - baseline regeneration failed",
+		},
+		{
+			name: "USB Manager authorization denial", rule: "container_usb_manager_authorization_denied", want: true,
+			message: "<132>1 2026-10-25T08:26:06Z nas lite-nas-usb-manager - - - security_audit event=authorization_denied",
+		},
+		{
+			name: "USB Manager ordinary command failure", rule: "container_usb_manager_authorization_denied", want: false,
+			message: "<132>1 2026-10-25T08:26:06Z nas lite-nas-usb-manager - - - usbguard list-devices failed",
+		},
+		{
 			name: "sudo password failure", rule: "pam_password_guessing", want: true,
 			message: "pam_unix(sudo:auth): authentication failure; logname=alice uid=1001 euid=0 tty=/dev/pts/1 ruser=alice rhost=  user=alice",
 		},

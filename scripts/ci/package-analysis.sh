@@ -89,7 +89,7 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor litenas-integrity mount-monitor system-service-monitor service-watchdog services-manager session-manager journal-manager usb-manager log-analysis network-security operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor system-service-monitor service-watchdog services-manager session-manager journal-manager log-analysis network-security operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -98,6 +98,8 @@ create_systemd_validation_root() {
 	chmod 0755 "$systemd_root/usr/bin/true"
 	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/docker"
 	chmod 0755 "$systemd_root/usr/bin/docker"
+	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/test"
+	chmod 0755 "$systemd_root/usr/bin/test"
 
 	printf '[Unit]\nDescription=NATS server validation stub\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' \
 		>"$systemd_root/etc/systemd/system/nats-server.service"
@@ -121,10 +123,15 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 (
 	profile_cache="$(mktemp -d)"
 	trap 'rm -rf "$profile_cache"' EXIT
-	for manager in services-manager session-manager journal-manager usb-manager; do
+	for manager in services-manager session-manager journal-manager; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/usr.libexec.lite-nas.$manager"
+	done
+	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container; do
+		apparmor_parser -Q -W -L "$profile_cache" \
+			-I configs/etc/apparmor.d -I /etc/apparmor.d \
+			"configs/etc/apparmor.d/$profile"
 	done
 )
 log.popTask

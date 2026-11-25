@@ -784,6 +784,10 @@ if [ ! -f "$users_manager_binary_path" ]; then
 	log.error "Missing users-manager binary: $users_manager_binary_path"
 	exit 1
 fi
+if [ ! -f "$usb_manager_binary_path" ]; then
+	log.error "Missing usb-manager binary: $usb_manager_binary_path"
+	exit 1
+fi
 docker_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/docker-manager-image.tar"
 mkdir -p -- "$(dirname -- "$docker_manager_image_archive_path")"
 docker_manager_image_build_dir="$(mktemp -d)"
@@ -853,6 +857,25 @@ docker build --platform "linux/$package_arch" --tag lite-nas/users-manager:local
 	--file "$LITE_NAS_REPO_ROOT/docker/users-manager/Dockerfile" "$users_manager_image_build_dir"
 docker save --output "$users_manager_image_archive_path" lite-nas/users-manager:local
 rm -rf "$users_manager_image_build_dir"
+
+for containerized_service in litenas-integrity usb-manager; do
+	if [ "$containerized_service" = litenas-integrity ]; then
+		containerized_binary_path="$litenas_integrity_binary_path"
+	else
+		containerized_binary_path="$usb_manager_binary_path"
+	fi
+	containerized_image_archive_path="$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar"
+	containerized_image_build_dir="$(mktemp -d)"
+	if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/$containerized_service/." "$containerized_image_build_dir/" ||
+		! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_service" ||
+		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:local" \
+			--file "$LITE_NAS_REPO_ROOT/docker/$containerized_service/Dockerfile" "$containerized_image_build_dir" ||
+		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:local"; then
+		rm -rf -- "$containerized_image_build_dir"
+		exit 1
+	fi
+	rm -rf -- "$containerized_image_build_dir"
+done
 
 for containerized_service in \
 	system-email-notifier \
@@ -1028,6 +1051,11 @@ install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lit
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
 install -D -m 0644 -- "$antivirus_image_archive_path" "$package_root/usr/libexec/lite-nas/antivirus-image.tar"
+for containerized_service in litenas-integrity usb-manager; do
+	install -D -m 0644 -- \
+		"$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar" \
+		"$package_root/usr/libexec/lite-nas/${containerized_service}-image.tar"
+done
 for containerized_service in \
 	system-email-notifier \
 	security-email-notifier \
@@ -1047,13 +1075,10 @@ install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/li
 install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/users-manager-image.tar"
 install -D -m 0755 "$session_manager_binary_path" "$package_root/usr/libexec/lite-nas/session-manager"
 install -D -m 0755 "$journal_manager_binary_path" "$package_root/usr/libexec/lite-nas/journal-manager"
-install -D -m 0755 "$usb_manager_binary_path" "$package_root/usr/libexec/lite-nas/usb-manager"
 install -D -m 0755 "$network_security_binary_path" "$package_root/usr/libexec/lite-nas/network-security"
 install -D -m 0755 "$security_automation_binary_path" "$package_root/usr/libexec/lite-nas/security-automation"
 install -D -m 0755 "$operational_safety_automation_binary_path" "$package_root/usr/libexec/lite-nas/operational-safety-automation"
 install -D -m 0755 "$security_automation_cli_binary_path" "$package_root/usr/libexec/lite-nas/security-automation-cli"
-install -D -m 0755 "$litenas_integrity_binary_path" \
-	"$package_root/usr/libexec/lite-nas/litenas-integrity"
 package.copyTree "$admin_panel_assets_path" \
 	"$package_root/usr/libexec/lite-nas/admin-panel-assets"
 adminPanelAssets.installFlat \
@@ -1089,7 +1114,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/disk-metrics" \
 	"$package_root/usr/libexec/lite-nas/service-metrics" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
-	"$package_root/usr/libexec/lite-nas/litenas-integrity" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \
 	"$package_root/usr/libexec/lite-nas/system-service-monitor" \
 	"$package_root/usr/libexec/lite-nas/service-watchdog" \
@@ -1098,7 +1122,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/users-manager" \
 	"$package_root/usr/libexec/lite-nas/session-manager" \
 	"$package_root/usr/libexec/lite-nas/journal-manager" \
-	"$package_root/usr/libexec/lite-nas/usb-manager" \
 	"$package_root/usr/libexec/lite-nas/network-security" \
 	"$package_root/usr/libexec/lite-nas/security-automation" \
 	"$package_root/usr/libexec/lite-nas/operational-safety-automation" \

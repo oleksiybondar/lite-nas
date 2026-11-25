@@ -1,18 +1,56 @@
 [Unit]
 Description=LiteNAS USBGuard manager
 AssertSecurity=apparmor
-After=network-online.target nats-server.service usbguard.service lite-nas-before-startup.service
-Requires=nats-server.service usbguard.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+BindsTo=usbguard.service
+PartOf=usbguard.service
+After=docker.service network-online.target nats-server.service usbguard.service lite-nas-before-startup.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
+Wants=network-online.target lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
 
 [Service]
 Type=simple
-User=lite-nas-usb-manager
-Group=lite-nas-usb-manager
-ExecStart=/usr/libexec/lite-nas/usb-manager
-AppArmorProfile=/usr/libexec/lite-nas/usb-manager
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/usb-manager.env
+ExecStartPre=/usr/bin/test -S /run/usbguard/ipc.sock
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-usb-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-usb-manager-container \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
+    --group-add=${USB_MANAGER_LITE_NAS_GID} \
+    --volume /etc/lite-nas/usb-manager.conf:/etc/lite-nas/usb-manager.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-usb-manager:/etc/lite-nas/certificates/transport/lite-nas-usb-manager:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --volume /run/usbguard/ipc.sock:/run/usbguard/ipc.sock:rw \
+    --volume /var/log/lite-nas/usb-manager.log:/var/log/usb-manager.log:rw \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    --tmpfs /var/lib/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    --tmpfs /var/db/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    ${USB_MANAGER_IMAGE} \
+    --reuid=${USB_MANAGER_UID} \
+    --regid=${USB_MANAGER_GID} \
+    --groups=${USB_MANAGER_LITE_NAS_GID} \
+    -- \
+    /usr/libexec/lite-nas/usb-manager
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-usb-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-usb-manager
 Restart=on-failure
 RestartSec=5s
-NoNewPrivileges=no
+NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
@@ -33,11 +71,10 @@ IPAddressAllow=::1
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadWritePaths=/var/log/lite-nas/usb-manager.log -/run/sudo -/var/lib/sudo -/var/db/sudo
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

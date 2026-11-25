@@ -11,11 +11,12 @@ source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 
 deploy.containerizedGoService.requireTools() {
 	local tool
-	for tool in apparmor_parser chmod chown cp cut dirname docker getent grep id install mktemp rm sed setfacl tr; do
+	for tool in apparmor_parser basename chmod chown cp cut dirname docker getent grep id install mktemp rm sed setfacl tr; do
 		log.requireCommand "$tool" "Install Docker, AppArmor, and ACL tooling." || return 1
 	done
 }
 
+# Build or load the final image from a binary or packaged archive, then verify its identity.
 deploy.containerizedGoService.installImage() {
 	local binary="$1" image="$2" dockerfile="$3" binary_name="$4" archive="${5:-}" build_dir
 	local image_user image_origin
@@ -58,6 +59,7 @@ deploy.containerizedGoService.installImage() {
 	deploy.refreshDockerAideRules || return 1
 }
 
+# Install and load the named container AppArmor profile from repository policy.
 deploy.containerizedGoService.installProfile() {
 	local profile="$1"
 	local source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/$profile"
@@ -72,6 +74,7 @@ deploy.containerizedGoService.installProfile() {
 	fi
 }
 
+# Remove a regular legacy host executable; validation mode leaves host state untouched.
 deploy.containerizedGoService.removeHostBinary() {
 	local binary="$1"
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
@@ -91,6 +94,40 @@ deploy.containerizedGoService.removeHostBinary() {
 	rm -f -- "$binary"
 }
 
+# Remove a regular legacy host policy file without following symlinks.
+deploy.containerizedGoService.removeHostFile() {
+	local path="$1"
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
+	if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+		log.error "Refusing to remove a non-regular legacy file: $path"
+		return 1
+	fi
+	rm -f -- "$path"
+}
+
+# Unload and remove the old host-executable profile before replacing its service.
+deploy.containerizedGoService.removeLegacyProfile() {
+	local profile_file="$1" profile_name="$2"
+	local loaded_profiles=/sys/kernel/security/apparmor/profiles
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
+	if [ ! -e "$profile_file" ] && [ ! -L "$profile_file" ]; then
+		return 0
+	fi
+	if [ -L "$profile_file" ] || [ ! -f "$profile_file" ]; then
+		log.error "Refusing to remove a non-regular legacy AppArmor profile: $profile_file"
+		return 1
+	fi
+	if [ -r "$loaded_profiles" ] && grep -Fq "$profile_name " "$loaded_profiles"; then
+		apparmor_parser -R "$profile_file" || return 1
+	fi
+	rm -f -- "$profile_file"
+}
+
+# Create the single host log file with runtime ownership and rsyslog read access.
 deploy.containerizedGoService.prepareLogTarget() {
 	local user="$1" group="$2" directory="$3" file="$4" legacy_file="${5:-}"
 	local uid gid
@@ -126,6 +163,7 @@ deploy.containerizedGoService.prepareLogTarget() {
 	fi
 }
 
+# Generate the host UID/GID and required supplementary GIDs consumed by systemd.
 deploy.containerizedGoService.installEnvironment() {
 	local user="$1" group="$2" env_file="$3" prefix="$4" image="$5"
 	shift 5
@@ -153,6 +191,60 @@ deploy.containerizedGoService.installEnvironment() {
 	printf '%b' "$output" | install -D -m 0600 /dev/stdin "$env_file"
 }
 
+# Install one service's packaged rules and the shared rsyslog/AppArmor inputs.
+deploy.containerizedGoService.installLogAnalysisDropIn() {
+	local source="$1"
+	local target
+	local rules_user=lite-nas-log-analysis
+	local rsyslog_source="$LITE_NAS_REPO_ROOT/configs/etc/rsyslog.d/30-lite-nas-log-analysis.conf"
+	local rsyslog_target=/etc/rsyslog.d/30-lite-nas-log-analysis.conf
+	local apparmor_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis"
+	local apparmor_target=/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis
+	target="/etc/lite-nas/log-analysis/rules.d/$(basename "$source")"
+
+	if [ ! -f "$source" ] || [ ! -f "$rsyslog_source" ] || [ ! -f "$apparmor_source" ]; then
+		log.error "Missing Log Analysis forwarding or rule input."
+		return 1
+	fi
+	install -D -m 0644 "$rsyslog_source" "$rsyslog_target" || return 1
+	install -D -m 0644 "$apparmor_source" "$apparmor_target" || return 1
+	if ! getent passwd "$rules_user" >/dev/null; then
+		return 0
+	fi
+	install -d -m 0750 -o "$rules_user" -g lite-nas "$(dirname "$target")" || return 1
+	if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+		log.error "Expected a regular Log Analysis rule drop-in: $target"
+		return 1
+	fi
+	if [ ! -e "$target" ]; then
+		install -m 0640 -o "$rules_user" -g lite-nas "$source" "$target" || return 1
+	else
+		chown "$rules_user:lite-nas" "$target" || return 1
+		chmod 0640 "$target" || return 1
+	fi
+}
+
+# Validate rules and reload Log Analysis, rsyslog, and its active AppArmor policy.
+deploy.containerizedGoService.activateLogAnalysisForwarding() {
+	local profiles=/sys/kernel/security/apparmor/profiles
+	local rsyslog_profile=/etc/apparmor.d/usr.sbin.rsyslogd
+
+	if ! deploy.hasUsableSystemd; then
+		log.warn "Systemd is unavailable; skipping Log Analysis forwarding activation."
+		return 0
+	fi
+	log.requireCommand rsyslogd "Install rsyslog and retry." || return 1
+	if systemctl cat lite-nas-log-analysis.service >/dev/null 2>&1; then
+		systemctl try-restart lite-nas-log-analysis.service || return 1
+	fi
+	rsyslogd -N1 >/dev/null || return 1
+	if [ -r "$profiles" ] && [ -f "$rsyslog_profile" ] && grep -q '^rsyslogd ' "$profiles"; then
+		apparmor_parser -r -T -W "$rsyslog_profile" || return 1
+	fi
+	systemctl restart rsyslog.service
+}
+
+# Migrate only known legacy config values to the container's fixed mount paths.
 deploy.containerizedGoService.setConfigValue() {
 	local config_file="$1" section="$2" key="$3" value="$4" legacy_value="$5"
 	local previous_container_value="/var/logs/${value##*/}"

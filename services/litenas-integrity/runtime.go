@@ -43,6 +43,7 @@ const (
 	maxEventCounter       = uint64(99_999_999)
 	maxAlertMessageLen    = 256
 	maxTriggerValueLen    = 512
+	aideRootPrefixOption  = "--before=root_prefix="
 	sudoBinary            = "/usr/bin/sudo"
 	aideBinary            = "/usr/bin/aide"
 	aideConfigPath        = "/etc/aide/aide.conf"
@@ -118,12 +119,13 @@ type checkResult struct {
 // integrityService owns the scheduled AIDE runtime loop, active alert cache,
 // and privileged baseline-regeneration behavior.
 type integrityService struct {
-	client    messaging.Client
-	logger    sharedlogger.Logger
-	validator *validator.Validate
-	runner    commandRunner
-	clock     func() time.Time
-	tasks     *backgroundtasks.Manager
+	client     messaging.Client
+	logger     sharedlogger.Logger
+	validator  *validator.Validate
+	runner     commandRunner
+	hostPrefix string
+	clock      func() time.Time
+	tasks      *backgroundtasks.Manager
 
 	mu      sync.Mutex
 	active  *activeIncident
@@ -156,7 +158,7 @@ func runWithDependencies(
 		infra.AuthTokenManager,
 		loggingmanagerauth.InjectAlertAccessToken,
 	)
-	service := newIntegrityService(alertClient, infra.Logger)
+	service := newIntegrityService(alertClient, infra.Logger, infra.Config.AIDE.HostPrefix)
 	// The task-result dispatcher produces results; reportIntegrityChecks consumes them.
 	// Runtime closes this bounded queue after the dispatcher has drained manager results.
 	taskResults := make(chan checkResult, maxTaskResultQueue)
@@ -274,14 +276,15 @@ func (service *integrityService) applyReportedCheckResult(ctx context.Context, r
 
 // newIntegrityService constructs the core runtime state for scheduled checks
 // and privileged RPC handling.
-func newIntegrityService(client messaging.Client, log sharedlogger.Logger) *integrityService {
+func newIntegrityService(client messaging.Client, log sharedlogger.Logger, hostPrefix string) *integrityService {
 	return &integrityService{
-		client:    client,
-		logger:    log,
-		validator: validator.New(validator.WithRequiredStructEnabled()),
-		runner:    execCommandRunner{},
-		clock:     time.Now,
-		counter:   initialEventCounter(time.Now()),
+		client:     client,
+		logger:     log,
+		validator:  validator.New(validator.WithRequiredStructEnabled()),
+		runner:     execCommandRunner{},
+		hostPrefix: hostPrefix,
+		clock:      time.Now,
+		counter:    initialEventCounter(time.Now()),
 	}
 }
 
@@ -309,6 +312,7 @@ func (service *integrityService) handleInfo(ctx context.Context, envelope messag
 		return nil, errors.New("invalid integrity info request")
 	}
 	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.InfoResponse{}, err
 	}
 	response := litenasintegritycontract.InfoResponse{BaselinePath: aideDatabasePath}
@@ -341,6 +345,7 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 	}
 	username, err := service.authorizeBaselineRequest(ctx, request.AccessToken)
 	if err != nil {
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.StartBaselineResponse{}, err
 	}
 	if service.tasks == nil {
@@ -367,7 +372,7 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 // database before the task is reported as successful.
 func (service *integrityService) baselineGenerationSpec() backgroundtasks.CommandSpec {
 	return backgroundtasks.CommandSpec{
-		Name: sudoBinary, Args: []string{aideBinary, "--config=" + aideConfigPath, "--init"}, OutputLimit: 1 << 20,
+		Name: sudoBinary, Args: service.aideCommandArgs("--init"), OutputLimit: 1 << 20,
 		AfterSuccess: func() error {
 			ctx := context.Background()
 			if err := service.replaceActiveDatabase(ctx); err != nil {
@@ -392,6 +397,7 @@ func (service *integrityService) handleStartCheckTask(ctx context.Context, envel
 		return nil, errors.New("invalid integrity check request")
 	}
 	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.StartCheckResponse{}, err
 	}
 	if service.tasks == nil {
@@ -411,6 +417,7 @@ func (service *integrityService) handleRetryCheckTask(ctx context.Context, envel
 		return nil, errors.New("invalid integrity task request")
 	}
 	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.TaskRetryResponse{}, err
 	}
 	if service.tasks == nil {
@@ -430,6 +437,7 @@ func (service *integrityService) handleCheckTaskStatus(ctx context.Context, enve
 		return nil, errors.New("invalid integrity task request")
 	}
 	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.TaskStatusResponse{}, err
 	}
 	if service.tasks == nil {
@@ -444,7 +452,7 @@ func (service *integrityService) handleCheckTaskStatus(ctx context.Context, enve
 
 // integrityCheckSpec binds AIDE execution to existing integrity alert reporting.
 func (service *integrityService) integrityCheckSpec() backgroundtasks.CommandSpec {
-	return backgroundtasks.CommandSpec{Name: sudoBinary, Args: []string{aideBinary, "--config=" + aideConfigPath, "--check"}, OutputLimit: 1 << 20}
+	return backgroundtasks.CommandSpec{Name: sudoBinary, Args: service.aideCommandArgs("--check"), OutputLimit: 1 << 20}
 }
 
 // forwardIntegrityTaskResults maps manager snapshots onto the reporter's bounded result channel.
@@ -550,7 +558,7 @@ func (service *integrityService) handleRegenerateBaselineRPC(ctx context.Context
 	}
 
 	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
-		service.logger.Warn("baseline regeneration denied", "error", err)
+		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.RegenerateBaselineResponse{OK: false}, nil
 	}
 
@@ -560,6 +568,16 @@ func (service *integrityService) handleRegenerateBaselineRPC(ctx context.Context
 	}
 
 	return litenasintegritycontract.RegenerateBaselineResponse{OK: true}, nil
+}
+
+// logBaselineAuthorizationFailure distinguishes denied callers from failed
+// authorization dependencies without recording access tokens or request data.
+func (service *integrityService) logBaselineAuthorizationFailure(err error) {
+	if errors.Is(err, errUnauthorized) {
+		service.logger.Warn("security_audit event=authorization_denied")
+		return
+	}
+	service.logger.Error("baseline authorization check failed", "error", err)
 }
 
 // authorizeBaselineRequest validates the submitted human access token and
@@ -652,7 +670,17 @@ func (service *integrityService) runAIDECommand(ctx context.Context, subcommand 
 	if subcommand != "--check" && subcommand != "--init" {
 		return nil, errors.New("unsupported AIDE subcommand")
 	}
-	return service.runner.CombinedOutput(ctx, sudoBinary, aideBinary, "--config="+aideConfigPath, subcommand)
+	return service.runner.CombinedOutput(ctx, sudoBinary, service.aideCommandArgs(subcommand)...)
+}
+
+// aideCommandArgs builds the fixed AIDE argument vector with the configured host root prefix.
+func (service *integrityService) aideCommandArgs(subcommand string) []string {
+	return []string{
+		aideBinary,
+		"--config=" + aideConfigPath,
+		aideRootPrefixOption + service.hostPrefix,
+		subcommand,
+	}
 }
 
 // replaceActiveDatabase promotes the generated `.new` AIDE database into the

@@ -26,4 +26,6 @@
 /var/log/lite-nas/network-metrics.log r,
 /var/log/lite-nas/log-analysis.log r,
 /var/log/lite-nas/antivirus.log r,
+/var/log/lite-nas/lite-nas-integrity.log r,
+/var/log/lite-nas/usb-manager.log r,
 unix (create, connect, send, getattr, getopt, setopt) type=dgram,

@@ -1,18 +1,61 @@
 [Unit]
 Description=LiteNAS integrity service
-After=network-online.target nats-server.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-integrity
-Group=lite-nas-integrity
-ExecStart=/usr/libexec/lite-nas/litenas-integrity
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/litenas-integrity.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-integrity \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CAP_DAC_READ_SEARCH \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-litenas-integrity-container \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
+    --group-add=${LITENAS_INTEGRITY_LITE_NAS_GID} \
+    --group-add=${LITENAS_INTEGRITY_LITE_NAS_SECURITY_GID} \
+    --volume /etc/lite-nas/litenas-integrity.conf:/etc/lite-nas/litenas-integrity.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-integrity:/etc/lite-nas/certificates/transport/lite-nas-integrity:ro \
+    --volume /etc/lite-nas/certificates/identities/root-ca.crt:/etc/lite-nas/certificates/identities/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/identities/lite-nas-integrity:/etc/lite-nas/certificates/identities/lite-nas-integrity:ro \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --volume /etc/aide:/etc/aide:ro \
+    --volume /var/lib/aide:/var/lib/aide:rw \
+    --volume /:/mnt/host:ro,rslave \
+    --volume /var/log/lite-nas/lite-nas-integrity.log:/var/log/lite-nas-integrity.log:rw \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    --tmpfs /var/lib/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    --tmpfs /var/db/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
+    ${LITENAS_INTEGRITY_IMAGE} \
+    --ambient-caps=+dac_read_search \
+    --inh-caps=+dac_read_search \
+    --reuid=${LITENAS_INTEGRITY_UID} \
+    --regid=${LITENAS_INTEGRITY_GID} \
+    --groups=${LITENAS_INTEGRITY_LITE_NAS_GID},${LITENAS_INTEGRITY_LITE_NAS_SECURITY_GID} \
+    -- \
+    /usr/libexec/lite-nas/litenas-integrity
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-integrity
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-integrity
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
-NoNewPrivileges=no
+NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
@@ -33,12 +76,10 @@ IPAddressAllow=::1
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_READ_SEARCH
-AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=
+AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas/litenas-integrity.conf /etc/lite-nas/certificates/transport /etc/lite-nas/certificates/identities
-ReadWritePaths=/var/log/lite-nas/lite-nas-integrity.log /var/lib/aide
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

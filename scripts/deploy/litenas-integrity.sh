@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_INTEGRITY_SERVICE_NAME="${LITE_NAS_INTEGRITY_SERVICE_NAME:-lite-nas-integrity}"
 readonly LITE_NAS_INTEGRITY_RUNTIME_USER="${LITE_NAS_INTEGRITY_RUNTIME_USER:-lite-nas-integrity}"
@@ -12,13 +14,15 @@ readonly LITE_NAS_INTEGRITY_IDENTITY_CERT_USER="${LITE_NAS_INTEGRITY_IDENTITY_CE
 readonly LITE_NAS_INTEGRITY_CONFIG_GROUP="${LITE_NAS_GROUP:-lite-nas}"
 readonly LITE_NAS_INTEGRITY_SECURITY_GROUP="${LITE_NAS_SECURITY_GROUP:-lite-nas-security}"
 readonly LITE_NAS_INTEGRITY_BINARY_TARGET="${LITE_NAS_INTEGRITY_BINARY_TARGET:-/usr/libexec/lite-nas/litenas-integrity}"
+readonly LITE_NAS_INTEGRITY_IMAGE="${LITE_NAS_INTEGRITY_IMAGE:-lite-nas/litenas-integrity:local}"
+readonly LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="${LITE_NAS_INTEGRITY_IMAGE_ARCHIVE:-}"
+readonly LITE_NAS_INTEGRITY_PROFILE="${LITE_NAS_INTEGRITY_PROFILE:-lite-nas-litenas-integrity-container}"
+readonly LITE_NAS_INTEGRITY_ENV_FILE="${LITE_NAS_INTEGRITY_ENV_FILE:-/etc/lite-nas/litenas-integrity.env}"
 readonly LITE_NAS_INTEGRITY_CONFIG_DIR="${LITE_NAS_CONFIG_DIR:-/etc/lite-nas}"
 readonly LITE_NAS_INTEGRITY_CONFIG_SOURCE="${LITE_NAS_INTEGRITY_CONFIG_SOURCE:-$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/litenas-integrity.conf}"
 readonly LITE_NAS_INTEGRITY_CONFIG_TARGET="${LITE_NAS_INTEGRITY_CONFIG_TARGET:-$LITE_NAS_INTEGRITY_CONFIG_DIR/litenas-integrity.conf}"
 readonly LITE_NAS_INTEGRITY_UNIT_TEMPLATE="${LITE_NAS_INTEGRITY_UNIT_TEMPLATE:-$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-integrity.service}"
 readonly LITE_NAS_INTEGRITY_UNIT_TARGET="${LITE_NAS_INTEGRITY_UNIT_TARGET:-/etc/systemd/system/lite-nas-integrity.service}"
-readonly LITE_NAS_INTEGRITY_SUDOERS_TEMPLATE="${LITE_NAS_INTEGRITY_SUDOERS_TEMPLATE:-$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-integrity}"
-readonly LITE_NAS_INTEGRITY_SUDOERS_TARGET="${LITE_NAS_INTEGRITY_SUDOERS_TARGET:-/etc/sudoers.d/lite-nas-integrity}"
 readonly LITE_NAS_INTEGRITY_LOG_DIR="${LITE_NAS_INTEGRITY_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_INTEGRITY_LOG_FILE="${LITE_NAS_INTEGRITY_LOG_FILE:-$LITE_NAS_INTEGRITY_LOG_DIR/lite-nas-integrity.log}"
 
@@ -31,16 +35,15 @@ deploy.liteNASIntegrity.requireTools() {
 		groupadd
 		id
 		install
-		realpath
 		systemctl
 		useradd
 		usermod
-		visudo
 	)
 
 	for tool in "${tools[@]}"; do
 		log.requireCommand "$tool" "Install the required system tooling and retry."
 	done
+	deploy.containerizedGoService.requireTools
 }
 
 deploy.liteNASIntegrity.ensureGroup() {
@@ -80,26 +83,6 @@ deploy.liteNASIntegrity.ensureRuntimeUser() {
 		"$LITE_NAS_INTEGRITY_RUNTIME_USER"
 }
 
-deploy.liteNASIntegrity.installBinary() {
-	local source_binary="$1"
-	local target_dir
-
-	if [ ! -f "$source_binary" ]; then
-		log.error "Missing litenas-integrity binary: $source_binary"
-		exit 1
-	fi
-
-	target_dir="$(dirname "$LITE_NAS_INTEGRITY_BINARY_TARGET")"
-	install -d -m 0755 "$target_dir"
-
-	if [ "$(realpath "$source_binary")" = "$(realpath -m "$LITE_NAS_INTEGRITY_BINARY_TARGET")" ]; then
-		chmod 0755 "$LITE_NAS_INTEGRITY_BINARY_TARGET"
-		return 0
-	fi
-
-	install -m 0755 "$source_binary" "$LITE_NAS_INTEGRITY_BINARY_TARGET"
-}
-
 deploy.liteNASIntegrity.installConfig() {
 	if [ ! -f "$LITE_NAS_INTEGRITY_CONFIG_SOURCE" ]; then
 		log.error "Missing litenas-integrity config source: $LITE_NAS_INTEGRITY_CONFIG_SOURCE"
@@ -107,30 +90,30 @@ deploy.liteNASIntegrity.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_INTEGRITY_CONFIG_GROUP" "$LITE_NAS_INTEGRITY_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_INTEGRITY_CONFIG_SOURCE" "$LITE_NAS_INTEGRITY_CONFIG_TARGET" "$LITE_NAS_INTEGRITY_RUNTIME_USER" "$LITE_NAS_INTEGRITY_CONFIG_GROUP"
-}
-
-deploy.liteNASIntegrity.installSudoers() {
-	if [ ! -f "$LITE_NAS_INTEGRITY_SUDOERS_TEMPLATE" ]; then
-		log.error "Missing litenas-integrity sudoers template: $LITE_NAS_INTEGRITY_SUDOERS_TEMPLATE"
-		exit 1
-	fi
-
-	deploy.installSudoersTemplate "$LITE_NAS_INTEGRITY_SUDOERS_TEMPLATE" "$LITE_NAS_INTEGRITY_SUDOERS_TARGET"
+	deploy.installMergedConfig "$LITE_NAS_INTEGRITY_CONFIG_SOURCE" "$LITE_NAS_INTEGRITY_CONFIG_TARGET" "$LITE_NAS_INTEGRITY_RUNTIME_USER" "$LITE_NAS_INTEGRITY_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_INTEGRITY_CONFIG_TARGET" AIDE host_prefix \
+		/mnt/host / || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_INTEGRITY_CONFIG_TARGET" logging file_path \
+		/var/log/lite-nas-integrity.log /var/log/lite-nas/lite-nas-integrity.log || return 1
 }
 
 deploy.liteNASIntegrity.installLogTarget() {
-	install -d -m 0751 -o root -g "$LITE_NAS_INTEGRITY_CONFIG_GROUP" "$LITE_NAS_INTEGRITY_LOG_DIR"
+	deploy.containerizedGoService.prepareLogTarget \
+		"$LITE_NAS_INTEGRITY_RUNTIME_USER" \
+		"$LITE_NAS_INTEGRITY_RUNTIME_GROUP" \
+		"$LITE_NAS_INTEGRITY_LOG_DIR" \
+		"$LITE_NAS_INTEGRITY_LOG_FILE" || return 1
+}
 
-	if [ ! -f "$LITE_NAS_INTEGRITY_LOG_FILE" ]; then
-		install -m 0640 -o "$LITE_NAS_INTEGRITY_RUNTIME_USER" -g "$LITE_NAS_INTEGRITY_RUNTIME_GROUP" \
-			/dev/null \
-			"$LITE_NAS_INTEGRITY_LOG_FILE"
-		return 0
-	fi
-
-	chown "$LITE_NAS_INTEGRITY_RUNTIME_USER:$LITE_NAS_INTEGRITY_RUNTIME_GROUP" "$LITE_NAS_INTEGRITY_LOG_FILE"
-	chmod 0640 "$LITE_NAS_INTEGRITY_LOG_FILE"
+# Generate the host identity and supplementary GIDs used by the Integrity container.
+deploy.liteNASIntegrity.installEnvironment() {
+	deploy.containerizedGoService.installEnvironment \
+		"$LITE_NAS_INTEGRITY_RUNTIME_USER" \
+		"$LITE_NAS_INTEGRITY_RUNTIME_GROUP" \
+		"$LITE_NAS_INTEGRITY_ENV_FILE" LITENAS_INTEGRITY \
+		"$LITE_NAS_INTEGRITY_IMAGE" \
+		"$LITE_NAS_INTEGRITY_CONFIG_GROUP" \
+		"$LITE_NAS_INTEGRITY_SECURITY_GROUP"
 }
 
 # Grant the integrity service path traversal so it can stat root-owned AIDE
@@ -146,6 +129,9 @@ deploy.liteNASIntegrity.disableStandaloneAideChecks() {
 	local units=(dailyaidecheck.timer dailyaidecheck.service aidecheck.timer aidecheck.service)
 	local present_units=()
 
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
 	for unit in "${units[@]}"; do
 		if systemctl cat "$unit" >/dev/null 2>&1; then
 			present_units+=("$unit")
@@ -181,19 +167,35 @@ deploy.liteNASIntegrity.enableAndStart() {
 deploy.liteNASIntegrity.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
+	local image_archive="${3:-$LITE_NAS_INTEGRITY_IMAGE_ARCHIVE}"
 
+	deploy.liteNASIntegrity.requireTools || return 1
 	deploy.liteNASIntegrity.ensureRuntimeUser
 	deploy.liteNASIntegrity.ensureCertificates
-	deploy.liteNASIntegrity.installBinary "$source_binary"
-	deploy.liteNASIntegrity.installConfig
-	deploy.refreshDockerAideRules
-	deploy.liteNASIntegrity.installSudoers
-	deploy.liteNASIntegrity.installLogTarget
-	deploy.liteNASIntegrity.ensureAideMetadataAccess
-	deploy.liteNASIntegrity.installUnitFile
-	deploy.liteNASIntegrity.disableStandaloneAideChecks
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] &&
+		deploy.hasUsableSystemd &&
+		systemctl cat "$LITE_NAS_INTEGRITY_SERVICE_NAME.service" >/dev/null 2>&1; then
+		systemctl stop "$LITE_NAS_INTEGRITY_SERVICE_NAME.service" || return 1
+	fi
+	deploy.liteNASIntegrity.installConfig || return 1
+	deploy.liteNASIntegrity.installLogTarget || return 1
+	deploy.liteNASIntegrity.installEnvironment || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$LITE_NAS_INTEGRITY_IMAGE" \
+		"$LITE_NAS_REPO_ROOT/docker/litenas-integrity/Dockerfile" litenas-integrity "$image_archive" || return 1
+	deploy.containerizedGoService.removeLegacyProfile \
+		/etc/apparmor.d/usr.libexec.lite-nas.litenas-integrity \
+		usr.libexec.lite-nas.litenas-integrity || return 1
+	deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-integrity || return 1
+	deploy.containerizedGoService.installProfile "$LITE_NAS_INTEGRITY_PROFILE" || return 1
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_INTEGRITY_BINARY_TARGET" || return 1
+	deploy.liteNASIntegrity.ensureAideMetadataAccess || return 1
+	deploy.liteNASIntegrity.installUnitFile || return 1
+	deploy.liteNASIntegrity.disableStandaloneAideChecks || return 1
+	deploy.containerizedGoService.installLogAnalysisDropIn \
+		"$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d/litenas-integrity.json" || return 1
 
 	if [ "$should_start" = "1" ]; then
+		deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
 		deploy.liteNASIntegrity.enableAndStart
 		return 0
 	fi

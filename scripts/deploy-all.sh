@@ -79,6 +79,8 @@ source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/usb-manager.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/docker-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/zfs-manager.sh"
@@ -193,7 +195,7 @@ Options:
   --backup-restore-ui-assets PATH Install existing Backup and Restore Vite build output.
   --automation-ui-assets PATH Install existing Automation Vite build output.
   --resources-monitor-binary PATH Install an existing resources-monitor binary.
-  --litenas-integrity-binary PATH Install an existing litenas-integrity binary.
+  --litenas-integrity-binary PATH Use an existing binary to build the Integrity image.
   --mount-monitor-binary PATH Install an existing mount-monitor binary.
   --antivirus-binary PATH Install an existing antivirus binary.
   --system-service-monitor-binary PATH Install an existing system-service-monitor binary.
@@ -204,7 +206,7 @@ Options:
   --users-manager-binary PATH  Install an existing users-manager binary.
   --session-manager-binary PATH Install an existing session-manager binary.
   --journal-manager-binary PATH Install an existing journal-manager binary.
-  --usb-manager-binary PATH Install an existing usb-manager binary.
+  --usb-manager-binary PATH Use an existing binary to build the USB Manager image.
   --log-analysis-binary PATH Install an existing log-analysis binary.
   --network-security-binary PATH Install an existing network-security binary.
   --security-automation-binary PATH Install an existing security-automation binary.
@@ -1209,7 +1211,7 @@ deploy.hostManager.deploy "journal-manager" "$journal_manager_binary" "$should_s
 log.popTask
 
 log.pushTask "Deploying usb-manager service"
-deploy.hostManager.deploy "usb-manager" "$usb_manager_binary" "$should_start"
+deploy.usbManager.deploy "$usb_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying log-analysis service"

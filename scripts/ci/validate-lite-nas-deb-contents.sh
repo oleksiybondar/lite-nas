@@ -191,7 +191,10 @@ assert_cmd "process-metrics binary packaged" assert_executable usr/libexec/lite-
 assert_cmd "disk-metrics binary packaged" assert_executable usr/libexec/lite-nas/disk-metrics
 assert_cmd "service-metrics binary packaged" assert_executable usr/libexec/lite-nas/service-metrics
 assert_cmd "resources-monitor binary packaged" assert_executable usr/libexec/lite-nas/resources-monitor
-assert_cmd "litenas-integrity binary packaged" assert_executable usr/libexec/lite-nas/litenas-integrity
+assert_cmd "litenas-integrity image packaged" assert_file usr/libexec/lite-nas/litenas-integrity-image.tar
+assert_cmd "usb-manager image packaged" assert_file usr/libexec/lite-nas/usb-manager-image.tar
+assert_cmd "litenas-integrity host executable omitted" assert_file_absent usr/libexec/lite-nas/litenas-integrity
+assert_cmd "usb-manager host executable omitted" assert_file_absent usr/libexec/lite-nas/usb-manager
 for security_service in mount-monitor system-service-monitor service-watchdog log-analysis network-security; do
 	assert_cmd "$security_service config packaged" assert_file "$packaged_config_root/lite-nas/$security_service.conf"
 	assert_cmd "$security_service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$security_service.service"
@@ -212,7 +215,7 @@ assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_
 assert_cmd "mount-monitor binary packaged" assert_executable usr/libexec/lite-nas/mount-monitor
 assert_cmd "system-service-monitor binary packaged" assert_executable usr/libexec/lite-nas/system-service-monitor
 assert_cmd "service-watchdog binary packaged" assert_executable usr/libexec/lite-nas/service-watchdog
-for manager in services-manager session-manager journal-manager usb-manager; do
+for manager in services-manager session-manager journal-manager; do
 	assert_cmd "$manager binary packaged" assert_executable "usr/libexec/lite-nas/$manager"
 	assert_cmd "$manager config packaged" assert_file "$packaged_config_root/lite-nas/$manager.conf"
 	assert_cmd "$manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager.service"
@@ -221,6 +224,22 @@ for manager in services-manager session-manager journal-manager usb-manager; do
 	assert_cmd "$manager unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" 'AssertSecurity=apparmor'
 	assert_cmd "$manager unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" "AppArmorProfile=/usr/libexec/lite-nas/$manager"
 done
+assert_cmd "usb-manager config packaged" assert_file "$packaged_config_root/lite-nas/usb-manager.conf"
+assert_cmd "usb-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-usb-manager.service"
+assert_cmd "usb-manager container profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container"
+assert_cmd "usb-manager uses its host daemon socket" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
+	'--volume /run/usbguard/ipc.sock:/run/usbguard/ipc.sock:rw'
+assert_cmd "usb-manager host identity backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/usb-manager.conf" \
+	'path=/etc/lite-nas/usb-manager.env'
+assert_cmd "usb-manager log analysis rules packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/usb-manager.json"
+assert_cmd "usb-manager rsyslog tag packaged" \
+	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" \
+	'Tag="lite-nas-usb-manager"'
+assert_cmd "usb-manager legacy sudoers omitted" \
+	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-usb-manager"
 assert_cmd "journal-manager backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/journal-manager.conf"
 assert_cmd "before-startup script packaged" assert_file "$packaged_config_root/lite-nas/before-startup.sh"
 assert_cmd "before-startup unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-before-startup.service"
@@ -374,6 +393,14 @@ assert_cmd "service-metrics.conf packaged" assert_file "$packaged_config_root/li
 assert_cmd "network-metrics-cli.conf packaged" assert_file "$packaged_config_root/lite-nas/network-metrics-cli.conf"
 assert_cmd "resources-monitor.conf packaged" assert_file "$packaged_config_root/lite-nas/resources-monitor.conf"
 assert_cmd "litenas-integrity.conf packaged" assert_file "$packaged_config_root/lite-nas/litenas-integrity.conf"
+assert_cmd "litenas-integrity host identity backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/litenas-integrity.conf" \
+	'path=/etc/lite-nas/litenas-integrity.env'
+assert_cmd "litenas-integrity defaults to mounted host root" \
+	assert_file_contains "$packaged_config_root/lite-nas/litenas-integrity.conf" \
+	'host_prefix=/mnt/host'
+assert_cmd "litenas-integrity log analysis rules packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/litenas-integrity.json"
 assert_cmd "AIDE backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/aide.conf"
 assert_cmd "AIDE LiteNAS rule groups packaged" assert_file "$packaged_config_root/aide/aide.conf.d/00_litenas_integrity_groups"
 assert_cmd "AIDE home exclusion packaged" assert_file "$packaged_config_root/aide/aide.conf.d/01_litenas_exclude_home"
@@ -466,6 +493,12 @@ assert_cmd "service-metrics unit template packaged" assert_file "$packaged_confi
 assert_cmd "process-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-process-metrics.service"
 assert_cmd "zfs-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-zfs-metrics.service"
 assert_cmd "litenas-integrity unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-integrity.service"
+assert_cmd "litenas-integrity unit runs its container profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--security-opt=apparmor=lite-nas-litenas-integrity-container'
+assert_cmd "litenas-integrity mounts host root read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /:/mnt/host:ro,rslave'
 assert_cmd "file-service unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-file-service.service"
 assert_cmd "stream-service unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-stream-service.service"
 assert_cmd "stream-service unit runs as dedicated user" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'User=lite-nas-stream-service'
@@ -482,7 +515,17 @@ assert_cmd "rbac AppArmor profile packaged" assert_file "$packaged_config_root/a
 assert_cmd "system-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-metrics"
 assert_cmd "zfs-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics"
 assert_cmd "resources-monitor AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.resources-monitor"
-assert_cmd "litenas-integrity AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.litenas-integrity"
+assert_cmd "litenas-integrity container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container"
+assert_cmd "USB Manager container AppArmor profile backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" \
+	'path=/etc/apparmor.d/lite-nas-usb-manager-container'
+assert_cmd "Integrity container AppArmor profile backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" \
+	'path=/etc/apparmor.d/lite-nas-litenas-integrity-container'
+assert_cmd "USB Manager legacy host profile omitted" \
+	assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.usb-manager"
+assert_cmd "Integrity legacy host profile omitted" \
+	assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.litenas-integrity"
 assert_cmd "system-logging-manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-logging-manager"
 assert_cmd "security-logging-manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.security-logging-manager"
 assert_cmd "system-email-notifier AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-email-notifier"
@@ -551,7 +594,7 @@ assert_cmd "auth defaults to traceable conversation logging" assert_file_contain
 assert_cmd "file-service unit bounds sudo identity capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID'
 assert_cmd "zfs admin sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-zfs-adm"
 assert_cmd "rbac sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-rbac"
-assert_cmd "litenas-integrity sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-integrity"
+assert_cmd "litenas-integrity legacy sudoers omitted" assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-integrity"
 assert_cmd "file-writer sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-file-writer"
 assert_cmd "file-service sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-file-service-commands"
 assert_cmd "file-writer sudoers excludes root" assert_file_contains "$packaged_config_root/sudoers.d/lite-nas-file-writer" 'ALL=(ALL,!root,!#0) NOPASSWD: /usr/libexec/lite-nas/lite-nas-file-writer *'

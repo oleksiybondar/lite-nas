@@ -10,6 +10,7 @@ import (
 	serviceconfig "lite-nas/services/litenas-integrity/config"
 	servicemodules "lite-nas/services/litenas-integrity/modules"
 	backgroundtasks "lite-nas/shared/backgroundtasks"
+	sharedconfig "lite-nas/shared/config"
 	loggingmanagercontract "lite-nas/shared/contracts/loggingmanager"
 	sharedlogger "lite-nas/shared/logger"
 	sharedmodules "lite-nas/shared/modules"
@@ -216,6 +217,8 @@ func newPipelineTestInfra(t *testing.T) servicemodules.Infra {
 			AuthRefreshTimer: authTimer,
 			AuthRefreshTicks: authTicks,
 		},
-		Config: serviceconfig.Config{AIDE: serviceconfig.AIDEConfig{Schedule: time.Hour}},
+		Config: serviceconfig.Config{AIDE: serviceconfig.AIDEConfig{
+			Schedule: time.Hour, HostPrefix: sharedconfig.DefaultHostPrefix,
+		}},
 	}
 }

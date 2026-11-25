@@ -12,6 +12,7 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	servicemodules "lite-nas/services/litenas-integrity/modules"
+	sharedconfig "lite-nas/shared/config"
 	authcontract "lite-nas/shared/contracts/auth"
 	litenasintegritycontract "lite-nas/shared/contracts/litenasintegrity"
 	loggingmanagercontract "lite-nas/shared/contracts/loggingmanager"
@@ -81,7 +82,8 @@ func (integrityClient) Close() {}
 func newTestIntegrityService(runner *integrityRunner, client integrityClient) *integrityService {
 	return &integrityService{
 		client: client, logger: sharedlogger.NewNop(), validator: validator.New(),
-		runner: runner, clock: func() time.Time { return time.Unix(1700000000, 0) },
+		runner: runner, hostPrefix: sharedconfig.DefaultHostPrefix,
+		clock: func() time.Time { return time.Unix(1700000000, 0) },
 	}
 }
 
@@ -100,7 +102,11 @@ func mustAuthRefreshInfra(t *testing.T, client integrityClient) (servicemodules.
 
 // aideResult supplies one expected AIDE operation to the scripted runner.
 func aideResult(option string, output string, err error) integrityRunnerResult {
-	return integrityRunnerResult{name: sudoBinary, args: []string{aideBinary, "--config=" + aideConfigPath, option}, output: output, err: err}
+	return integrityRunnerResult{
+		name:   sudoBinary,
+		args:   []string{aideBinary, "--config=" + aideConfigPath, aideRootPrefixOption + sharedconfig.DefaultHostPrefix, option},
+		output: output, err: err,
+	}
 }
 
 // moveResult supplies one expected database promotion to the scripted runner.
@@ -454,7 +460,7 @@ func TestDecodeRPCRequestAcceptsValidToken(t *testing.T) {
 
 // TestNewIntegrityServiceWiresRuntimeDependencies covers runtime construction.
 func TestNewIntegrityServiceWiresRuntimeDependencies(t *testing.T) {
-	service := newIntegrityService(integrityClient{}, sharedlogger.NewNop())
+	service := newIntegrityService(integrityClient{}, sharedlogger.NewNop(), sharedconfig.DefaultHostPrefix)
 	for _, test := range []struct {
 		name      string
 		available bool

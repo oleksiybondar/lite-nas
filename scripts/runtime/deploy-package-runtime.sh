@@ -82,8 +82,12 @@ export LITE_NAS_SYSTEM_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-metrics-image
 export LITE_NAS_NETWORK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/network-metrics-image.tar"
 export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar"
 export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
+export LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="$PACKAGE_ROOT/litenas-integrity-image.tar"
+export USB_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/usb-manager-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
+# shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/usb-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/zfs-manager.sh"
 # shellcheck disable=SC1091
@@ -152,7 +156,7 @@ deploy_runtime_files_without_start() {
 	ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli
 	apparmor_parser -r /etc/apparmor.d/usr.libexec.lite-nas.backup-restore-cli
 	deploy.resourcesMonitor.deploy "$PACKAGE_ROOT/resources-monitor" 0
-	deploy.liteNASIntegrity.deploy "$PACKAGE_ROOT/litenas-integrity" 0
+	deploy.liteNASIntegrity.deploy "" 0 "$PACKAGE_ROOT/litenas-integrity-image.tar"
 	deploy.securityMonitor.deploy "mount-monitor" "$PACKAGE_ROOT/mount-monitor" 0
 	deploy.securityMonitor.deploy "antivirus" "" 0
 	deploy.securityMonitor.deploy "system-service-monitor" "$PACKAGE_ROOT/system-service-monitor" 0
@@ -164,7 +168,7 @@ deploy_runtime_files_without_start() {
 	deploy.usersManager.deploy "$PACKAGE_ROOT/users-manager" 0 "$PACKAGE_ROOT/users-manager-image.tar"
 	deploy.hostManager.deploy "session-manager" "$PACKAGE_ROOT/session-manager" 0
 	deploy.hostManager.deploy "journal-manager" "$PACKAGE_ROOT/journal-manager" 0
-	deploy.hostManager.deploy "usb-manager" "$PACKAGE_ROOT/usb-manager" 0
+	deploy.usbManager.deploy "" 0 "$PACKAGE_ROOT/usb-manager-image.tar"
 	deploy.securityMonitor.deploy "log-analysis" "$PACKAGE_ROOT/log-analysis" 0
 	deploy.securityMonitor.deploy "network-security" "$PACKAGE_ROOT/network-security" 0
 	deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0
