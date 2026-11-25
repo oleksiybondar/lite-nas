@@ -31,26 +31,28 @@ import (
 )
 
 const (
-	packagedConfigPath  = "/etc/lite-nas/litenas-integrity.conf"
-	serviceName         = sharedcontracts.ServiceLiteNASIntegrity
-	eventCategory       = "integrity"
-	eventIDPrefix       = "integrity"
-	aideAlertMessage    = "AIDE integrity check reported changes"
-	aideNormalMessage   = "AIDE integrity state returned to normal"
-	aideBaselineMessage = "AIDE baseline regenerated"
-	maxEventCounter     = uint64(99_999_999)
-	maxAlertMessageLen  = 256
-	maxTriggerValueLen  = 512
-	sudoBinary          = "/usr/bin/sudo"
-	aideBinary          = "/usr/bin/aide"
-	aideConfigPath      = "/etc/aide/aide.conf"
-	moveBinary          = "/bin/mv"
-	aideDatabaseNewPath = "/var/lib/aide/aide.db.new"
-	aideDatabasePath    = "/var/lib/aide/aide.db"
-	aideDatabaseNewGZ   = "/var/lib/aide/aide.db.new.gz"
-	aideDatabaseGZ      = "/var/lib/aide/aide.db.gz"
-	defaultTimerBufSize = 1
-	maxTaskResultQueue  = 16
+	packagedConfigPath    = "/etc/lite-nas/litenas-integrity.conf"
+	serviceName           = sharedcontracts.ServiceLiteNASIntegrity
+	eventCategory         = "integrity"
+	eventIDPrefix         = "integrity"
+	aideAlertMessage      = "AIDE integrity check reported changes"
+	aideFailureFallback   = "AIDE integrity check failed without diagnostic output"
+	aideExecutionFallback = "AIDE integrity check could not complete"
+	aideNormalMessage     = "AIDE integrity state returned to normal"
+	aideBaselineMessage   = "AIDE baseline regenerated"
+	maxEventCounter       = uint64(99_999_999)
+	maxAlertMessageLen    = 256
+	maxTriggerValueLen    = 512
+	sudoBinary            = "/usr/bin/sudo"
+	aideBinary            = "/usr/bin/aide"
+	aideConfigPath        = "/etc/aide/aide.conf"
+	moveBinary            = "/bin/mv"
+	aideDatabaseNewPath   = "/var/lib/aide/aide.db.new"
+	aideDatabasePath      = "/var/lib/aide/aide.db"
+	aideDatabaseNewGZ     = "/var/lib/aide/aide.db.new.gz"
+	aideDatabaseGZ        = "/var/lib/aide/aide.db.gz"
+	defaultTimerBufSize   = 1
+	maxTaskResultQueue    = 16
 )
 
 var (
@@ -90,6 +92,22 @@ const (
 	checkStatusExecutionError
 	checkStatusCancelled
 )
+
+// String returns the stable log label for one AIDE check outcome.
+func (status checkStatus) String() string {
+	switch status {
+	case checkStatusNormal:
+		return "normal"
+	case checkStatusFailure:
+		return "failure"
+	case checkStatusExecutionError:
+		return "execution_error"
+	case checkStatusCancelled:
+		return "cancelled"
+	default:
+		return "unknown"
+	}
+}
 
 // checkResult stores one interpreted AIDE check execution.
 type checkResult struct {
@@ -175,7 +193,11 @@ func runWithDependencies(
 	}).Start(ctx)
 	checkTimer.Start(ctx)
 
-	infra.Logger.Info("litenas integrity service started", "config", configPath)
+	infra.Logger.Info(
+		"litenas integrity service started",
+		"config", configPath,
+		"aide_schedule", infra.Config.AIDE.Schedule,
+	)
 
 	<-ctx.Done()
 	service.tasks.Close()
@@ -201,7 +223,14 @@ func pollIntegrityChecks(ctx context.Context, ticks <-chan struct{}, output chan
 			if !ok {
 				return
 			}
+			startedAt := time.Now()
+			log.Info("scheduled AIDE integrity check started")
 			result := service.runIntegrityCheck(ctx)
+			log.Info(
+				"scheduled AIDE integrity check completed",
+				"status", result.Status.String(),
+				"duration", time.Since(startedAt),
+			)
 			select {
 			case output <- result:
 			case <-ctx.Done():
@@ -436,10 +465,14 @@ func integrityTaskResult(snapshot backgroundtasks.Snapshot) checkResult {
 	} else if snapshot.State == backgroundtasks.StateFailed {
 		result.Status = checkStatusFailure
 	}
-	if result.Status == checkStatusExecutionError || result.Status == checkStatusFailure {
-		if result.Output == "" {
-			result.Output = executionFailureEvidence("", errors.New(snapshot.Error))
+	if result.Status == checkStatusFailure && result.Output == "" {
+		fallback := aideFailureFallback
+		if taskError := strings.TrimSpace(snapshot.Error); taskError != "" {
+			fallback = "AIDE integrity check failed: " + taskError
 		}
+		result.Output = fallback
+	} else if result.Status == checkStatusExecutionError && result.Output == "" {
+		result.Output = executionFailureEvidence("", errors.New(strings.TrimSpace(snapshot.Error)))
 	}
 	return result
 }
@@ -593,7 +626,7 @@ func (service *integrityService) runIntegrityCheck(ctx context.Context) checkRes
 
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return checkResult{Status: checkStatusFailure, Output: text}
+		return checkResult{Status: checkStatusFailure, Output: trimText(text, maxTriggerValueLen, aideFailureFallback)}
 	}
 
 	return checkResult{Status: checkStatusExecutionError, Output: executionFailureEvidence(text, err)}
@@ -602,7 +635,13 @@ func (service *integrityService) runIntegrityCheck(ctx context.Context) checkRes
 // executionFailureEvidence keeps command output and the invocation error available to alert consumers.
 func executionFailureEvidence(output string, err error) string {
 	if output == "" {
-		return "AIDE integrity check could not complete: " + err.Error()
+		if err == nil || strings.TrimSpace(err.Error()) == "" {
+			return aideExecutionFallback
+		}
+		return aideExecutionFallback + ": " + err.Error()
+	}
+	if err == nil || strings.TrimSpace(err.Error()) == "" {
+		return trimText(output, maxTriggerValueLen, aideFailureFallback)
 	}
 	return trimText(output+"; AIDE command error: "+err.Error(), maxTriggerValueLen, output)
 }
@@ -637,6 +676,7 @@ func (service *integrityService) recordIntegrityFailure(ctx context.Context, out
 	service.mu.Lock()
 	defer service.mu.Unlock()
 
+	evidence := trimText(output, maxTriggerValueLen, aideFailureFallback)
 	effect, err := integrityTransition(ctx, service.active != nil, integrityFailure)
 	if err != nil {
 		return err
@@ -648,8 +688,8 @@ func (service *integrityService) recordIntegrityFailure(ctx context.Context, out
 			Category:     eventCategory,
 			Severity:     sharedloggingenum.SeverityCritical,
 			Source:       serviceName,
-			Message:      trimText(output, maxAlertMessageLen, aideAlertMessage),
-			TriggerValue: trimText(output, maxTriggerValueLen, output),
+			Message:      trimText(evidence, maxAlertMessageLen, aideAlertMessage),
+			TriggerValue: evidence,
 			CreatedAt:    service.clock().UTC().Format(time.RFC3339),
 			Mitigate:     "Review the AIDE report and verify each changed file against an approved change. Investigate unexpected changes before updating the baseline.",
 		}
@@ -661,12 +701,11 @@ func (service *integrityService) recordIntegrityFailure(ctx context.Context, out
 		return nil
 	}
 
-	value := trimText(output, maxTriggerValueLen, output)
 	occurrence := loggingmanagercontract.AlertOccurrencePayload{
 		EventID:   service.active.EventID,
 		Timestamp: service.clock().UTC().Format(time.RFC3339),
 		ValueType: sharedloggingenum.ValueTypeText,
-		ValueText: stringPointer(value),
+		ValueText: stringPointer(evidence),
 	}
 	return service.client.Publish(ctx, securityloggingmanagercontract.AlertOccurrenceSubject, occurrence)
 }
