@@ -163,7 +163,12 @@ func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope,
 		return request, authtoken.AccessClaims{}, err
 	}
 	claims, err := authtoken.VerifyLive(ctx, m.client, m.verifier, accessToken(request))
-	if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementSecurity) {
+	if err != nil {
+		m.logger.Error("USB Manager access-token validation failed", "error", err)
+		return request, authtoken.AccessClaims{}, fmt.Errorf("security authorization required")
+	}
+	if !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementSecurity) {
+		m.logger.Warn("security_audit event=authorization_denied")
 		return request, authtoken.AccessClaims{}, fmt.Errorf("security authorization required")
 	}
 	return request, claims, nil

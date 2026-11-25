@@ -18,7 +18,8 @@ var (
 
 // AIDEConfig defines integrity-check runtime settings.
 type AIDEConfig struct {
-	Schedule time.Duration
+	Schedule   time.Duration
+	HostPrefix string
 }
 
 // Config defines runtime configuration for the LiteNAS integrity service.
@@ -26,7 +27,7 @@ type AIDEConfig struct {
 // It groups configuration by responsibility:
 //   - Messaging: NATS connectivity for RPC and alert delivery
 //   - Auth: service identity used to acquire background service tokens
-//   - AIDE: integrity-check scheduling policy
+//   - AIDE: integrity-check scheduling and host filesystem settings
 //   - Logging: application logging behavior
 type Config struct {
 	Messaging sharedconfig.MessagingConfig
@@ -65,8 +66,13 @@ func loadAIDEConfig(section *ini.Section) (AIDEConfig, error) {
 	if scheduleHours <= 0 {
 		return AIDEConfig{}, errInvalidAIDESchedule
 	}
+	hostPrefix, err := sharedconfig.HostPrefix(section)
+	if err != nil {
+		return AIDEConfig{}, fmt.Errorf("AIDE host prefix: %w", err)
+	}
 
 	return AIDEConfig{
-		Schedule: time.Duration(scheduleHours) * time.Hour,
+		Schedule:   time.Duration(scheduleHours) * time.Hour,
+		HostPrefix: hostPrefix,
 	}, nil
 }

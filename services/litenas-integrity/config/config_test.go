@@ -1,10 +1,12 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	serviceconfig "lite-nas/services/litenas-integrity/config"
+	sharedconfig "lite-nas/shared/config"
 	"lite-nas/shared/testutil/configtest"
 	"lite-nas/shared/testutil/fileiotest"
 )
@@ -22,6 +24,9 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.AIDE.Schedule != 24*time.Hour {
 		t.Fatalf("AIDE.Schedule = %v, want %v", cfg.AIDE.Schedule, 24*time.Hour)
 	}
+	if cfg.AIDE.HostPrefix != sharedconfig.DefaultHostPrefix {
+		t.Fatalf("AIDE.HostPrefix = %q, want %q", cfg.AIDE.HostPrefix, sharedconfig.DefaultHostPrefix)
+	}
 	if cfg.Messaging.ClientName != "litenas-integrity" {
 		t.Fatalf("Messaging.ClientName = %q, want litenas-integrity", cfg.Messaging.ClientName)
 	}
@@ -31,6 +36,30 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.Logging.Output != "file" {
 		t.Fatalf("Logging.Output = %q, want %q", cfg.Logging.Output, "file")
 	}
+}
+
+// TestLoadConfigAcceptsCustomHostPrefix ensures the AIDE root prefix is configurable.
+func TestLoadConfigAcceptsCustomHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	input := validConfigFixture()
+	input = strings.Replace(input, "schedule=24\n", "schedule=24\nhost_prefix=/host-root\n", 1)
+	cfg, err := serviceconfig.LoadConfig(fileiotest.Reader{Data: []byte(input)})
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	if cfg.AIDE.HostPrefix != "/host-root" {
+		t.Fatalf("AIDE.HostPrefix = %q, want /host-root", cfg.AIDE.HostPrefix)
+	}
+}
+
+// TestLoadConfigRejectsRelativeHostPrefix ensures the AIDE root prefix is absolute.
+func TestLoadConfigRejectsRelativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	input := validConfigFixture()
+	input = strings.Replace(input, "schedule=24\n", "schedule=24\nhost_prefix=host-root\n", 1)
+	configtest.RunRejectsInvalidConfigCase(t, serviceconfig.LoadConfig, input)
 }
 
 // TestLoadConfigRejectsMissingSchedule ensures the dedicated AIDE schedule is

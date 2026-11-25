@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Run after package installation to verify the privileged workers are actually
 # executing under the profiles and Unix accounts shipped by the package.
-for manager in services-manager session-manager journal-manager usb-manager; do
+for manager in services-manager session-manager journal-manager; do
 	user="lite-nas-$manager"
 	unit="$user.service"
 	profile="/usr/libexec/lite-nas/$manager"
@@ -22,3 +22,17 @@ for manager in services-manager session-manager journal-manager usb-manager; do
 	fi
 	visudo -c -f "/etc/sudoers.d/$user" >/dev/null
 done
+
+usb_unit=lite-nas-usb-manager.service
+if ! systemctl is-active --quiet "$usb_unit"; then
+	echo "USB Manager container unit is not active" >&2
+	exit 1
+fi
+if [ "$(docker inspect --format='{{.State.Running}}' lite-nas-usb-manager)" != true ]; then
+	echo "USB Manager container is not running" >&2
+	exit 1
+fi
+if [ "$(docker inspect --format='{{.AppArmorProfile}}' lite-nas-usb-manager)" != lite-nas-usb-manager-container ]; then
+	echo "USB Manager container AppArmor profile is not enforcing" >&2
+	exit 1
+fi

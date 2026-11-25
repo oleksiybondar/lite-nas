@@ -1,0 +1,47 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-usb-manager-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/authentication>
+
+  capability setuid,
+  capability setgid,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+
+  /usr/bin/setpriv ix,
+  /usr/libexec/lite-nas/usb-manager mr,
+  /usr/bin/usbguard ix,
+  /usr/bin/sudo ix,
+  /usr/lib/cargo/bin/sudo ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/** r,
+  /etc/pam.d/** r,
+  /run/sudo/** rwk,
+  /var/db/sudo/** rwk,
+  /var/lib/sudo/** rwk,
+
+  /etc/lite-nas/usb-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-usb-manager/ r,
+  /etc/lite-nas/certificates/transport/lite-nas-usb-manager/** r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /var/log/usb-manager.log rw,
+  /run/usbguard/ r,
+  /run/usbguard/ipc.sock rw,
+  /dev/shm/qb-*/ rw,
+  /dev/shm/qb-*/** rw,
+
+  include if exists <local/lite-nas-usb-manager-container>
+}
