@@ -45,7 +45,7 @@ export const AccountsActionDialog = ({
         </DialogContent>
         <DialogActions>
           <Button onClick={form.close}>{getLabel("accounts.cancel")}</Button>
-          <Button type="submit" disabled={form.busy} data-testid="accounts-save-button">
+          <Button type="submit" disabled={!form.canSubmit} data-testid="accounts-save-button">
             {getLabel("accounts.save")}
           </Button>
         </DialogActions>

@@ -7,27 +7,31 @@ import { useAccountFormFields } from "./useAccountFormFields";
 
 type Fields = ReturnType<typeof useAccountFormFields>;
 
+/** Checks matching and host-policy requirements for password actions. */
+const validatePassword = (fields: Fields): "passwordMismatch" | "passwordWeak" | null => {
+  if (fields.password !== fields.confirmation) return "passwordMismatch";
+  return accountPasswordSchema.safeParse({ password: fields.password }).success
+    ? null
+    : "passwordWeak";
+};
+
+/** Validates account details before creating a host account. */
+const validateCreate = (fields: Fields): "invalidInput" | null =>
+  accountCreateSchema.safeParse({
+    name: fields.name,
+    full_name: fields.fullName,
+    preset: fields.preset,
+    password: fields.password,
+  }).success
+    ? null
+    : "invalidInput";
+
 /** Validates dialog fields before a host account mutation is sent. */
-const validate = (
-  action: AccountAction,
-  fields: Fields,
-): "passwordMismatch" | "invalidInput" | null => {
-  if (
-    action.kind !== "groups" &&
-    (fields.password !== fields.confirmation ||
-      !accountPasswordSchema.safeParse({ password: fields.password }).success)
-  )
-    return "passwordMismatch";
-  if (
-    action.kind === "create" &&
-    !accountCreateSchema.safeParse({
-      name: fields.name,
-      full_name: fields.fullName,
-      preset: fields.preset,
-      password: fields.password,
-    }).success
-  )
-    return "invalidInput";
+const validate = (action: AccountAction, fields: Fields) => {
+  if (action.kind === "groups") return null;
+  const passwordError = validatePassword(fields);
+  if (passwordError) return passwordError;
+  if (action.kind === "create") return validateCreate(fields);
   return null;
 };
 
@@ -64,7 +68,8 @@ export const useAccountAction = (
     }
     await perform(action);
   };
-  return { ...fields, busy, submit };
+  const canSubmit = action !== null && !busy && validate(action, fields) === null;
+  return { ...fields, busy, canSubmit, submit };
 };
 
 /** Dispatches one valid account action to its matching API method. */

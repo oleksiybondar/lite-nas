@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { accountCreateSchema, accountGroupsSchema, accountNameSchema } from "../src/schemas";
+import {
+  accountCreateSchema,
+  accountGroupsSchema,
+  accountNameSchema,
+  accountPasswordSchema,
+} from "../src/schemas";
 
 describe("Accounts boundary schemas", () => {
   test.each(["root", "--root", "alice:root", "../root", "alice\nroot"])(
@@ -22,5 +27,15 @@ describe("Accounts boundary schemas", () => {
         password: "TestPass1!",
       }).success,
     ).toBe(true);
+  });
+
+  test.each([
+    ["too short", "Aa1!bc"],
+    ["missing uppercase", "testpass1!"],
+    ["missing lowercase", "TESTPASS1!"],
+    ["missing number", "TestPass!!"],
+    ["missing non-letter/digit", "TestPass123"],
+  ])("rejects a password that is %s", (_reason, password) => {
+    expect(accountPasswordSchema.safeParse({ password }).success).toBe(false);
   });
 });

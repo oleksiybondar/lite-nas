@@ -373,6 +373,10 @@ def test_go_container_apparmor_explicitly_allows_cpu_quota_read(
         pytest.param("  /etc/group.lock w,", id="group-lock-cleanup"),
         pytest.param("  link /etc/gshadow.lock -> /etc/gshadow.[0-9]*,", id="gshadow-lock-link"),
         pytest.param("  /etc/gshadow.lock w,", id="gshadow-lock-cleanup"),
+        pytest.param("  link /etc/subuid.lock -> /etc/subuid.[0-9]*,", id="subuid-lock-link"),
+        pytest.param("  /etc/subuid.lock w,", id="subuid-lock-cleanup"),
+        pytest.param("  link /etc/subgid.lock -> /etc/subgid.[0-9]*,", id="subgid-lock-link"),
+        pytest.param("  /etc/subgid.lock w,", id="subgid-lock-cleanup"),
     ],
 )
 def test_users_manager_apparmor_allows_account_tool_lock_operations(
@@ -385,7 +389,7 @@ def test_users_manager_apparmor_allows_account_tool_lock_operations(
     - The LiteNAS package has installed the Users Manager AppArmor profile.
 
     Action:
-    - Check the installed profile for one exact passwd, group, or gshadow lock rule.
+    - Check the installed profile for one exact account or subordinate-ID lock rule.
 
     Expected result:
     - Account tools can handle fixed lock files without wildcard file-write access under `/etc`.
