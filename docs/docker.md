@@ -269,8 +269,8 @@ application files daily and retains seven days of archives.
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
 | Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
-| Integrity / AIDE | Host `/` read-only at `/mnt/host` with `rslave`; `/etc/aide` read-only; `/var/lib/aide` writable; service config, credentials, and `lite-nas-integrity.log`; host network; `CAP_DAC_READ_SEARCH` | AIDE is installed in the image. `host_prefix` defaults to `/mnt/host` and is passed as AIDE's `root_prefix`; the bind target and configured prefix must remain aligned. `setpriv` maps the process to the dedicated host service UID/GID and required groups. AIDE's database remains host state; the host package is retained and its standalone timer is disabled. |
-| USB Manager | Host `/run/usbguard/ipc.sock` writable socket mount; service config, transport identity, token verification certificate, and `usb-manager.log`; host network | The host `usbguard.service` and package remain installed and active. The image contains the USBGuard client and invokes it only through the service's fixed command construction and image-local sudoers policy. The manager runs with its mapped non-root host identity; its successful device changes are reported through Security Logging Manager, while Log Analysis selects only explicit authorization-denial audit records. |
+| Integrity / AIDE | Host `/` read-only at `/mnt/host` with `rslave`; host `/etc/machine-id`, `/etc/dpkg`, and `/etc/aide` read-only; host `/var/lib/dpkg` read-only; `/var/lib/aide` writable; service config, credentials, and `lite-nas-integrity.log`; host network and UTS namespaces; `CAP_DAC_READ_SEARCH` | AIDE configuration fragments are host-owned executable inputs whose helper commands and system metadata vary by installation. The container profile therefore grants recursive read access to `/mnt/host`, `/etc`, and `/var/lib/dpkg`, plus AIDE database writes, and allows standard system command trees to execute under the same confined profile rather than maintaining a per-command allowlist. The host machine ID, package database, and UTS namespace make fragment output reflect the host instead of the container. `host_prefix` defaults to `/mnt/host` and is passed as AIDE's `root_prefix`; the bind target and configured prefix must remain aligned. `setpriv` maps the process to the dedicated host service UID/GID and required groups. AIDE's database remains host state; the host package is retained and its standalone timer is disabled. |
+| USB Manager | Service config, transport identity, token verification certificate, `usb-manager.log`, and host `/dev/shm` mounted at `/dev/shm`; host network | The host `usbguard.service` and package remain installed and active. Its IPC uses a Linux abstract UNIX socket plus libqb shared-memory files, so the container shares the host network namespace and `/dev/shm`; AppArmor limits shared-memory access to `/dev/shm/qb-*`. The image contains the USBGuard client; sudoers permits only `list-devices` and allow/block decisions for numeric device IDs of 1–10 digits, temporary or permanent. The manager runs with its mapped non-root host identity; its successful device changes are reported through Security Logging Manager, while Log Analysis selects only explicit authorization-denial audit records. |
 
 Unit mounts are listed above; exceptional writable resources and host
 privileges must also be documented beside their `ExecStart` declarations.
@@ -290,11 +290,11 @@ Integrity and USB Manager also use `/usr/bin/setpriv` as a short-lived root
 entrypoint, then run their Go applications under the generated host UID/GID.
 Integrity retains only `CAP_DAC_READ_SEARCH` so AIDE can read protected host
 files and metadata; USB Manager retains only the UID/GID transition
-capabilities and accesses the host USBGuard socket as its owner. Their
-sudoers policies are image-local, and no host AIDE or USBGuard package is
-removed. Docker's `no-new-privileges` option must remain unset inside these
-containers because their fixed image-local sudoers rules invoke the required
-privileged tools.
+capabilities. Its fixed image-local sudoers rules run the USBGuard client as
+host root, while AppArmor limits its UNIX IPC and libqb shared-memory paths.
+No host AIDE or USBGuard package is removed. Docker's `no-new-privileges`
+option must remain unset inside these containers because their fixed
+image-local sudoers rules invoke the required privileged tools.
 
 ## Host identity and access
 

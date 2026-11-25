@@ -227,9 +227,30 @@ done
 assert_cmd "usb-manager config packaged" assert_file "$packaged_config_root/lite-nas/usb-manager.conf"
 assert_cmd "usb-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-usb-manager.service"
 assert_cmd "usb-manager container profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container"
-assert_cmd "usb-manager uses its host daemon socket" \
+assert_cmd "usb-manager follows the host USBGuard daemon lifecycle" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
-	'--volume /run/usbguard/ipc.sock:/run/usbguard/ipc.sock:rw'
+	'BindsTo=usbguard.service'
+assert_cmd "usb-manager shares the host network for the USBGuard abstract socket" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
+	'--network host'
+assert_cmd "usb-manager shares host libqb memory files" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
+	'--volume /dev/shm:/dev/shm:rw'
+assert_cmd "usb-manager does not require a filesystem USBGuard socket" \
+	assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
+	'/run/usbguard/ipc.sock'
+assert_cmd "USB Manager profile permits UNIX sockets for host IPC" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'network unix stream,'
+assert_cmd "USB Manager shared memory access is limited to libqb files" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'/dev/shm/qb-*/ rw,'
+assert_cmd "USB Manager profile does not grant broad shared memory access" \
+	assert_file_lacks "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'/dev/shm/** rw'
+assert_cmd "USB Manager profile does not grant filesystem socket access" \
+	assert_file_lacks "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'/run/usbguard/ipc.sock'
 assert_cmd "usb-manager host identity backed up" \
 	assert_file_contains "$packaged_config_root/lite-nas/backup.d/usb-manager.conf" \
 	'path=/etc/lite-nas/usb-manager.env'
@@ -516,6 +537,64 @@ assert_cmd "system-metrics AppArmor profile packaged" assert_file "$packaged_con
 assert_cmd "zfs-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics"
 assert_cmd "resources-monitor AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.resources-monitor"
 assert_cmd "litenas-integrity container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container"
+assert_cmd "Integrity container profile can execute its service binary" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/usr/libexec/lite-nas/litenas-integrity ix'
+assert_cmd "Integrity container profile can execute the sudo target" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/usr/bin/sudo.ws ix'
+assert_cmd "Integrity container profile can execute systemd-id128 for AIDE config fragments" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/usr/bin/systemd-id128 ix'
+assert_cmd "Integrity container profile can read the boot ID for AIDE config fragments" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/proc/sys/kernel/random/boot_id r'
+assert_cmd "Integrity container profile can recursively read system configuration" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/etc/** r'
+assert_cmd "Integrity container profile can recursively read host package metadata" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/var/lib/dpkg/** r'
+assert_cmd "Integrity container profile can recursively read host scan paths" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/mnt/host/** r'
+assert_cmd "Integrity container profile can write AIDE database files" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/var/lib/aide/** rwk'
+assert_cmd "Integrity container profile can execute standard system commands under confinement" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/usr/bin/** ix'
+assert_cmd "Integrity container profile can execute trusted AIDE config fragments" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/etc/aide/aide.conf.d/* ix'
+assert_cmd "Integrity container profile permits standard utility directories under confinement" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
+	'/usr/lib/cargo/bin/coreutils/** ix'
+assert_cmd "Integrity unit shares the host UTS namespace for host configuration fragments" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--uts=host'
+assert_cmd "Integrity unit mounts the host machine ID read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /etc/machine-id:/etc/machine-id:ro'
+assert_cmd "Integrity unit mounts host dpkg configuration read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /etc/dpkg:/etc/dpkg:ro'
+assert_cmd "Integrity unit mounts host dpkg metadata read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /var/lib/dpkg:/var/lib/dpkg:ro'
+assert_cmd "Integrity unit mounts host AIDE configuration read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /etc/aide:/etc/aide:ro'
+assert_cmd "Integrity unit mounts host AIDE database read-write" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'--volume /var/lib/aide:/var/lib/aide:rw'
+assert_cmd "USB Manager container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container"
+assert_cmd "USB Manager container profile can execute its service binary" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'/usr/libexec/lite-nas/usb-manager ix'
+assert_cmd "USB Manager container profile can execute the sudo target" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
+	'/usr/bin/sudo.ws ix'
 assert_cmd "USB Manager container AppArmor profile backed up" \
 	assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" \
 	'path=/etc/apparmor.d/lite-nas-usb-manager-container'

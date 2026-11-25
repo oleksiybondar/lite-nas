@@ -90,35 +90,33 @@ state from integrity-failure state.
 
 ---
 
-### FR-003 Track one active integrity incident until normalized
+### FR-003 Create an alert for each failed AIDE check
 
 #### FR-003 Description
 
-The service MUST keep one in-memory cached active integrity incident and reuse
-it across repeated failed checks until the incident is normalized.
+The service MUST create a distinct security alert for every failed AIDE check
+and track created alert identities until they are normalized.
 
 #### FR-003 Input
 
 - Current AIDE check result from FR-002
-- In-memory cached active incident state
+- AIDE alert identities created since the last successful check
 
 #### FR-003 Output
 
-- Create-alert action for first active failure
-- Add-occurrence action for later repeated failures
-- Normalize-and-clear action when the incident ends
+- A new alert for each failed check
+- Normalize-all action when AIDE reports a successful check
 
 #### FR-003 Acceptance Criteria
 
-- When integrity transitions from normal to failed, the service creates a new
-  active security alert and caches its event identity
-- While integrity remains failed, later checks add occurrences to the cached
-  alert instead of creating new alerts
-- When integrity returns to normal, the service normalizes the cached alert and
-  removes it from memory
-- After service restart, cached incident state is lost by design
-- If the service restarts while integrity is still failing, a later failed
-  check can create a new alert entry
+- Every failed AIDE check publishes a new critical security alert with a unique
+  event identity
+- A successful AIDE check normalizes every alert identity cached since the last
+  successful check
+- An alert identity is removed from the cache only after the logging manager
+  acknowledges normalization
+- After service restart, cached alert identities are lost; a later failed check
+  creates a new alert entry
 
 ---
 
@@ -195,8 +193,7 @@ integrity incidents using critical severity.
 
 #### FR-006 Input
 
-- First active integrity-failure transition from FR-003
-- Repeated active integrity-failure results from FR-003
+- Every integrity-failure result from FR-003
 - AIDE check execution failures from scheduled or on-demand checks
 - Service-to-service access token held by the runtime
 
@@ -207,11 +204,9 @@ integrity incidents using critical severity.
 
 #### FR-006 Acceptance Criteria
 
-- The first active integrity failure publishes one security alert creation
-  payload
-- Repeated failed checks publish occurrences for the cached active alert
+- Every failed check publishes a distinct security alert creation payload
 - A check that cannot execute or complete creates an alert or publishes an
-  occurrence on the active alert, including bounded command-error evidence
+  alert with bounded command-error evidence
 - Created integrity alerts use the highest configured severity level
 - Published alert payloads include a service-authenticated access token
   belonging to the integrity service runtime
@@ -517,6 +512,31 @@ entries for internal communication.
 - The messaging layer uses a dedicated service client name
 - NATS authorization includes subjects needed for token login, token refresh,
   auth validation, RBAC lookup, alert publication, and alert normalization
+
+---
+
+### OR-006 Run host AIDE fragments with managed recursive access
+
+#### OR-006 Description
+
+The containerized Integrity service MUST evaluate host AIDE configuration
+fragments with host identity metadata and directory-level AppArmor access. The
+profile MUST permit recursive host-root reads, AIDE configuration reads, and
+AIDE database writes without enumerating individual files or fragment helper
+commands.
+
+#### OR-006 Acceptance Criteria
+
+- The host filesystem is read-only at `/mnt/host` and readable recursively
+- Host AIDE configuration is read-only, and `/var/lib/aide` is the only
+  persistent writable AIDE state
+- Host machine identity, package metadata, and UTS hostname are available to
+  configuration fragments
+- Standard command directories execute under the same confined AppArmor
+  profile, without per-command helper allowlists
+- The profile grants recursive read access to `/etc/**` and
+  `/var/lib/dpkg/**`, with AIDE database write access limited to
+  `/var/lib/aide/**`
 
 ---
 

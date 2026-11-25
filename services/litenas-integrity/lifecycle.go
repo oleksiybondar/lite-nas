@@ -13,13 +13,12 @@ type (
 )
 
 const (
-	integrityNormal     integrityState  = "normal"
-	integrityIncident   integrityState  = "incident"
-	integrityFailure    integrityInput  = "failure"
-	integrityRecovered  integrityInput  = "recovered"
-	integrityCreate     integrityEffect = "create"
-	integrityOccurrence integrityEffect = "occurrence"
-	integrityNormalize  integrityEffect = "normalize"
+	integrityNormal    integrityState  = "normal"
+	integrityIncident  integrityState  = "incident"
+	integrityFailure   integrityInput  = "failure"
+	integrityRecovered integrityInput  = "recovered"
+	integrityCreate    integrityEffect = "create"
+	integrityNormalize integrityEffect = "normalize"
 )
 
 // integrityLifecycle is the validated transition table for AIDE incidents.
@@ -40,13 +39,12 @@ func newIntegrityLifecycle() *fsm.Machine[integrityState, integrityInput, struct
 		Rows: []fsm.Row[integrityState, integrityInput]{
 			{From: integrityNormal, On: integrityFailure, To: integrityIncident, Action: string(integrityCreate)},
 			{From: integrityNormal, On: integrityRecovered, To: integrityNormal},
-			{From: integrityIncident, On: integrityFailure, To: integrityIncident, Action: string(integrityOccurrence)},
+			{From: integrityIncident, On: integrityFailure, To: integrityIncident, Action: string(integrityCreate)},
 			{From: integrityIncident, On: integrityRecovered, To: integrityNormal, Action: string(integrityNormalize)},
 		},
 		Actions: map[string]fsm.Action[struct{}, integrityInput, integrityEffect]{
-			string(integrityCreate):     action(integrityCreate),
-			string(integrityOccurrence): action(integrityOccurrence),
-			string(integrityNormalize):  action(integrityNormalize),
+			string(integrityCreate):    action(integrityCreate),
+			string(integrityNormalize): action(integrityNormalize),
 		},
 	})
 	if err != nil {

@@ -11,7 +11,6 @@ Wants=network-online.target lite-nas-auth.service lite-nas-rbac.service lite-nas
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/usb-manager.env
-ExecStartPre=/usr/bin/test -S /run/usbguard/ipc.sock
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-usb-manager \
@@ -28,13 +27,13 @@ ExecStart=/usr/bin/docker run \
     --user=0:0 \
     --entrypoint=/usr/bin/setpriv \
     --group-add=${USB_MANAGER_LITE_NAS_GID} \
+    --volume /dev/shm:/dev/shm:rw \
     --volume /etc/lite-nas/usb-manager.conf:/etc/lite-nas/usb-manager.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-usb-manager:/etc/lite-nas/certificates/transport/lite-nas-usb-manager:ro \
     --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
     --volume /etc/passwd:/etc/passwd:ro \
     --volume /etc/group:/etc/group:ro \
-    --volume /run/usbguard/ipc.sock:/run/usbguard/ipc.sock:rw \
     --volume /var/log/lite-nas/usb-manager.log:/var/log/usb-manager.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
     --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \

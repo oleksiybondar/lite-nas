@@ -128,7 +128,7 @@ type integrityService struct {
 	tasks      *backgroundtasks.Manager
 
 	mu      sync.Mutex
-	active  *activeIncident
+	active  []activeIncident
 	counter uint64
 }
 
@@ -378,7 +378,7 @@ func (service *integrityService) baselineGenerationSpec() backgroundtasks.Comman
 			if err := service.replaceActiveDatabase(ctx); err != nil {
 				return err
 			}
-			return service.normalizeActiveIncident(ctx, aideBaselineMessage)
+			return service.normalizeActiveIncidents(ctx, aideBaselineMessage)
 		},
 	}
 }
@@ -529,21 +529,25 @@ func (service *integrityService) handleScheduledCheck(ctx context.Context) {
 	service.applyCheckResult(ctx, service.runIntegrityCheck(ctx))
 }
 
-// applyCheckResult delivers one checked outcome after the polling worker sends it.
+// applyCheckResult logs one failed outcome before forwarding its alert lifecycle effect.
 func (service *integrityService) applyCheckResult(ctx context.Context, result checkResult) {
 	switch result.Status {
 	case checkStatusNormal:
-		if err := service.normalizeActiveIncident(ctx, aideNormalMessage); err != nil {
+		if err := service.normalizeActiveIncidents(ctx, aideNormalMessage); err != nil {
 			service.logger.Warn("failed to normalize integrity alert", "error", err)
 		}
-	case checkStatusFailure:
-		if err := service.recordIntegrityFailure(ctx, result.Output); err != nil {
-			service.logger.Warn("failed to record integrity failure", "error", err)
+	case checkStatusFailure, checkStatusExecutionError:
+		evidence := trimText(result.Output, maxTriggerValueLen, aideFailureFallback)
+		service.logger.Warn(
+			"AIDE check failed",
+			"status", result.Status.String(),
+			"evidence", evidence,
+		)
+		if err := service.recordIntegrityFailure(ctx, evidence); err != nil {
+			service.logger.Warn("failed to report AIDE failure to security logging manager", "error", err)
+			return
 		}
-	case checkStatusExecutionError:
-		if err := service.recordIntegrityFailure(ctx, result.Output); err != nil {
-			service.logger.Warn("failed to record AIDE execution failure", "error", err, "output", result.Output)
-		}
+		service.logger.Info("AIDE failure reported to security logging manager", "status", result.Status.String())
 	case checkStatusCancelled:
 		service.logger.Warn("on-demand AIDE integrity check cancelled")
 	}
@@ -626,7 +630,7 @@ func (service *integrityService) regenerateBaseline(ctx context.Context) error {
 		return err
 	}
 
-	if err := service.normalizeActiveIncident(ctx, aideBaselineMessage); err != nil {
+	if err := service.normalizeActiveIncidents(ctx, aideBaselineMessage); err != nil {
 		return err
 	}
 
@@ -698,53 +702,44 @@ func (service *integrityService) replaceActiveDatabase(ctx context.Context) erro
 	return fmt.Errorf("failed to replace active AIDE database: %w: %s", gzErr, sanitizeCommandOutput(output))
 }
 
-// recordIntegrityFailure creates a new critical alert on the first active
-// failure or appends one occurrence to the cached alert on later failures.
+// recordIntegrityFailure creates one critical alert for this failed AIDE check.
 func (service *integrityService) recordIntegrityFailure(ctx context.Context, output string) error {
 	service.mu.Lock()
 	defer service.mu.Unlock()
 
 	evidence := trimText(output, maxTriggerValueLen, aideFailureFallback)
-	effect, err := integrityTransition(ctx, service.active != nil, integrityFailure)
+	effect, err := integrityTransition(ctx, len(service.active) > 0, integrityFailure)
 	if err != nil {
 		return err
 	}
-	if effect == integrityCreate {
-		eventID := service.nextEventIDLocked()
-		payload := loggingmanagercontract.AlertPayload{
-			EventID:      eventID,
-			Category:     eventCategory,
-			Severity:     sharedloggingenum.SeverityCritical,
-			Source:       serviceName,
-			Message:      trimText(evidence, maxAlertMessageLen, aideAlertMessage),
-			TriggerValue: evidence,
-			CreatedAt:    service.clock().UTC().Format(time.RFC3339),
-			Mitigate:     "Review the AIDE report and verify each changed file against an approved change. Investigate unexpected changes before updating the baseline.",
-		}
-		if err := service.client.Publish(ctx, securityloggingmanagercontract.AlertSubject, payload); err != nil {
-			return err
-		}
-
-		service.active = &activeIncident{EventID: eventID}
-		return nil
+	if effect != integrityCreate {
+		return errors.New("integrity lifecycle did not create an alert for a failed AIDE check")
+	}
+	eventID := service.nextEventIDLocked()
+	payload := loggingmanagercontract.AlertPayload{
+		EventID:      eventID,
+		Category:     eventCategory,
+		Severity:     sharedloggingenum.SeverityCritical,
+		Source:       serviceName,
+		Message:      trimText(evidence, maxAlertMessageLen, aideAlertMessage),
+		TriggerValue: evidence,
+		CreatedAt:    service.clock().UTC().Format(time.RFC3339),
+		Mitigate:     "Review the AIDE report and verify each changed file against an approved change. Investigate unexpected changes before updating the baseline.",
+	}
+	if err := service.client.Publish(ctx, securityloggingmanagercontract.AlertSubject, payload); err != nil {
+		return err
 	}
 
-	occurrence := loggingmanagercontract.AlertOccurrencePayload{
-		EventID:   service.active.EventID,
-		Timestamp: service.clock().UTC().Format(time.RFC3339),
-		ValueType: sharedloggingenum.ValueTypeText,
-		ValueText: stringPointer(evidence),
-	}
-	return service.client.Publish(ctx, securityloggingmanagercontract.AlertOccurrenceSubject, occurrence)
+	service.active = append(service.active, activeIncident{EventID: eventID})
+	return nil
 }
 
-// normalizeActiveIncident sets the cached integrity alert state to `normal`
-// and clears the in-memory event identity when one is active.
-func (service *integrityService) normalizeActiveIncident(ctx context.Context, message string) error {
+// normalizeActiveIncidents sets every cached integrity alert to `normal`.
+func (service *integrityService) normalizeActiveIncidents(ctx context.Context, message string) error {
 	service.mu.Lock()
 	defer service.mu.Unlock()
 
-	effect, err := integrityTransition(ctx, service.active != nil, integrityRecovered)
+	effect, err := integrityTransition(ctx, len(service.active) > 0, integrityRecovered)
 	if err != nil {
 		return err
 	}
@@ -752,20 +747,22 @@ func (service *integrityService) normalizeActiveIncident(ctx context.Context, me
 		return nil
 	}
 
-	var response loggingmanagercontract.OKResponse
-	request := loggingmanagercontract.UpdateAlertStateInput{
-		EventID: service.active.EventID,
-		Status:  sharedloggingenum.StatusNormal,
-		Message: stringPointer(trimText(message, maxAlertMessageLen, message)),
-	}
-	if err := service.client.Request(ctx, securityloggingmanagercontract.UpdateAlertStateRPCSubject, request, &response); err != nil {
-		return err
-	}
-	if !response.OK {
-		return errors.New("security logging manager rejected alert normalization")
+	for len(service.active) > 0 {
+		var response loggingmanagercontract.OKResponse
+		request := loggingmanagercontract.UpdateAlertStateInput{
+			EventID: service.active[0].EventID,
+			Status:  sharedloggingenum.StatusNormal,
+			Message: stringPointer(trimText(message, maxAlertMessageLen, message)),
+		}
+		if err := service.client.Request(ctx, securityloggingmanagercontract.UpdateAlertStateRPCSubject, request, &response); err != nil {
+			return err
+		}
+		if !response.OK {
+			return errors.New("security logging manager rejected alert normalization")
+		}
+		service.active = service.active[1:]
 	}
 
-	service.active = nil
 	return nil
 }
 

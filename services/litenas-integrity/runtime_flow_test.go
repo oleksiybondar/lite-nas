@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,11 +18,43 @@ import (
 	litenasintegritycontract "lite-nas/shared/contracts/litenasintegrity"
 	loggingmanagercontract "lite-nas/shared/contracts/loggingmanager"
 	rbaccontract "lite-nas/shared/contracts/rbac"
+	securityloggingmanagercontract "lite-nas/shared/contracts/securityloggingmanager"
 	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/roleauth"
 	"lite-nas/shared/servicetoken"
 )
+
+// integrityLogRecord stores one structured service log emitted by a test.
+type integrityLogRecord struct {
+	level   string
+	message string
+	args    []any
+}
+
+// integrityRecordingLogger captures warning and info records for runtime assertions.
+type integrityRecordingLogger struct {
+	records []integrityLogRecord
+}
+
+// Debug ignores debug records that are unrelated to integrity failure reporting.
+func (*integrityRecordingLogger) Debug(string, ...any) {}
+
+// Info captures an informational integrity alert delivery result.
+func (logger *integrityRecordingLogger) Info(message string, args ...any) {
+	logger.records = append(logger.records, integrityLogRecord{level: "info", message: message, args: args})
+}
+
+// Warn captures a warning about the failed AIDE operation.
+func (logger *integrityRecordingLogger) Warn(message string, args ...any) {
+	logger.records = append(logger.records, integrityLogRecord{level: "warn", message: message, args: args})
+}
+
+// Error ignores error records that are unrelated to integrity failure reporting.
+func (*integrityRecordingLogger) Error(string, ...any) {}
+
+// With preserves the capture target when code adds structured context.
+func (logger *integrityRecordingLogger) With(...any) sharedlogger.Logger { return logger }
 
 // integrityRunnerResult describes one expected command and its observed result.
 type integrityRunnerResult struct {
@@ -189,27 +222,39 @@ func TestRecordIntegrityFailureOpensIncident(t *testing.T) {
 		return nil
 	}}
 	service := newTestIntegrityService(&integrityRunner{}, client)
-	if err := service.recordIntegrityFailure(t.Context(), "change"); err != nil {
-		t.Fatal(err)
-	}
-	if service.active == nil {
+	mustRecordIntegrityFailure(t, service, "change")
+	if len(service.active) != 1 {
 		t.Fatal("recordIntegrityFailure() left no active incident")
 	}
 }
 
-// TestRecordIntegrityFailurePublishesOccurrence covers repeated alert delivery.
-func TestRecordIntegrityFailurePublishesOccurrence(t *testing.T) {
+// TestRecordIntegrityFailureCreatesAlertPerCheck covers separate alert delivery for repeated failures.
+func TestRecordIntegrityFailureCreatesAlertPerCheck(t *testing.T) {
 	var subjects []string
-	client := integrityClient{publish: func(subject string, _ any) error { subjects = append(subjects, subject); return nil }}
+	var eventIDs []string
+	client := integrityClient{publish: func(subject string, payload any) error {
+		subjects = append(subjects, subject)
+		eventIDs = append(eventIDs, payload.(loggingmanagercontract.AlertPayload).EventID)
+		return nil
+	}}
 	service := newTestIntegrityService(&integrityRunner{}, client)
-	if err := service.recordIntegrityFailure(t.Context(), "change"); err != nil {
-		t.Fatal(err)
+	mustRecordIntegrityFailure(t, service, "change")
+	mustRecordIntegrityFailure(t, service, "again")
+	want := []string{
+		securityloggingmanagercontract.AlertSubject,
+		securityloggingmanagercontract.AlertSubject,
 	}
-	if err := service.recordIntegrityFailure(t.Context(), "again"); err != nil {
-		t.Fatal(err)
-	}
-	if len(subjects) != 2 {
-		t.Fatalf("published subjects = %v", subjects)
+	wantEventIDs := []string{"integrity_00000001", "integrity_00000002"}
+	got := struct {
+		subjects []string
+		eventIDs []string
+	}{subjects, eventIDs}
+	expected := struct {
+		subjects []string
+		eventIDs []string
+	}{want, wantEventIDs}
+	if !reflect.DeepEqual(got, expected) {
+		t.Fatalf("published alerts = %+v, want %+v", got, expected)
 	}
 }
 
@@ -218,24 +263,47 @@ func TestRecordIntegrityFailureKeepsStateAfterPublishError(t *testing.T) {
 	client := integrityClient{publish: func(string, any) error { return errors.New("offline") }}
 	service := newTestIntegrityService(&integrityRunner{}, client)
 	_ = service.recordIntegrityFailure(t.Context(), "change")
-	if service.active != nil {
+	if len(service.active) != 0 {
 		t.Fatalf("recordIntegrityFailure() active = %+v", service.active)
 	}
 }
 
-// TestNormalizeActiveIncidentRequiresAcknowledgment covers state clearing after RPC success.
-func TestNormalizeActiveIncidentRequiresAcknowledgment(t *testing.T) {
+// TestNormalizeActiveIncidentsRequiresAcknowledgment covers state clearing after RPC success.
+func TestNormalizeActiveIncidentsRequiresAcknowledgment(t *testing.T) {
 	for _, accepted := range []bool{false, true} {
 		client := integrityClient{request: func(_ string, _ any, response any) error {
 			response.(*loggingmanagercontract.OKResponse).OK = accepted
 			return nil
 		}}
 		service := newTestIntegrityService(&integrityRunner{}, client)
-		service.active = &activeIncident{EventID: "integrity_00000001"}
-		_ = service.normalizeActiveIncident(t.Context(), "normal")
-		if (service.active == nil) != accepted {
-			t.Fatalf("normalizeActiveIncident() active = %+v", service.active)
+		service.active = []activeIncident{{EventID: "integrity_00000001"}}
+		_ = service.normalizeActiveIncidents(t.Context(), "normal")
+		if (len(service.active) == 0) != accepted {
+			t.Fatalf("normalizeActiveIncidents() active = %+v", service.active)
 		}
+	}
+}
+
+// TestNormalizeActiveIncidentsUpdatesEveryAlert covers recovery for multiple failed checks.
+func TestNormalizeActiveIncidentsUpdatesEveryAlert(t *testing.T) {
+	var eventIDs []string
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{
+		request: func(_ string, request any, response any) error {
+			eventIDs = append(eventIDs, request.(loggingmanagercontract.UpdateAlertStateInput).EventID)
+			response.(*loggingmanagercontract.OKResponse).OK = true
+			return nil
+		},
+	})
+	service.active = []activeIncident{
+		{EventID: "integrity_00000001"},
+		{EventID: "integrity_00000002"},
+	}
+
+	mustNormalizeActiveIncidents(t, service, "normal")
+
+	want := []string{"integrity_00000001", "integrity_00000002"}
+	if !reflect.DeepEqual(eventIDs, want) {
+		t.Fatalf("normalized event IDs = %v, want %v", eventIDs, want)
 	}
 }
 
@@ -357,7 +425,7 @@ func TestScheduledCheckAppliesEachCommandOutcome(t *testing.T) {
 			client := integrityClient{publish: func(string, any) error { return nil }}
 			service := newTestIntegrityService(runner, client)
 			service.handleScheduledCheck(t.Context())
-			if (service.active != nil) != test.active {
+			if (len(service.active) != 0) != test.active {
 				t.Fatalf("handleScheduledCheck() active = %+v", service.active)
 			}
 		})
@@ -380,6 +448,49 @@ func TestScheduledFailureWithoutOutputProducesPopulatedAlert(t *testing.T) {
 	want := [2]string{aideFailureFallback, aideFailureFallback}
 	if got != want {
 		t.Fatalf("scheduled failure alert details = %q, want %q", got, want)
+	}
+}
+
+// TestApplyCheckResultLogsFailureAndAlertDelivery verifies both the bounded AIDE evidence and alert delivery outcome reach the app log.
+func TestApplyCheckResultLogsFailureAndAlertDelivery(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{
+		publish: func(string, any) error { return nil },
+	})
+	logger := &integrityRecordingLogger{}
+	service.logger = logger
+
+	service.applyCheckResult(t.Context(), checkResult{Status: checkStatusFailure, Output: "AIDE configuration failed"})
+
+	want := []integrityLogRecord{
+		{
+			level:   "warn",
+			message: "AIDE check failed",
+			args:    []any{"status", "failure", "evidence", "AIDE configuration failed"},
+		},
+		{
+			level:   "info",
+			message: "AIDE failure reported to security logging manager",
+			args:    []any{"status", "failure"},
+		},
+	}
+	if !reflect.DeepEqual(logger.records, want) {
+		t.Fatalf("application log records = %#v, want %#v", logger.records, want)
+	}
+}
+
+// mustRecordIntegrityFailure runs one expected successful AIDE alert publication.
+func mustRecordIntegrityFailure(t *testing.T, service *integrityService, output string) {
+	t.Helper()
+	if err := service.recordIntegrityFailure(t.Context(), output); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustNormalizeActiveIncidents runs one expected successful alert normalization.
+func mustNormalizeActiveIncidents(t *testing.T, service *integrityService, message string) {
+	t.Helper()
+	if err := service.normalizeActiveIncidents(t.Context(), message); err != nil {
+		t.Fatal(err)
 	}
 }
 

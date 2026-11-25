@@ -15,6 +15,7 @@ ExecStart=/usr/bin/docker run \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
+    --uts=host \
     --userns host \
     --read-only \
     --cap-drop=ALL \
@@ -27,6 +28,8 @@ ExecStart=/usr/bin/docker run \
     --entrypoint=/usr/bin/setpriv \
     --group-add=${LITENAS_INTEGRITY_LITE_NAS_GID} \
     --group-add=${LITENAS_INTEGRITY_LITE_NAS_SECURITY_GID} \
+    --volume /etc/machine-id:/etc/machine-id:ro \
+    --volume /etc/dpkg:/etc/dpkg:ro \
     --volume /etc/lite-nas/litenas-integrity.conf:/etc/lite-nas/litenas-integrity.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-integrity:/etc/lite-nas/certificates/transport/lite-nas-integrity:ro \
@@ -35,6 +38,7 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/passwd:/etc/passwd:ro \
     --volume /etc/group:/etc/group:ro \
     --volume /etc/aide:/etc/aide:ro \
+    --volume /var/lib/dpkg:/var/lib/dpkg:ro \
     --volume /var/lib/aide:/var/lib/aide:rw \
     --volume /:/mnt/host:ro,rslave \
     --volume /var/log/lite-nas/lite-nas-integrity.log:/var/log/lite-nas-integrity.log:rw \

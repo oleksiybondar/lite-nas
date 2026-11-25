@@ -362,6 +362,9 @@ The Antivirus AppArmor profile must allow both `/usr/bin/sudo` and
 `/usr/bin/sudo.ws` with inherited execution (`ix`). On systems where `sudo`
 resolves to `sudo.ws`, AppArmor reports the resolved executable path; omitting
 that exact rule blocks the update request before it can start the updater unit.
+The Integrity and USB Manager container profiles also allow the resolved
+`/usr/bin/sudo.ws` executable with `ix`; their image-local sudoers policies
+continue to restrict elevation to the fixed AIDE and USBGuard commands.
 The container mounts `/run/dbus/system_bus_socket` and uses fixed `busctl`
 calls to start and query the updater through `org.freedesktop.systemd1`.
 AppArmor permits only system-bus messages to that peer. The sudoers rules

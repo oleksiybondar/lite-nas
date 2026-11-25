@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.title="LiteNAS Integrity" \
 ARG DEBIAN_FRONTEND=noninteractive
 USER 0:0
 RUN timeout -k 10s 900s apt-get update \
-    && timeout -k 10s 900s apt-get install --no-install-recommends -y aide sudo util-linux libpam-modules \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y aide sudo util-linux libpam-modules systemd \
     && grep -Eq '^[[:space:]]*@include common-account[[:space:]]*$' /etc/pam.d/sudo \
     && sed -i '/^[[:space:]]*@include common-account[[:space:]]*$/i account sufficient pam_succeed_if.so user = lite-nas-integrity' /etc/pam.d/sudo \
     && grep -Fxq 'account sufficient pam_succeed_if.so user = lite-nas-integrity' /etc/pam.d/sudo \

@@ -96,7 +96,7 @@ func TestReportIntegrityChecksAppliesResult(t *testing.T) {
 		publish: func(string, any) error { return nil },
 	})
 	reportIntegrityChecks(t.Context(), results, nil, service)
-	if service.active == nil {
+	if len(service.active) == 0 {
 		t.Fatal("failed check did not open an incident")
 	}
 }
@@ -179,7 +179,7 @@ func TestOnDemandAIDEExecutionFailureRaisesAnIncident(t *testing.T) {
 	})
 	result := integrityTaskResult(backgroundtasks.Snapshot{State: backgroundtasks.StateFailed, Error: "permission denied"})
 	service.applyCheckResult(t.Context(), result)
-	if service.active == nil {
+	if len(service.active) == 0 {
 		t.Fatal("failed on-demand AIDE invocation did not open an incident")
 	}
 }
