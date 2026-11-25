@@ -371,6 +371,8 @@ def test_go_container_apparmor_explicitly_allows_cpu_quota_read(
         pytest.param("  /etc/passwd.lock w,", id="passwd-lock-cleanup"),
         pytest.param("  link /etc/group.lock -> /etc/group.[0-9]*,", id="group-lock-link"),
         pytest.param("  /etc/group.lock w,", id="group-lock-cleanup"),
+        pytest.param("  link /etc/shadow.lock -> /etc/shadow.[0-9]*,", id="shadow-lock-link"),
+        pytest.param("  /etc/shadow.lock w,", id="shadow-lock-cleanup"),
         pytest.param("  link /etc/gshadow.lock -> /etc/gshadow.[0-9]*,", id="gshadow-lock-link"),
         pytest.param("  /etc/gshadow.lock w,", id="gshadow-lock-cleanup"),
         pytest.param("  link /etc/subuid.lock -> /etc/subuid.[0-9]*,", id="subuid-lock-link"),
