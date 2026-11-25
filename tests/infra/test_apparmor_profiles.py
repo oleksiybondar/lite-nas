@@ -363,6 +363,40 @@ def test_go_container_apparmor_explicitly_allows_cpu_quota_read(
 
 @pytest.mark.infra
 @pytest.mark.AppArmor
+@pytest.mark.UsersManager
+@pytest.mark.parametrize(
+    "rule",
+    [
+        pytest.param("  link /etc/passwd.lock -> /etc/passwd.[0-9]*,", id="passwd-lock-link"),
+        pytest.param("  /etc/passwd.lock w,", id="passwd-lock-cleanup"),
+        pytest.param("  link /etc/group.lock -> /etc/group.[0-9]*,", id="group-lock-link"),
+        pytest.param("  /etc/group.lock w,", id="group-lock-cleanup"),
+        pytest.param("  link /etc/gshadow.lock -> /etc/gshadow.[0-9]*,", id="gshadow-lock-link"),
+        pytest.param("  /etc/gshadow.lock w,", id="gshadow-lock-cleanup"),
+    ],
+)
+def test_users_manager_apparmor_allows_account_tool_lock_operations(
+    cli_client: CLIClient,
+    rule: str,
+) -> None:
+    """Test case: Users Manager permits only the account-tool lock operations.
+
+    Preparation:
+    - The LiteNAS package has installed the Users Manager AppArmor profile.
+
+    Action:
+    - Check the installed profile for one exact passwd, group, or gshadow lock rule.
+
+    Expected result:
+    - Account tools can handle fixed lock files without wildcard file-write access under `/etc`.
+    """
+    profile_path = "/etc/apparmor.d/usr.libexec.lite-nas.users-manager-container"
+    cli_client.execute(f"grep -Fxq {shlex.quote(rule)} {shlex.quote(profile_path)}")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
 @pytest.mark.Antivirus
 @pytest.mark.parametrize(
     "rule",
