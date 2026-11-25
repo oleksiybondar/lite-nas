@@ -358,6 +358,25 @@ func TestScheduledCheckAppliesEachCommandOutcome(t *testing.T) {
 	}
 }
 
+// TestScheduledFailureWithoutOutputProducesPopulatedAlert covers non-zero AIDE exits without diagnostic text.
+func TestScheduledFailureWithoutOutputProducesPopulatedAlert(t *testing.T) {
+	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--check", "", &exec.ExitError{})}}
+	var alert loggingmanagercontract.AlertPayload
+	service := newTestIntegrityService(runner, integrityClient{
+		publish: func(_ string, payload any) error {
+			alert = payload.(loggingmanagercontract.AlertPayload)
+			return nil
+		},
+	})
+	service.handleScheduledCheck(t.Context())
+
+	got := [2]string{alert.Message, alert.TriggerValue}
+	want := [2]string{aideFailureFallback, aideFailureFallback}
+	if got != want {
+		t.Fatalf("scheduled failure alert details = %q, want %q", got, want)
+	}
+}
+
 // authorizedIntegrityClient returns successful Auth and RBAC responses for one human.
 func authorizedIntegrityClient() integrityClient {
 	return integrityClient{request: func(subject string, _ any, response any) error {
