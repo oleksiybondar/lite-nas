@@ -23,6 +23,29 @@ const stubGateway = (role: string, profile: object | null = null): void => {
   );
 };
 
+/** Opens a create-account dialog with the administrator account inventory loaded. */
+const openCreateAccountDialog = async (): Promise<void> => {
+  window.history.replaceState({}, "", "/apps/users-manager/users/");
+  stubGateway("admin");
+  render(<App />);
+  await screen.findByRole("heading", { name: "Users" });
+  fireEvent.click(await screen.findByTestId("accounts-create-button"));
+  await screen.findByTestId("accounts-save-button");
+};
+
+/** Enters the valid account name required by create-form validation. */
+const enterValidAccountName = (): void => {
+  fireEvent.change(screen.getByTestId("accounts-name-input"), { target: { value: "alice" } });
+};
+
+/** Enters a password and its confirmation in the open account dialog. */
+const enterPasswords = (password: string, confirmation: string): void => {
+  fireEvent.change(screen.getByTestId("accounts-password-input"), { target: { value: password } });
+  fireEvent.change(screen.getByTestId("accounts-confirm-password-input"), {
+    target: { value: confirmation },
+  });
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -70,6 +93,37 @@ test("missing profile retains the browser language", async () => {
   stubGateway("admin");
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Користувачі" })).toBeInTheDocument();
+});
+
+// Requirements: users-manager/FR-001.
+test("keeps account creation disabled for a password that fails host policy", async () => {
+  await openCreateAccountDialog();
+  enterValidAccountName();
+  enterPasswords("weakpass1!", "weakpass1!");
+  expect(screen.getByTestId("accounts-save-button")).toBeDisabled();
+});
+
+// Requirements: users-manager/FR-001.
+test("keeps account creation disabled when password confirmation differs", async () => {
+  await openCreateAccountDialog();
+  enterValidAccountName();
+  enterPasswords("TestPass1!", "TestPass2!");
+  expect(screen.getByTestId("accounts-save-button")).toBeDisabled();
+});
+
+// Requirements: users-manager/FR-001.
+test("shows password confirmation feedback before account submission", async () => {
+  await openCreateAccountDialog();
+  enterPasswords("TestPass1!", "TestPass2!");
+  expect(await screen.findByText("Passwords must match.")).toBeInTheDocument();
+});
+
+// Requirements: users-manager/FR-001.
+test("enables account creation when password policy and confirmation pass", async () => {
+  await openCreateAccountDialog();
+  enterValidAccountName();
+  enterPasswords("TestPass1!", "TestPass1!");
+  expect(screen.getByTestId("accounts-save-button")).toBeEnabled();
 });
 
 // Requirements: users-manager/FR-001.

@@ -29,7 +29,9 @@
     "confirmPassword": "Confirm password",
     "invalidInput": "Check the account details.",
     "passwordMismatch": "Passwords must match.",
-    "actionFailed": "Account operation failed. Check the host account state before retrying.",
+    "passwordPolicy": "Use at least 9 characters with uppercase and lowercase letters, a number, and a non-letter/digit character.",
+    "passwordWeak": "Password does not meet the host password policy.",
+    "actionFailed": "Account operation failed. Check the account state before retrying and see /var/log/lite-nas/users-manager.log for details.",
     "confirmRemove": "Remove this account and retain its home directory:"
   },
   "zfs": {

@@ -4,6 +4,16 @@ import { z } from "zod";
 const hostNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/);
 export const accountNameSchema = hostNameSchema.refine((name) => name !== "root");
 
+/** Enforces the host's minimum length and required password character classes. */
+const passwordValueSchema = z
+  .string()
+  .min(9)
+  .max(4096)
+  .regex(/\p{Lu}/u)
+  .regex(/\p{Ll}/u)
+  .regex(/\p{Nd}/u)
+  .regex(/[^\p{L}\p{N}]/u);
+
 /** Validates the account inventory returned by the gateway. */
 export const accountsInventorySchema = z.object({
   success: z.literal(true),
@@ -39,7 +49,7 @@ export const accountCreateSchema = z.object({
     .max(128)
     .regex(/^[^:\r\n]*$/),
   preset: z.enum(["user", "admin", "security"]),
-  password: z.string().min(1).max(4096),
+  password: passwordValueSchema,
 });
 
 /** Validates a replacement supplementary group list before transport. */
@@ -47,9 +57,9 @@ export const accountGroupsSchema = z.object({
   groups: z.array(hostNameSchema).max(128),
 });
 
-/** Validates a password payload before transport. Host PAM decides policy. */
+/** Mirrors the host password policy before transport; host PAM remains authoritative. */
 export const accountPasswordSchema = z.object({
-  password: z.string().min(1).max(4096),
+  password: passwordValueSchema,
 });
 
 /** One local host user returned by the account API. */

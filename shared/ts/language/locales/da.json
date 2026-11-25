@@ -29,7 +29,9 @@
     "confirmPassword": "Bekræft adgangskode",
     "invalidInput": "Kontrollér kontooplysningerne.",
     "passwordMismatch": "Adgangskoderne skal være ens.",
-    "actionFailed": "Kontohandlingen mislykkedes. Kontrollér kontoens tilstand på værten, før du prøver igen.",
+    "passwordPolicy": "Mindst 9 tegn med store og små bogstaver, et tal og et tegn, der ikke er et bogstav eller et tal.",
+    "passwordWeak": "Adgangskoden opfylder ikke værtens adgangskodepolitik.",
+    "actionFailed": "Kontohandlingen mislykkedes. Kontrollér kontoens tilstand før et nyt forsøg, og se /var/log/lite-nas/users-manager.log.",
     "confirmRemove": "Fjern denne konto, og behold hjemmemappen:"
   },
   "zfs": {
