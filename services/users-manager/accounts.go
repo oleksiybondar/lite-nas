@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -40,15 +41,24 @@ type accountManager struct {
 func newAccountManager() accountManager {
 	return accountManager{
 		files: accountFiles{passwd: "/etc/passwd", group: "/etc/group", loginDef: "/etc/login.defs"},
-		run: func(ctx context.Context, name string, arguments ...string) error {
-			command := exec.CommandContext(ctx, name, arguments...)
-			if err := command.Run(); err != nil {
-				return fmt.Errorf("account operation %s failed: %w", name, err)
-			}
-			return nil
-		},
-		set: pamauth.SetPassword,
+		run:   runAccountCommand,
+		set:   pamauth.SetPassword,
 	}
+}
+
+// runAccountCommand preserves safe command diagnostics when a host account tool fails.
+func runAccountCommand(ctx context.Context, name string, arguments ...string) error {
+	command := exec.CommandContext(ctx, name, arguments...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			return fmt.Errorf("account operation %s failed: %w: %s", name, err, detail)
+		}
+		return fmt.Errorf("account operation %s failed: %w", name, err)
+	}
+	return nil
 }
 
 // inventory reads host-local passwd and group data without exposing shadow.

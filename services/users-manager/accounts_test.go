@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,21 @@ import (
 
 	contract "lite-nas/shared/contracts/usersmanager"
 )
+
+// TestRunAccountCommandIncludesStderr keeps the host tool's failure reason observable.
+func TestRunAccountCommandIncludesStderr(t *testing.T) {
+	executable, err := exec.LookPath("ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingPath := filepath.Join(t.TempDir(), "missing")
+
+	err = runAccountCommand(t.Context(), executable, missingPath)
+
+	if err == nil || !strings.Contains(err.Error(), missingPath) {
+		t.Fatalf("error = %v, want command diagnostic containing %q", err, missingPath)
+	}
+}
 
 // testAccounts prepares a local host-file view and records executable arguments.
 func testAccounts(t *testing.T) (accountManager, *[][]string) {
