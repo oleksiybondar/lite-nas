@@ -164,7 +164,7 @@ def test_antivirus_service_user_can_query_updater_through_sudo(
     """Test case: the Antivirus account can query the host updater through sudo.
 
     Preparation:
-    - The Antivirus container and updater systemd unit are running on the host.
+    - The Antivirus container and updater systemd unit are installed on the host.
 
     Action:
     - Run the permitted system-scope updater state query as the mapped service identity.
@@ -182,8 +182,10 @@ if not all(value.isascii() and value.isdigit() for value in (uid, gid)):
 subprocess.run(
     [
         'docker', 'exec', '--user', f'{uid}:{gid}', 'lite-nas-antivirus',
-        '/usr/bin/sudo', '-n', '/usr/bin/systemctl', '--system', 'show',
-        '--property=ActiveState', '--value', 'lite-nas-antivirus-updater.service',
+        '/usr/bin/sudo', '-n', '/usr/bin/busctl', '--system', '--no-pager',
+        'get-property', 'org.freedesktop.systemd1',
+        '/org/freedesktop/systemd1/unit/lite_2dnas_2dantivirus_2dupdater_2eservice',
+        'org.freedesktop.systemd1.Unit', 'ActiveState',
     ],
     check=True,
     stdout=subprocess.DEVNULL,
@@ -197,8 +199,8 @@ subprocess.run(
 
 @pytest.mark.infra
 @pytest.mark.Antivirus
-def test_antivirus_container_mounts_host_systemd_runtime_marker(cli_client: CLIClient) -> None:
-    """Test case: Antivirus has the host systemd runtime marker mounted read-only.
+def test_antivirus_container_mounts_host_system_bus(cli_client: CLIClient) -> None:
+    """Test case: Antivirus has the host system bus socket mounted.
 
     Preparation:
     - The Antivirus service is running with its systemd unit installed.
@@ -207,10 +209,10 @@ def test_antivirus_container_mounts_host_systemd_runtime_marker(cli_client: CLIC
     - Inspect the Antivirus container's bind mounts.
 
     Expected result:
-    - The host systemd runtime directory is mounted read-only at the standard path.
+    - The host system bus socket is mounted at the standard path.
     """
     cli_client.execute("docker inspect --format='{{json .HostConfig.Binds}}' lite-nas-antivirus")
-    cli_client.assert_output_contains("/run/systemd/system:/run/systemd/system:ro")
+    cli_client.assert_output_contains("/run/dbus/system_bus_socket:/run/dbus/system_bus_socket")
 
 
 @pytest.mark.infra

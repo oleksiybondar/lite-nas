@@ -68,6 +68,7 @@ profile lite-nas-users-manager flags=(attach_disconnected,mediate_deleted) {
   /var/log/lite-nas/users-manager.log rw,
   /home/ rw,
   /home/** rwk,
+  /sys/fs/cgroup/cpu.max r,
   /dev/null rw,
   /dev/stdout w,
   /dev/stderr w,

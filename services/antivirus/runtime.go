@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,7 +46,13 @@ const (
 	maxSignatureUpdateQueue = 1
 	signatureUpdateTimeout  = 20 * time.Minute
 	sudoBinary              = "/usr/bin/sudo"
-	systemctlBinary         = "/usr/bin/systemctl"
+	busctlBinary            = "/usr/bin/busctl"
+	systemdBusName          = "org.freedesktop.systemd1"
+	systemdManagerPath      = "/org/freedesktop/systemd1"
+	systemdManagerInterface = "org.freedesktop.systemd1.Manager"
+	systemdUnitInterface    = "org.freedesktop.systemd1.Unit"
+	systemdServiceInterface = "org.freedesktop.systemd1.Service"
+	updateUnitObjectPath    = "/org/freedesktop/systemd1/unit/lite_2dnas_2dantivirus_2dupdater_2eservice"
 	updateUnitName          = "lite-nas-antivirus-updater.service"
 )
 
@@ -297,7 +305,7 @@ func (service *antivirusTaskService) updateSignatures(ctx context.Context, envel
 	}
 }
 
-// runSignatureUpdateWorker starts and monitors the isolated FreshClam unit.
+// runSignatureUpdateWorker starts and monitors the isolated FreshClam unit over the system bus.
 func runSignatureUpdateWorker(ctx context.Context, updates <-chan struct{}, service *antivirusTaskService) {
 	for {
 		select {
@@ -311,7 +319,12 @@ func runSignatureUpdateWorker(ctx context.Context, updates <-chan struct{}, serv
 			service.updateState = "updating"
 			service.mu.Unlock()
 			commandCtx, cancel := context.WithTimeout(ctx, signatureUpdateTimeout)
-			output, err := exec.CommandContext(commandCtx, sudoBinary, "-n", systemctlBinary, "--system", "start", "--no-block", updateUnitName).CombinedOutput()
+			output, err := exec.CommandContext(
+				commandCtx,
+				sudoBinary, "-n", busctlBinary, "--system", "--no-pager",
+				"call", systemdBusName, systemdManagerPath, systemdManagerInterface,
+				"StartUnit", "ss", updateUnitName, "replace",
+			).CombinedOutput()
 			if err != nil {
 				err = fmt.Errorf("start signature updater: %w: %s", err, strings.TrimSpace(string(output)))
 			}
@@ -345,20 +358,19 @@ func waitForSignatureUpdate(ctx context.Context) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		output, err := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "--system", "show", "--property=ActiveState", "--value", updateUnitName).Output()
+		state, err := readUpdaterProperty(ctx, systemdUnitInterface, "ActiveState")
 		if err != nil {
 			return err
 		}
-		state := strings.TrimSpace(string(output))
 		if state == "failed" {
 			return errors.New("FreshClam updater unit failed")
 		}
 		if state == "inactive" {
-			result, resultErr := exec.CommandContext(ctx, sudoBinary, "-n", systemctlBinary, "--system", "show", "--property=Result", "--value", updateUnitName).Output()
-			if resultErr != nil {
-				return resultErr
+			result, err := readUpdaterProperty(ctx, systemdServiceInterface, "Result")
+			if err != nil {
+				return err
 			}
-			if strings.TrimSpace(string(result)) != "success" {
+			if result != "success" {
 				return errors.New("FreshClam updater unit exited unsuccessfully")
 			}
 			return nil
@@ -372,6 +384,46 @@ func waitForSignatureUpdate(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// readUpdaterProperty reads one fixed string property from the host systemd manager.
+func readUpdaterProperty(ctx context.Context, interfaceName, property string) (string, error) {
+	command := exec.CommandContext(
+		ctx,
+		sudoBinary, "-n", busctlBinary, "--system", "--no-pager",
+		"get-property", systemdBusName, updateUnitObjectPath, interfaceName, property,
+	)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf(
+			"read updater property %s.%s: %w: %s",
+			interfaceName,
+			property,
+			err,
+			strings.TrimSpace(stderr.String()),
+		)
+	}
+	value, err := parseBusctlString(output)
+	if err != nil {
+		return "", fmt.Errorf("parse updater property %s.%s: %w", interfaceName, property, err)
+	}
+	return value, nil
+}
+
+// parseBusctlString parses the typed string output emitted by busctl get-property.
+func parseBusctlString(output []byte) (string, error) {
+	const signature = "s "
+	value := strings.TrimSpace(string(output))
+	if !strings.HasPrefix(value, signature) {
+		return "", fmt.Errorf("unexpected busctl string output %q", value)
+	}
+	parsed, err := strconv.Unquote(strings.TrimSpace(strings.TrimPrefix(value, signature)))
+	if err != nil {
+		return "", fmt.Errorf("unquote busctl string output: %w", err)
+	}
+	return parsed, nil
 }
 
 // start validates authorization and folder scope before queuing clamscan.

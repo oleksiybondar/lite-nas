@@ -237,10 +237,14 @@ more than four failures before lockout, so the requested nine-character and
 five-failure policy needs benchmark tailoring to pass those checks. This
 policy is not itself a certification result.
 
-AppArmor denials and kernel taint messages are not shipped as rules yet. LiteNAS profiles currently log routine
-denials (for example the Go runtime reading cgroup `cpu.max`), so alerts would be constant until those profiles
-are tuned. The kernel prints its taint notice only once per boot, and out-of-tree ZFS modules trigger it at
-boot, so a later unsigned module would not be reported.
+AppArmor denials and kernel taint messages are not shipped as rules yet. The Go
+runtime reads cgroup `cpu.max` to adapt to container CPU quotas. Go container
+profiles allow this read through the shared Go base abstraction, a narrow
+explicit rule, or an existing task-specific read-only sysfs rule. Tune other
+recurring denials in their owning profiles instead of suppressing audit
+logging globally. The kernel prints its taint notice only once per boot, and
+out-of-tree ZFS modules trigger it at boot, so a later unsigned module would
+not be reported.
 
 To process more records, extend the selection condition in the rsyslog drop-in, add a matching source and rules
 to the active `rules.d` directory, then restart rsyslog and Log Analysis. Records that no source selects are ignored.
@@ -358,11 +362,10 @@ The Antivirus AppArmor profile must allow both `/usr/bin/sudo` and
 `/usr/bin/sudo.ws` with inherited execution (`ix`). On systems where `sudo`
 resolves to `sudo.ws`, AppArmor reports the resolved executable path; omitting
 that exact rule blocks the update request before it can start the updater unit.
-The container mounts the host `/run/systemd/system` directory read-only because
-`systemctl` checks for this marker before connecting to the manager. It also
-mounts `/run/systemd/private` for the control connection; AppArmor permits
-read-only access to the marker and access to that socket. The sudoers rules
-allow only the fixed start and state-query commands for the updater unit. The
+The container mounts `/run/dbus/system_bus_socket` and uses fixed `busctl`
+calls to start and query the updater through `org.freedesktop.systemd1`.
+AppArmor permits only system-bus messages to that peer. The sudoers rules
+allow only the exact start and state-query calls for the updater unit; the
 updater remains a separate container with write access only to the host
 signature database.
 The profile also grants read access to `/etc/pam.d/sudo`, `/etc/pam.d/other`,

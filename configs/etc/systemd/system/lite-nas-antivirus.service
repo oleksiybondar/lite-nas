@@ -34,8 +34,7 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/passwd:/etc/passwd:ro \
     --volume /etc/group:/etc/group:ro \
     --volume /:/mnt/host:ro,rslave \
-    --volume /run/systemd/system:/run/systemd/system:ro \
-    --volume /run/systemd/private:/run/systemd/private \
+    --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket \
     --volume /var/log/lite-nas/antivirus.log:/var/log/antivirus.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
     --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \

@@ -283,3 +283,20 @@ func TestReadableEventID(t *testing.T) {
 		t.Fatalf("unexpected event ID: %q", got)
 	}
 }
+
+// TestParseBusctlStringReadsTypedString verifies the D-Bus string output format.
+func TestParseBusctlStringReadsTypedString(t *testing.T) {
+	t.Parallel()
+	value, err := parseBusctlString([]byte(`s "active"`))
+	if err != nil || value != "active" {
+		t.Fatalf("parseBusctlString() = %q, %v; want %q, nil", value, err, "active")
+	}
+}
+
+// TestParseBusctlStringRejectsOtherSignatures verifies non-string D-Bus output is rejected.
+func TestParseBusctlStringRejectsOtherSignatures(t *testing.T) {
+	t.Parallel()
+	if _, err := parseBusctlString([]byte("u 1")); err == nil {
+		t.Fatal("parseBusctlString() accepted non-string output")
+	}
+}

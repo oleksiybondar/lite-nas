@@ -52,6 +52,26 @@ APPARMOR_PROFILE_CASES = [
         marks=pytest.mark.Antivirus,
         id="antivirus-container-profile",
     ),
+    pytest.param(
+        "lite-nas-docker-manager",
+        marks=pytest.mark.DockerManager,
+        id="docker-manager-profile",
+    ),
+    pytest.param(
+        "lite-nas-moments-api",
+        marks=pytest.mark.Moments,
+        id="moments-api-profile",
+    ),
+    pytest.param(
+        "lite-nas-moments-media-processor",
+        marks=pytest.mark.Moments,
+        id="moments-media-processor-profile",
+    ),
+    pytest.param(
+        "lite-nas-users-manager",
+        marks=pytest.mark.UsersManager,
+        id="users-manager-profile",
+    ),
     pytest.param("/usr/libexec/lite-nas/web-gateway", id="web-gateway-profile"),
     pytest.param(
         "/usr/libexec/lite-nas/stream-service",
@@ -99,6 +119,34 @@ APPARMOR_BARE_STATUS_SCHEMA: dict[str, object] = {
 APPARMOR_STATUS_SCHEMA: dict[str, object] = {
     "anyOf": [APPARMOR_WRAPPED_STATUS_SCHEMA, APPARMOR_BARE_STATUS_SCHEMA],
 }
+
+EXPLICIT_CPU_QUOTA_CONTAINER_PROFILES = [
+    pytest.param(
+        "usr.libexec.lite-nas.auth-container",
+        marks=pytest.mark.Auth,
+        id="auth-service",
+    ),
+    pytest.param(
+        "usr.libexec.lite-nas.docker-manager-container",
+        marks=pytest.mark.DockerManager,
+        id="docker-manager",
+    ),
+    pytest.param(
+        "usr.libexec.lite-nas.moments-api-container",
+        marks=pytest.mark.Moments,
+        id="moments-api",
+    ),
+    pytest.param(
+        "usr.libexec.lite-nas.moments-media-processor-container",
+        marks=pytest.mark.Moments,
+        id="moments-media-processor",
+    ),
+    pytest.param(
+        "usr.libexec.lite-nas.users-manager-container",
+        marks=pytest.mark.UsersManager,
+        id="users-manager",
+    ),
+]
 
 
 class ProfileNotFoundError(AssertionError):
@@ -293,6 +341,28 @@ def test_apparmor_profile_is_in_enforce_mode(
 
 @pytest.mark.infra
 @pytest.mark.AppArmor
+@pytest.mark.parametrize("profile_file", EXPLICIT_CPU_QUOTA_CONTAINER_PROFILES)
+def test_go_container_apparmor_explicitly_allows_cpu_quota_read(
+    cli_client: CLIClient, profile_file: str
+) -> None:
+    """Test case: Go containers have an explicit read-only CPU quota rule.
+
+    Preparation:
+    - The LiteNAS package has installed the selected container AppArmor profile.
+
+    Action:
+    - Check the installed profile for read-only access to `cpu.max`.
+
+    Expected result:
+    - The Go runtime can inspect its CPU quota without generating AppArmor denials.
+    """
+    profile_path = shlex.quote(f"/etc/apparmor.d/{profile_file}")
+    cli_client.execute(f"grep -Fxq '  /sys/fs/cgroup/cpu.max r,' {profile_path}")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
 @pytest.mark.Antivirus
 @pytest.mark.parametrize(
     "rule",
@@ -304,9 +374,12 @@ def test_apparmor_profile_is_in_enforce_mode(
         pytest.param("  /etc/pam.d/other r,", id="other-pam-config"),
         pytest.param("  /etc/pam.d/common-* r,", id="common-pam-configs"),
         pytest.param("  /etc/login.defs r,", id="login-definitions"),
-        pytest.param("  /run/systemd/ r,", id="systemd-runtime-directory"),
-        pytest.param("  /run/systemd/system/ r,", id="systemd-runtime-marker"),
-        pytest.param("  /run/systemd/private rw,", id="systemd-private-socket"),
+        pytest.param("  /usr/bin/busctl ix,", id="busctl-executable"),
+        pytest.param("  /run/dbus/system_bus_socket rw,", id="system-bus-socket"),
+        pytest.param(
+            '  dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),',
+            id="systemd-dbus-peer",
+        ),
     ],
 )
 def test_antivirus_apparmor_allows_sudo_pam_and_systemd_access(
