@@ -39,6 +39,7 @@ profile lite-nas-auth-container flags=(attach_disconnected,mediate_deleted) {
   /var/lib/lite-nas-auth/caption-grants.json rwk,
   /var/lib/lite-nas-auth/.caption-grants-* rwk,
   /var/log/lite-nas/auth-service.log rw,
+  /sys/fs/cgroup/cpu.max r,
   /dev/null rw,
   /dev/stdout w,
   /dev/stderr w,

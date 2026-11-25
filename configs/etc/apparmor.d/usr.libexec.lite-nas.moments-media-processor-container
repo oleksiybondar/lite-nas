@@ -14,6 +14,7 @@ profile lite-nas-moments-media-processor flags=(attach_disconnected,mediate_dele
   /proc/** r,
   owner /proc/[0-9]*/task/[0-9]*/comm rw,
   /sys/devices/system/cpu/** r,
+  /sys/fs/cgroup/cpu.max r,
   /dev/null rw,
   /dev/urandom r,
   /tmp/ rw,
