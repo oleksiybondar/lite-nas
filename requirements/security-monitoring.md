@@ -35,7 +35,10 @@ implementations and tests are the evidence for the current behavior.
   administrator scan request for any existing folder on a currently mounted
   filesystem, expose task status and retry, and report completed results
   through the same security-alert path as scheduled mount scans. Scheduled
-  scans remain limited to configured eligible mounts.
+  scans remain limited to configured eligible mounts. Scheduled mount scans
+  and manual scans run through the shared FIFO background-task queue. Manual
+  requests and mount events are queued while another antivirus scan runs;
+  bounded queue saturation is reported explicitly.
 - **security-monitoring/FR-009 — PAM account lockouts:** Record one critical
   alert per account when PAM first locks it after five consecutive failed
   authentications. Add later lockouts as occurrences while they continue
@@ -63,7 +66,11 @@ implementations and tests are the evidence for the current behavior.
   active process. Volatile state does not guarantee cross-restart correlation.
 - **security-monitoring/IR-003 — On-demand scan API:** Expose authenticated
   start, status, and retry gateway endpoints backed by antivirus-specific
-  request/reply subjects and the shared background-task contracts.
+  request/reply subjects and the shared background-task contracts. An
+  authenticated active-task endpoint returns queued and running scans so the
+  UI can attach to work started by mount events or another session. A clear
+  endpoint removes only the displayed terminal task when no antivirus scan is
+  queued or running.
 - **security-monitoring/IR-004 — Configured detection plugins:** Construct
   compiled Log Analysis plugin types and configured instances at startup.
   Dispatch selected, validated records to each matching instance without

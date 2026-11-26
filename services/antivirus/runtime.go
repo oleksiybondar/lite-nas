@@ -45,6 +45,7 @@ const (
 	maxScanEffectQueue      = 64
 	maxSignatureUpdateQueue = 1
 	signatureUpdateTimeout  = 20 * time.Minute
+	antivirusScanTaskKind   = "antivirus-scan"
 	sudoBinary              = "/usr/bin/sudo"
 	busctlBinary            = "/usr/bin/busctl"
 	systemdBusName          = "org.freedesktop.systemd1"
@@ -57,11 +58,6 @@ const (
 )
 
 // scanJob carries an independently cancelable scan for one verified mount.
-type scanJob struct {
-	mount mountinfo.Record
-	ctx   context.Context
-}
-
 // run composes the validated NATS bridge, coordinator, scanner and outbound
 // reporting worker within one service process.
 func run(ctx context.Context) error {
@@ -91,8 +87,9 @@ func run(ctx context.Context) error {
 	// Coordinator and the task-result dispatcher produce effects; reportScans consumes them.
 	// Runtime closes this bounded fan-in queue after both producers have stopped.
 	effects := make(chan scanResult, maxScanEffectQueue)
+	results := make(chan scanResult, maxScanQueue)
 	updates := make(chan struct{}, maxSignatureUpdateQueue)
-	taskService := &antivirusTaskService{client: infra.Client, logger: infra.Logger, manager: tasks, cfg: cfg, validator: validator.New(validator.WithRequiredStructEnabled()), effects: effects, targets: make(map[string]scanTarget), updates: updates}
+	taskService := &antivirusTaskService{client: infra.Client, logger: infra.Logger, manager: tasks, cfg: cfg, validator: validator.New(validator.WithRequiredStructEnabled()), targets: make(map[string]scanTarget), updates: updates}
 	updateDone := make(chan struct{})
 	workers.NewBaseWorker(func(workerCtx context.Context) {
 		defer close(updateDone)
@@ -101,7 +98,7 @@ func run(ctx context.Context) error {
 	taskResultsDone := make(chan struct{})
 	workers.NewBaseWorker(func(context.Context) {
 		defer close(taskResultsDone)
-		forwardScanTaskResults(tasks.Results(), taskService)
+		forwardScanTaskResults(tasks.Results(), taskService, results)
 	}).Start(ctx)
 	if err := registerTaskRPCs(server, taskService); err != nil {
 		return err
@@ -113,11 +110,6 @@ func run(ctx context.Context) error {
 	// NATS callbacks produce incoming lifecycle events; the coordinator consumes.
 	// Runtime closes this queue only after draining the subscription.
 	incoming := make(chan mountcontract.LifecycleEvent, maxScanQueue)
-	// The coordinator produces scan jobs and closes jobs after its last schedule.
-	// The scanner worker consumes the bounded queue.
-	jobs := make(chan scanJob, maxScanQueue)
-	// The scanner worker produces outcomes and owns closure; the coordinator consumes.
-	results := make(chan scanResult, maxScanQueue)
 	validator := validator.New(validator.WithRequiredStructEnabled())
 	if err := server.Subscribe(mountcontract.LifecycleSubject, func(handlerCtx context.Context, envelope messaging.Envelope) error {
 		event, err := decodeMountEvent(envelope, validator)
@@ -139,10 +131,7 @@ func run(ctx context.Context) error {
 	coordinatorDone := make(chan struct{})
 	reporterDone := make(chan struct{})
 	workers.NewBaseWorker(func(workerCtx context.Context) {
-		runScanWorker(workerCtx, jobs, results, cfg.HostPrefix, cfg.ScanTimeout)
-	}).Start(ctx)
-	workers.NewBaseWorker(func(workerCtx context.Context) {
-		coordinateScans(workerCtx, cfg, incoming, jobs, results, effects, infra.Logger)
+		coordinateScans(workerCtx, cfg, incoming, results, effects, taskService, infra.Logger)
 		close(coordinatorDone)
 	}).Start(ctx)
 	workers.NewBaseWorker(func(workerCtx context.Context) {
@@ -197,7 +186,6 @@ type antivirusTaskService struct {
 	manager       *backgroundtasks.Manager
 	cfg           antivirusConfig
 	validator     *validator.Validate
-	effects       chan<- scanResult
 	mu            sync.Mutex
 	targets       map[string]scanTarget
 	updateState   string
@@ -207,8 +195,10 @@ type antivirusTaskService struct {
 
 // scanTarget retains the verified folder identity needed to report one task result.
 type scanTarget struct {
-	mount  mountinfo.Record
-	folder string
+	mount          mountinfo.Record
+	folder         string
+	resultHandled  bool
+	clearRequested bool
 }
 
 // registerTaskRPCs binds the distinct antivirus task subjects to their handlers.
@@ -217,6 +207,8 @@ func registerTaskRPCs(server messaging.Server, service *antivirusTaskService) er
 		antiviruscontract.StartScanSubject:        service.start,
 		antiviruscontract.RetryScanSubject:        service.retry,
 		antiviruscontract.ScanStatusSubject:       service.status,
+		antiviruscontract.ActiveTasksSubject:      service.activeTasks,
+		antiviruscontract.ClearTaskSubject:        service.clearTask,
 		antiviruscontract.InfoSubject:             service.info,
 		antiviruscontract.UpdateSignaturesSubject: service.updateSignatures,
 	} {
@@ -440,26 +432,37 @@ func (service *antivirusTaskService) start(ctx context.Context, envelope messagi
 	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	spec, err := execTaskSpec(mount, folder, service.cfg.HostPrefix, service.cfg.ScanTimeout)
+	snapshot, err := service.enqueueScan(mount, folder)
 	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	service.mu.Lock()
-	snapshot, err := service.manager.Start(spec)
-	if err != nil {
-		service.mu.Unlock()
-		return antiviruscontract.StartScanResponse{}, err
-	}
-	service.targets[snapshot.ID] = scanTarget{mount: mount, folder: folder}
-	service.mu.Unlock()
 	return antiviruscontract.StartScanResponse{TaskID: snapshot.ID, State: string(snapshot.State)}, nil
 }
 
-// queueScanResult maps one completed command snapshot to the reporter's bounded result channel.
-func queueScanResult(effects chan<- scanResult, mount mountinfo.Record, folder string, snapshot backgroundtasks.Snapshot) {
+// enqueueScan admits a validated scan and records its reporting target atomically.
+func (service *antivirusTaskService) enqueueScan(mount mountinfo.Record, folder string) (backgroundtasks.Snapshot, error) {
+	spec, err := execTaskSpec(mount, folder, service.cfg.HostPrefix, service.cfg.ScanTimeout)
+	if err != nil {
+		return backgroundtasks.Snapshot{}, err
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.manager == nil {
+		return backgroundtasks.Snapshot{}, errors.New("antivirus task manager unavailable")
+	}
+	snapshot, err := service.manager.Start(spec)
+	if err != nil {
+		return backgroundtasks.Snapshot{}, err
+	}
+	service.targets[snapshot.ID] = scanTarget{mount: mount, folder: folder}
+	return snapshot, nil
+}
+
+// scanTaskResult maps one completed command snapshot to a reporter outcome.
+func scanTaskResult(mount mountinfo.Record, folder string, snapshot backgroundtasks.Snapshot) scanResult {
 	resultMount := mount
 	resultMount.Point = folder
-	result := scanResult{mount: resultMount, evidence: snapshot.Output}
+	result := scanResult{mount: resultMount, taskID: snapshot.ID, evidence: snapshot.Output}
 	switch {
 	case snapshot.State == backgroundtasks.StateCancelled:
 		result.status = scanCancelled
@@ -474,24 +477,32 @@ func queueScanResult(effects chan<- scanResult, mount mountinfo.Record, folder s
 	if result.status != scanCancelled {
 		result.eventID = newScanEventID()
 	}
-	// Block when the report queue is full; shutdown keeps the reporter draining
-	// until this result has been accounted for.
-	effects <- result
+	return result
 }
 
-// forwardScanTaskResults consumes manager snapshots and feeds the antivirus effect pipeline.
-
-func forwardScanTaskResults(snapshots <-chan backgroundtasks.Snapshot, service *antivirusTaskService) {
+// forwardScanTaskResults feeds scheduled and manual snapshots into the scan coordinator.
+func forwardScanTaskResults(snapshots <-chan backgroundtasks.Snapshot, service *antivirusTaskService, results chan<- scanResult) {
+	defer close(results)
 	for snapshot := range snapshots {
 		service.mu.Lock()
 		target, exists := service.targets[snapshot.ID]
+		if exists {
+			if target.clearRequested {
+				delete(service.targets, snapshot.ID)
+			} else {
+				target.resultHandled = true
+				service.targets[snapshot.ID] = target
+			}
+		}
 		service.mu.Unlock()
 		if !exists {
 			service.logger.Error("on-demand antivirus result has no validated scan target", "task_id", snapshot.ID)
 			continue
 		}
 		snapshot.Output = hostScanOutput(snapshot.Output, service.cfg.HostPrefix)
-		queueScanResult(service.effects, target.mount, target.folder, snapshot)
+		// Backpressure here preserves every completed scan until the coordinator
+		// has updated mount state and forwarded its effects.
+		results <- scanTaskResult(target.mount, target.folder, snapshot)
 	}
 }
 
@@ -530,7 +541,63 @@ func (service *antivirusTaskService) status(ctx context.Context, envelope messag
 	if err != nil {
 		return antiviruscontract.StatusResponse{}, err
 	}
-	return antiviruscontract.StatusResponse{TaskID: snapshot.ID, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: hostScanOutput(snapshot.Output, service.cfg.HostPrefix), OutputTruncated: snapshot.OutputTruncated, Progress: progressContract(snapshot.Progress)}, nil
+	return antiviruscontract.StatusResponse{TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: hostScanOutput(snapshot.Output, service.cfg.HostPrefix), OutputTruncated: snapshot.OutputTruncated, Progress: progressContract(snapshot.Progress)}, nil
+}
+
+// activeTasks returns every queued or running antivirus scan for the authorized UI.
+func (service *antivirusTaskService) activeTasks(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	var request antiviruscontract.ActiveTasksRequest
+	if !decodeRPCRequest(envelope, &request, service.validator) {
+		return nil, errors.New("invalid active antivirus task request")
+	}
+	if err := service.authorize(ctx, request.AccessToken); err != nil {
+		return backgroundtaskscontract.ActiveTasksResponse{}, err
+	}
+	if service.manager == nil {
+		return backgroundtaskscontract.ActiveTasksResponse{}, errors.New("antivirus task manager unavailable")
+	}
+	snapshots := service.manager.Active()
+	response := backgroundtaskscontract.ActiveTasksResponse{Tasks: make([]backgroundtaskscontract.StatusCheckResponse, 0, len(snapshots))}
+	for _, snapshot := range snapshots {
+		snapshot.Output = hostScanOutput(snapshot.Output, service.cfg.HostPrefix)
+		response.Tasks = append(response.Tasks, backgroundtaskscontract.StatusCheckResponse{
+			TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt,
+			UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode,
+			Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated,
+			Progress: progressContract(snapshot.Progress),
+		})
+	}
+	return response, nil
+}
+
+// clearTask removes one completed scan snapshot only while the service is idle.
+func (service *antivirusTaskService) clearTask(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	var request antiviruscontract.TaskRequest
+	if !decodeRPCRequest(envelope, &request, service.validator) {
+		return nil, errors.New("invalid antivirus clear-task request")
+	}
+	if err := service.authorize(ctx, request.AccessToken); err != nil {
+		return antiviruscontract.ClearTaskResponse{}, err
+	}
+	if service.manager == nil {
+		return antiviruscontract.ClearTaskResponse{}, errors.New("antivirus task manager unavailable")
+	}
+	if err := service.manager.Clear(request.TaskID); errors.Is(err, backgroundtasks.ErrBusy) {
+		return antiviruscontract.ClearTaskResponse{State: "busy"}, nil
+	} else if err != nil {
+		return antiviruscontract.ClearTaskResponse{}, err
+	}
+	service.mu.Lock()
+	if target, exists := service.targets[request.TaskID]; exists {
+		if target.resultHandled {
+			delete(service.targets, request.TaskID)
+		} else {
+			target.clearRequested = true
+			service.targets[request.TaskID] = target
+		}
+	}
+	service.mu.Unlock()
+	return antiviruscontract.ClearTaskResponse{State: "cleared"}, nil
 }
 
 // authorize requires a current authenticated identity with a security role.
@@ -614,7 +681,7 @@ func execTaskSpec(mount mountinfo.Record, folder, hostPrefix string, timeout tim
 		return nil
 	}
 	return backgroundtasks.CommandSpec{
-		Name: sudoBinary, Args: []string{"-n", clamscanBinary, "--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0", "--suppress-ok-results", "--", containerFolder}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}, Timeout: timeout, OutputLimit: maxScanOutput,
+		Kind: antivirusScanTaskKind, Name: sudoBinary, Args: []string{"-n", clamscanBinary, "--recursive=yes", "--cross-fs=no", "--follow-dir-symlinks=0", "--follow-file-symlinks=0", "--suppress-ok-results", "--", containerFolder}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}, Timeout: timeout, OutputLimit: maxScanOutput,
 		BeforeRun: validateFolder, AfterRun: validateFolder,
 	}, nil
 }
@@ -678,13 +745,12 @@ func decodeMountEvent(envelope messaging.Envelope, validate *validator.Validate)
 }
 
 // coordinateScans reconciles existing mounts once, then consumes lifecycle
-// events. It keeps at most one active scan per mount ID and cancels old scans
-// on unmount or identity change. Queue saturation is logged explicitly.
+// events. It submits scans to the shared task manager and cancels stale scans
+// when a mount disappears or changes identity.
 func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan mountcontract.LifecycleEvent,
-	jobs chan<- scanJob, results <-chan scanResult, effects chan<- scanResult, log sharedlogger.Logger,
+	results <-chan scanResult, effects chan<- scanResult, service *antivirusTaskService, log sharedlogger.Logger,
 ) {
-	defer close(jobs)
-	active := make(map[uint64]context.CancelFunc)
+	active := make(map[uint64]string)
 	activeMounts := make(map[uint64]mountinfo.Record)
 	completed := make(map[uint64]mountinfo.Record)
 	pending := make(map[uint64]mountinfo.Record)
@@ -697,23 +763,24 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 		if !eligibleMount(cfg, mount) || activeMounts[mount.ID] == mount || completed[mount.ID] == mount {
 			return
 		}
-		if cancel := active[mount.ID]; cancel != nil {
-			cancel()
+		if taskID := active[mount.ID]; taskID != "" {
+			if err := service.manager.Cancel(taskID); err != nil && !errors.Is(err, backgroundtasks.ErrNotActive) {
+				log.Warn("stale antivirus scan could not be cancelled", "task_id", taskID, "error", err)
+			}
 			pending[mount.ID] = mount
 			return
 		}
-		jobCtx, cancel := context.WithCancel(ctx)
-		select {
-		case jobs <- scanJob{mount: mount, ctx: jobCtx}:
-			active[mount.ID] = cancel
-			activeMounts[mount.ID] = mount
-		case <-ctx.Done():
-			cancel()
+		if ctx.Err() != nil {
 			log.Warn("scan not queued during shutdown", "mount_id", mount.ID)
-		default:
-			cancel()
-			log.Error("antivirus scan queue full", "mount_id", mount.ID)
+			return
 		}
+		snapshot, err := service.enqueueScan(mount, mount.Point)
+		if err != nil {
+			log.Error("antivirus scan could not be queued", "mount_id", mount.ID, "error", err)
+			return
+		}
+		active[mount.ID] = snapshot.ID
+		activeMounts[mount.ID] = mount
 	}
 	if mounts, err := readHostMounts(cfg.HostPrefix); err != nil {
 		log.Error("startup mount reconciliation failed", "error", err)
@@ -732,8 +799,10 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 			if event.Action == mountcontract.Unmounted {
 				for localID, mount := range activeMounts {
 					if sameMountIdentity(mount, event.MountPoint, event.Source, event.FSType) {
-						if cancel := active[localID]; cancel != nil {
-							cancel()
+						if taskID := active[localID]; taskID != "" {
+							if err := service.manager.Cancel(taskID); err != nil && !errors.Is(err, backgroundtasks.ErrNotActive) {
+								log.Warn("unmounted antivirus scan could not be cancelled", "task_id", taskID, "error", err)
+							}
 						}
 						delete(pending, localID)
 						delete(completed, localID)
@@ -769,22 +838,25 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 				results = nil
 				continue
 			}
-			if cancel := active[result.mount.ID]; cancel != nil {
-				cancel()
-			}
-			delete(active, result.mount.ID)
-			delete(activeMounts, result.mount.ID)
-			if result.status == scanClean || result.status == scanInfected {
-				completed[result.mount.ID] = result.mount
+			if taskID := active[result.mount.ID]; taskID == result.taskID {
+				delete(active, result.mount.ID)
+				delete(activeMounts, result.mount.ID)
+				if result.status == scanClean || result.status == scanInfected {
+					completed[result.mount.ID] = result.mount
+				}
+				if next, exists := pending[result.mount.ID]; exists {
+					delete(pending, result.mount.ID)
+					schedule(next)
+				}
+			} else if taskID != "" {
+				log.Debug("antivirus task completed outside scheduled mount state",
+					"task_id", result.taskID, "scheduled_task_id", taskID, "mount_id", result.mount.ID)
 			}
 			select {
 			case effects <- result:
 			case <-ctx.Done():
-				log.Error("scan result not queued during shutdown", "mount_id", result.mount.ID, "status", result.status)
-			}
-			if next, exists := pending[result.mount.ID]; exists {
-				delete(pending, result.mount.ID)
-				schedule(next)
+				log.Error("scan result not queued during shutdown", "task_id", result.taskID,
+					"mount_id", result.mount.ID, "status", result.status)
 			}
 		}
 	}
@@ -814,15 +886,6 @@ func findMountByIdentity(mounts map[uint64]mountinfo.Record, event mountcontract
 // sameMountIdentity compares mount metadata shared across mount namespaces.
 func sameMountIdentity(mount mountinfo.Record, point, source, fsType string) bool {
 	return mount.Point == point && mount.Source == source && mount.FSType == fsType
-}
-
-// runScanWorker serially executes bounded scans and drains queued jobs as
-// cancelled results after process cancellation.
-func runScanWorker(_ context.Context, jobs <-chan scanJob, results chan<- scanResult, hostPrefix string, timeout time.Duration) {
-	defer close(results)
-	for job := range jobs {
-		results <- scanMount(job.ctx, job.mount, hostPrefix, timeout)
-	}
 }
 
 // reportScans emits malware through the security logging manager's existing

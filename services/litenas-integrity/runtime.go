@@ -40,6 +40,8 @@ const (
 	aideExecutionFallback = "AIDE integrity check could not complete"
 	aideNormalMessage     = "AIDE integrity state returned to normal"
 	aideBaselineMessage   = "AIDE baseline regenerated"
+	aideCheckTaskKind     = "integrity-check"
+	aideBaselineTaskKind  = "integrity-baseline"
 	maxEventCounter       = uint64(99_999_999)
 	maxAlertMessageLen    = 256
 	maxTriggerValueLen    = 512
@@ -159,7 +161,7 @@ func runWithDependencies(
 		loggingmanagerauth.InjectAlertAccessToken,
 	)
 	service := newIntegrityService(alertClient, infra.Logger, infra.Config.AIDE.HostPrefix)
-	// The task-result dispatcher produces results; reportIntegrityChecks consumes them.
+	// The task-result dispatcher produces outcomes; reportIntegrityChecks consumes them.
 	// Runtime closes this bounded queue after the dispatcher has drained manager results.
 	taskResults := make(chan checkResult, maxTaskResultQueue)
 	service.tasks = backgroundtasks.NewManager(ctx)
@@ -169,7 +171,7 @@ func runWithDependencies(
 	taskResultsDone := make(chan struct{})
 	sharedworkers.NewBaseWorker(func(context.Context) {
 		defer close(taskResultsDone)
-		forwardIntegrityTaskResults(service.tasks.Results(), taskResults)
+		forwardIntegrityTaskResults(service.tasks.Results(), taskResults, service)
 	}).Start(ctx)
 	if err := registerRPCHandlers(infra.Server, service); err != nil {
 		return err
@@ -184,14 +186,13 @@ func runWithDependencies(
 	sharedworkers.NewBaseWorker(func(workerCtx context.Context) { runAuthRefreshLoop(workerCtx, infra) }).Start(ctx)
 	// pollIntegrityChecks produces checks and owns closure; reportIntegrityChecks
 	// consumes the bounded channel before runtime closes its messaging client.
-	checks := make(chan checkResult, defaultTimerBufSize)
 	reporterDone := make(chan struct{})
 	sharedworkers.NewBaseWorker(func(workerCtx context.Context) {
-		pollIntegrityChecks(workerCtx, checkTicks, checks, service, infra.Logger)
+		pollIntegrityChecks(workerCtx, checkTicks, service, infra.Logger)
 	}).Start(ctx)
 	sharedworkers.NewBaseWorker(func(workerCtx context.Context) {
 		defer close(reporterDone)
-		reportIntegrityChecks(workerCtx, checks, taskResults, service)
+		reportIntegrityChecks(workerCtx, taskResults, service)
 	}).Start(ctx)
 	checkTimer.Start(ctx)
 
@@ -211,12 +212,9 @@ func runWithDependencies(
 	return ctx.Err()
 }
 
-// pollIntegrityChecks owns the result channel and closes it after the last
-// scheduled command finishes or cancellation stops the producer.
-func pollIntegrityChecks(ctx context.Context, ticks <-chan struct{}, output chan<- checkResult,
-	service *integrityService, log sharedlogger.Logger,
-) {
-	defer close(output)
+// pollIntegrityChecks submits scheduled checks exclusively with manual checks
+// and baseline generation so AIDE operations never build up a queue.
+func pollIntegrityChecks(ctx context.Context, ticks <-chan struct{}, service *integrityService, log sharedlogger.Logger) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -225,41 +223,15 @@ func pollIntegrityChecks(ctx context.Context, ticks <-chan struct{}, output chan
 			if !ok {
 				return
 			}
-			startedAt := time.Now()
-			log.Info("scheduled AIDE integrity check started")
-			result := service.runIntegrityCheck(ctx)
-			log.Info(
-				"scheduled AIDE integrity check completed",
-				"status", result.Status.String(),
-				"duration", time.Since(startedAt),
-			)
-			select {
-			case output <- result:
-			case <-ctx.Done():
-				log.Warn("integrity check result pending at shutdown")
-				return
-			}
+			service.queueScheduledCheck(log)
 		}
 	}
 }
 
-// reportIntegrityChecks drains scheduled and on-demand outcomes through one alert consumer.
-func reportIntegrityChecks(ctx context.Context, checks, taskResults <-chan checkResult, service *integrityService) {
-	for checks != nil || taskResults != nil {
-		select {
-		case result, ok := <-checks:
-			if !ok {
-				checks = nil
-				continue
-			}
-			service.applyReportedCheckResult(ctx, result)
-		case result, ok := <-taskResults:
-			if !ok {
-				taskResults = nil
-				continue
-			}
-			service.applyReportedCheckResult(ctx, result)
-		}
+// reportIntegrityChecks drains every manager result through one alert consumer.
+func reportIntegrityChecks(ctx context.Context, taskResults <-chan checkResult, service *integrityService) {
+	for result := range taskResults {
+		service.applyReportedCheckResult(ctx, result)
 	}
 }
 
@@ -295,6 +267,8 @@ func registerRPCHandlers(server messaging.Server, service *integrityService) err
 		litenasintegritycontract.StartCheckTaskSubject:        service.handleStartCheckTask,
 		litenasintegritycontract.RetryCheckTaskSubject:        service.handleRetryCheckTask,
 		litenasintegritycontract.CheckTaskStatusSubject:       service.handleCheckTaskStatus,
+		litenasintegritycontract.ActiveTasksSubject:           service.handleActiveTasks,
+		litenasintegritycontract.ClearTaskSubject:             service.handleClearTask,
 		litenasintegritycontract.StartBaselineTaskSubject:     service.handleStartBaselineTask,
 		litenasintegritycontract.InfoSubject:                  service.handleInfo,
 	} {
@@ -351,7 +325,7 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 	if service.tasks == nil {
 		return litenasintegritycontract.StartBaselineResponse{}, errors.New("background task manager unavailable")
 	}
-	snapshot, err := service.tasks.Start(service.baselineGenerationSpec())
+	snapshot, err := service.tasks.StartExclusive(service.baselineGenerationSpec())
 	if err != nil {
 		return litenasintegritycontract.StartBaselineResponse{}, err
 	}
@@ -372,9 +346,8 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 // database before the task is reported as successful.
 func (service *integrityService) baselineGenerationSpec() backgroundtasks.CommandSpec {
 	return backgroundtasks.CommandSpec{
-		Name: sudoBinary, Args: service.aideCommandArgs("--init"), OutputLimit: 1 << 20,
-		AfterSuccess: func() error {
-			ctx := context.Background()
+		Kind: aideBaselineTaskKind, Name: sudoBinary, Args: service.aideCommandArgs("--init"), OutputLimit: 1 << 20,
+		AfterSuccess: func(ctx context.Context) error {
 			if err := service.replaceActiveDatabase(ctx); err != nil {
 				return err
 			}
@@ -403,7 +376,7 @@ func (service *integrityService) handleStartCheckTask(ctx context.Context, envel
 	if service.tasks == nil {
 		return litenasintegritycontract.StartCheckResponse{}, errors.New("background task manager unavailable")
 	}
-	snapshot, err := service.tasks.Start(service.integrityCheckSpec())
+	snapshot, err := service.tasks.StartExclusive(service.integrityCheckSpec())
 	if err != nil {
 		return litenasintegritycontract.StartCheckResponse{}, err
 	}
@@ -423,7 +396,14 @@ func (service *integrityService) handleRetryCheckTask(ctx context.Context, envel
 	if service.tasks == nil {
 		return litenasintegritycontract.TaskRetryResponse{}, errors.New("background task manager unavailable")
 	}
-	snapshot, err := service.tasks.Retry(request.TaskID)
+	previous, err := service.tasks.Status(request.TaskID)
+	if err != nil {
+		return litenasintegritycontract.TaskRetryResponse{}, err
+	}
+	if previous.Kind != aideCheckTaskKind {
+		return litenasintegritycontract.TaskRetryResponse{}, errors.New("task is not an integrity check")
+	}
+	snapshot, err := service.tasks.RetryExclusive(request.TaskID)
 	if err != nil {
 		return litenasintegritycontract.TaskRetryResponse{}, err
 	}
@@ -450,14 +430,68 @@ func (service *integrityService) handleCheckTaskStatus(ctx context.Context, enve
 	return taskStatusResponse(snapshot), nil
 }
 
+// handleActiveTasks returns queued or running tasks for the authorized UI.
+func (service *integrityService) handleActiveTasks(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	var request litenasintegritycontract.ActiveTasksRequest
+	if !decodeRPCRequest(envelope, &request, service.validator) {
+		return nil, errors.New("invalid active integrity task request")
+	}
+	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		service.logBaselineAuthorizationFailure(err)
+		return backgroundtaskscontract.ActiveTasksResponse{}, err
+	}
+	if service.tasks == nil {
+		return backgroundtaskscontract.ActiveTasksResponse{}, errors.New("background task manager unavailable")
+	}
+	snapshots := service.tasks.Active()
+	response := backgroundtaskscontract.ActiveTasksResponse{Tasks: make([]backgroundtaskscontract.StatusCheckResponse, 0, len(snapshots))}
+	for _, snapshot := range snapshots {
+		response.Tasks = append(response.Tasks, taskStatusResponse(snapshot))
+	}
+	return response, nil
+}
+
+// handleClearTask removes one completed AIDE snapshot only while the service is idle.
+func (service *integrityService) handleClearTask(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	var request litenasintegritycontract.TaskRequest
+	if !decodeRPCRequest(envelope, &request, service.validator) {
+		return nil, errors.New("invalid integrity clear-task request")
+	}
+	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+		return backgroundtaskscontract.ClearResponse{}, err
+	}
+	if service.tasks == nil {
+		return backgroundtaskscontract.ClearResponse{}, errors.New("background task manager unavailable")
+	}
+	if err := service.tasks.Clear(request.TaskID); errors.Is(err, backgroundtasks.ErrBusy) {
+		return backgroundtaskscontract.ClearResponse{State: "busy"}, nil
+	} else if err != nil {
+		return backgroundtaskscontract.ClearResponse{}, err
+	}
+	return backgroundtaskscontract.ClearResponse{State: "cleared"}, nil
+}
+
 // integrityCheckSpec binds AIDE execution to existing integrity alert reporting.
 func (service *integrityService) integrityCheckSpec() backgroundtasks.CommandSpec {
-	return backgroundtasks.CommandSpec{Name: sudoBinary, Args: service.aideCommandArgs("--check"), OutputLimit: 1 << 20}
+	return backgroundtasks.CommandSpec{Kind: aideCheckTaskKind, Name: sudoBinary, Args: service.aideCommandArgs("--check"), OutputLimit: 1 << 20}
 }
 
 // forwardIntegrityTaskResults maps manager snapshots onto the reporter's bounded result channel.
-func forwardIntegrityTaskResults(snapshots <-chan backgroundtasks.Snapshot, results chan<- checkResult) {
+func forwardIntegrityTaskResults(snapshots <-chan backgroundtasks.Snapshot, results chan<- checkResult, service *integrityService) {
 	for snapshot := range snapshots {
+		if snapshot.Kind == aideBaselineTaskKind {
+			if snapshot.State == backgroundtasks.StateSucceeded {
+				service.logger.Info("AIDE baseline generation completed", "task_id", snapshot.ID)
+			} else {
+				service.logger.Warn(
+					"AIDE baseline generation did not complete",
+					"task_id", snapshot.ID,
+					"state", snapshot.State,
+					"error", snapshot.Error,
+				)
+			}
+			continue
+		}
 		result := integrityTaskResult(snapshot)
 		results <- result
 	}
@@ -491,7 +525,7 @@ func taskStatusResponse(snapshot backgroundtasks.Snapshot) litenasintegritycontr
 	if snapshot.Progress != nil {
 		progress = &backgroundtaskscontract.StatusCheckProgress{Percent: snapshot.Progress.Percent, Message: snapshot.Progress.Message}
 	}
-	return litenasintegritycontract.TaskStatusResponse{TaskID: snapshot.ID, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated, Progress: progress}
+	return litenasintegritycontract.TaskStatusResponse{TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated, Progress: progress}
 }
 
 // runAuthRefreshLoop keeps the background service token fresh for alert
@@ -523,10 +557,22 @@ func handleAuthRefreshTick(ctx context.Context, infra servicemodules.Infra) {
 	infra.Logger.Info("integrity auth token login succeeded")
 }
 
-// handleScheduledCheck runs one AIDE check and applies alert lifecycle
-// behavior based on the interpreted result.
-func (service *integrityService) handleScheduledCheck(ctx context.Context) {
-	service.applyCheckResult(ctx, service.runIntegrityCheck(ctx))
+// queueScheduledCheck admits one scheduled AIDE check only when the manager is idle.
+func (service *integrityService) queueScheduledCheck(log sharedlogger.Logger) {
+	if service.tasks == nil {
+		log.Error("scheduled AIDE check skipped because background task manager is unavailable")
+		return
+	}
+	snapshot, err := service.tasks.StartExclusive(service.integrityCheckSpec())
+	if errors.Is(err, backgroundtasks.ErrBusy) {
+		log.Warn("scheduled AIDE check skipped because another integrity task is active")
+		return
+	}
+	if err != nil {
+		log.Error("scheduled AIDE check could not be queued", "error", err)
+		return
+	}
+	log.Info("scheduled AIDE integrity check queued", "task_id", snapshot.ID)
 }
 
 // applyCheckResult logs one failed outcome before forwarding its alert lifecycle effect.
@@ -553,8 +599,8 @@ func (service *integrityService) applyCheckResult(ctx context.Context, result ch
 	}
 }
 
-// handleRegenerateBaselineRPC validates one privileged caller and regenerates
-// the AIDE baseline when authorization succeeds.
+// handleRegenerateBaselineRPC validates one privileged caller and queues
+// baseline generation when authorization succeeds.
 func (service *integrityService) handleRegenerateBaselineRPC(ctx context.Context, envelope messaging.Envelope) (any, error) {
 	var request litenasintegritycontract.RegenerateBaselineRequest
 	if !decodeRPCRequest(envelope, &request, service.validator) {
@@ -618,40 +664,13 @@ func (service *integrityService) authorizeBaselineRequest(ctx context.Context, a
 	return validateResponse.Username, nil
 }
 
-// regenerateBaseline runs `aide --init`, replaces the active database with the
-// generated baseline, and normalizes any active integrity alert.
-func (service *integrityService) regenerateBaseline(ctx context.Context) error {
-	output, err := service.runAIDECommand(ctx, "--init")
-	if err != nil {
-		return fmt.Errorf("aide init failed: %w: %s", err, sanitizeCommandOutput(output))
+// regenerateBaseline queues `aide --init` through the exclusive task manager.
+func (service *integrityService) regenerateBaseline(_ context.Context) error {
+	if service.tasks == nil {
+		return errors.New("background task manager unavailable")
 	}
-
-	if err := service.replaceActiveDatabase(ctx); err != nil {
-		return err
-	}
-
-	if err := service.normalizeActiveIncidents(ctx, aideBaselineMessage); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// runIntegrityCheck executes `aide --check` and classifies the outcome for the
-// scheduled runtime loop.
-func (service *integrityService) runIntegrityCheck(ctx context.Context) checkResult {
-	output, err := service.runAIDECommand(ctx, "--check")
-	text := sanitizeCommandOutput(output)
-	if err == nil {
-		return checkResult{Status: checkStatusNormal, Output: text}
-	}
-
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return checkResult{Status: checkStatusFailure, Output: trimText(text, maxTriggerValueLen, aideFailureFallback)}
-	}
-
-	return checkResult{Status: checkStatusExecutionError, Output: executionFailureEvidence(text, err)}
+	_, err := service.tasks.StartExclusive(service.baselineGenerationSpec())
+	return err
 }
 
 // executionFailureEvidence keeps command output and the invocation error available to alert consumers.
@@ -666,15 +685,6 @@ func executionFailureEvidence(output string, err error) string {
 		return trimText(output, maxTriggerValueLen, aideFailureFallback)
 	}
 	return trimText(output+"; AIDE command error: "+err.Error(), maxTriggerValueLen, output)
-}
-
-// runAIDECommand invokes AIDE through passwordless sudo under the service's
-// dedicated host identity.
-func (service *integrityService) runAIDECommand(ctx context.Context, subcommand string) ([]byte, error) {
-	if subcommand != "--check" && subcommand != "--init" {
-		return nil, errors.New("unsupported AIDE subcommand")
-	}
-	return service.runner.CombinedOutput(ctx, sudoBinary, service.aideCommandArgs(subcommand)...)
 }
 
 // aideCommandArgs builds the fixed AIDE argument vector with the configured host root prefix.

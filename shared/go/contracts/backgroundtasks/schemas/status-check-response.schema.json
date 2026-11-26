@@ -7,6 +7,7 @@
   "required": ["task_id", "state", "started_at", "updated_at", "output", "output_truncated"],
   "properties": {
     "task_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "kind": { "type": "string", "maxLength": 128 },
     "state": {
       "type": "string",
       "enum": ["queued", "running", "succeeded", "failed", "cancelled"]

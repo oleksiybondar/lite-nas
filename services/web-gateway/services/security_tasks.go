@@ -16,6 +16,10 @@ type SecurityTasksService interface {
 	StartIntegrityBaseline(context.Context, string) (backgroundtasks.StartResponse, error)
 	AntivirusTaskStatus(context.Context, string, string) (backgroundtasks.StatusCheckResponse, error)
 	IntegrityTaskStatus(context.Context, string, string) (backgroundtasks.StatusCheckResponse, error)
+	ActiveAntivirusTasks(context.Context, string) (backgroundtasks.ActiveTasksResponse, error)
+	ActiveIntegrityTasks(context.Context, string) (backgroundtasks.ActiveTasksResponse, error)
+	ClearAntivirusTask(context.Context, string, string) (backgroundtasks.ClearResponse, error)
+	ClearIntegrityTask(context.Context, string, string) (backgroundtasks.ClearResponse, error)
 	AntivirusInfo(context.Context, string) (antiviruscontract.InfoResponse, error)
 	UpdateAntivirusSignatures(context.Context, string) (antiviruscontract.UpdateSignaturesResponse, error)
 	IntegrityInfo(context.Context, string) (integritycontract.InfoResponse, error)
@@ -84,6 +88,34 @@ func (service securityTasksService) AntivirusTaskStatus(ctx context.Context, tok
 func (service securityTasksService) IntegrityTaskStatus(ctx context.Context, token, taskID string) (backgroundtasks.StatusCheckResponse, error) {
 	var response integritycontract.TaskStatusResponse
 	err := service.client.Request(ctx, integritycontract.CheckTaskStatusSubject, integritycontract.TaskRequest{AccessToken: token, TaskID: taskID}, &response)
+	return response, err
+}
+
+// ActiveAntivirusTasks lists queued or running scan attempts.
+func (service securityTasksService) ActiveAntivirusTasks(ctx context.Context, token string) (backgroundtasks.ActiveTasksResponse, error) {
+	var response backgroundtasks.ActiveTasksResponse
+	err := service.client.Request(ctx, antiviruscontract.ActiveTasksSubject, antiviruscontract.ActiveTasksRequest{AccessToken: token}, &response)
+	return response, err
+}
+
+// ActiveIntegrityTasks lists queued or running checks and baseline operations.
+func (service securityTasksService) ActiveIntegrityTasks(ctx context.Context, token string) (backgroundtasks.ActiveTasksResponse, error) {
+	var response backgroundtasks.ActiveTasksResponse
+	err := service.client.Request(ctx, integritycontract.ActiveTasksSubject, integritycontract.ActiveTasksRequest{AccessToken: token}, &response)
+	return response, err
+}
+
+// ClearAntivirusTask removes one terminal scan snapshot when no scan is active.
+func (service securityTasksService) ClearAntivirusTask(ctx context.Context, token, taskID string) (backgroundtasks.ClearResponse, error) {
+	var response antiviruscontract.ClearTaskResponse
+	err := service.client.Request(ctx, antiviruscontract.ClearTaskSubject, antiviruscontract.TaskRequest{AccessToken: token, TaskID: taskID}, &response)
+	return response, err
+}
+
+// ClearIntegrityTask removes one terminal AIDE snapshot when no AIDE task is active.
+func (service securityTasksService) ClearIntegrityTask(ctx context.Context, token, taskID string) (backgroundtasks.ClearResponse, error) {
+	var response backgroundtasks.ClearResponse
+	err := service.client.Request(ctx, integritycontract.ClearTaskSubject, integritycontract.TaskRequest{AccessToken: token, TaskID: taskID}, &response)
 	return response, err
 }
 

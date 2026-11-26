@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"testing"
 	"time"
 
@@ -19,70 +18,41 @@ import (
 )
 
 // Requirements: litenas-integrity/FR-001, litenas-integrity/FR-002.
-// TestPollIntegrityChecksForwardsResult verifies one scheduled command result
-// enters the bounded worker channel.
-func TestPollIntegrityChecksForwardsResult(t *testing.T) {
+// TestPollIntegrityChecksSubmitsScheduledTask verifies timer checks enter the shared task manager.
+func TestPollIntegrityChecksSubmitsScheduledTask(t *testing.T) {
 	ticks := make(chan struct{}, 1)
 	ticks <- struct{}{}
 	close(ticks)
-	results := make(chan checkResult, 1)
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--check", "drift", &exec.ExitError{})}}
-	service := newTestIntegrityService(runner, integrityClient{})
-	pollIntegrityChecks(t.Context(), ticks, results, service, sharedlogger.NewNop())
-	if got := (<-results).Status; got != checkStatusFailure {
-		t.Fatalf("poll result status = %v, want failure", got)
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
+	attachUnstartedTaskManager(t, service)
+	pollIntegrityChecks(t.Context(), ticks, service, sharedlogger.NewNop())
+	active := service.tasks.Active()
+	if len(active) != 1 || active[0].Kind != aideCheckTaskKind {
+		t.Fatalf("active scheduled tasks = %+v, want one queued AIDE check", active)
 	}
 }
 
 // Requirements: litenas-integrity/FR-001, litenas-integrity/FR-002.
-// TestScheduledIntegrityPollRunsInitialAndRecurringChecks verifies the runtime consumes both immediate and interval ticks.
-func TestScheduledIntegrityPollRunsInitialAndRecurringChecks(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	timer, ticks, err := sharedworkers.NewPollingTimerWorker(25*time.Millisecond, 1)
-	if err != nil {
-		t.Fatalf("NewPollingTimerWorker() error = %v", err)
+// TestScheduledIntegrityPollRejectsOverlappingTasks verifies AIDE timer ticks do not queue behind active work.
+func TestScheduledIntegrityPollRejectsOverlappingTasks(t *testing.T) {
+	ticks := make(chan struct{}, 2)
+	ticks <- struct{}{}
+	ticks <- struct{}{}
+	close(ticks)
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
+	attachUnstartedTaskManager(t, service)
+	pollIntegrityChecks(t.Context(), ticks, service, sharedlogger.NewNop())
+	if got := len(service.tasks.Active()); got != 1 {
+		t.Fatalf("active scheduled task count = %d, want one AIDE check", got)
 	}
-	runner := &integrityRunner{results: []integrityRunnerResult{
-		aideResult("--check", "clean", nil),
-		aideResult("--check", "clean", nil),
-	}}
-	service := newTestIntegrityService(runner, integrityClient{})
-	results := make(chan checkResult, 2)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		pollIntegrityChecks(ctx, ticks, results, service, sharedlogger.NewNop())
-	}()
-	timer.Start(ctx)
-
-	for range 2 {
-		select {
-		case result := <-results:
-			if result.Status != checkStatusNormal {
-				t.Fatalf("scheduled check status = %v, want normal", result.Status)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("scheduled poll did not process both the initial and recurring timer ticks")
-		}
-	}
-	cancel()
-	<-done
 }
 
 // Requirements: litenas-integrity/FR-001.
-// TestPollIntegrityChecksClosesOnCancellation verifies the producer releases
-// ownership of its result channel when stopped.
+// TestPollIntegrityChecksStopsOnCancellation verifies shutdown exits the timer worker.
 func TestPollIntegrityChecksClosesOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	results := make(chan checkResult, 1)
-	pollIntegrityChecks(ctx, make(chan struct{}), results,
-		newTestIntegrityService(&integrityRunner{}, integrityClient{}), sharedlogger.NewNop())
-	if _, ok := <-results; ok {
-		t.Fatal("poll result channel remained open after cancellation")
-	}
+	pollIntegrityChecks(ctx, make(chan struct{}), newTestIntegrityService(&integrityRunner{}, integrityClient{}), sharedlogger.NewNop())
 }
 
 // Requirements: litenas-integrity/FR-002, litenas-integrity/FR-003.
@@ -95,7 +65,7 @@ func TestReportIntegrityChecksAppliesResult(t *testing.T) {
 	service := newTestIntegrityService(&integrityRunner{}, integrityClient{
 		publish: func(string, any) error { return nil },
 	})
-	reportIntegrityChecks(t.Context(), results, nil, service)
+	reportIntegrityChecks(t.Context(), results, service)
 	if len(service.active) == 0 {
 		t.Fatal("failed check did not open an incident")
 	}
@@ -109,7 +79,7 @@ func TestOnDemandIntegrityTaskWritesToTheResultChannel(t *testing.T) {
 	exitCode := 0
 	snapshots <- backgroundtasks.Snapshot{State: backgroundtasks.StateSucceeded, ExitCode: &exitCode, Output: "clean"}
 	close(snapshots)
-	forwardIntegrityTaskResults(snapshots, results)
+	forwardIntegrityTaskResults(snapshots, results, newTestIntegrityService(&integrityRunner{}, integrityClient{}))
 	if got := (<-results).Status; got != checkStatusNormal {
 		t.Fatalf("on-demand result status = %v, want normal", got)
 	}
@@ -123,7 +93,7 @@ func TestOnDemandIntegrityFindingWritesToTheResultChannel(t *testing.T) {
 	exitCode := 1
 	snapshots <- backgroundtasks.Snapshot{State: backgroundtasks.StateFailed, ExitCode: &exitCode, Output: "drift"}
 	close(snapshots)
-	forwardIntegrityTaskResults(snapshots, results)
+	forwardIntegrityTaskResults(snapshots, results, newTestIntegrityService(&integrityRunner{}, integrityClient{}))
 	if got := (<-results).Status; got != checkStatusFailure {
 		t.Fatalf("on-demand result status = %v, want failure", got)
 	}
@@ -139,7 +109,7 @@ func TestOnDemandIntegrityFailureProducesPopulatedAlert(t *testing.T) {
 	}
 	close(snapshots)
 	results := make(chan checkResult, 1)
-	forwardIntegrityTaskResults(snapshots, results)
+	forwardIntegrityTaskResults(snapshots, results, newTestIntegrityService(&integrityRunner{}, integrityClient{}))
 	close(results)
 
 	var alert loggingmanagercontract.AlertPayload
@@ -149,7 +119,7 @@ func TestOnDemandIntegrityFailureProducesPopulatedAlert(t *testing.T) {
 			return nil
 		},
 	})
-	reportIntegrityChecks(t.Context(), nil, results, service)
+	reportIntegrityChecks(t.Context(), results, service)
 
 	got := [2]string{alert.Message, alert.TriggerValue}
 	want := [2]string{"AIDE integrity check failed: exit status 1", "AIDE integrity check failed: exit status 1"}
@@ -165,7 +135,7 @@ func TestCancelledOnDemandIntegrityTaskWritesToTheResultChannel(t *testing.T) {
 	snapshots := make(chan backgroundtasks.Snapshot, 1)
 	snapshots <- backgroundtasks.Snapshot{State: backgroundtasks.StateCancelled}
 	close(snapshots)
-	forwardIntegrityTaskResults(snapshots, results)
+	forwardIntegrityTaskResults(snapshots, results, newTestIntegrityService(&integrityRunner{}, integrityClient{}))
 	if got := (<-results).Status; got != checkStatusCancelled {
 		t.Fatalf("on-demand result status = %v, want cancelled", got)
 	}

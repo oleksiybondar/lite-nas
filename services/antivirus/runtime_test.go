@@ -134,11 +134,10 @@ func TestScanGuidanceMatchesOutcome(t *testing.T) {
 // Requirements: security-monitoring/FR-008.
 // TestOnDemandInfectedScanQueuesAReporterResult verifies task completion enters the existing result pipeline.
 func TestOnDemandInfectedScanQueuesAReporterResult(t *testing.T) {
-	effects := make(chan scanResult, 1)
 	exitCode := 1
-	queueScanResult(effects, mountinfo.Record{ID: 704, Point: "/mnt/usb"}, "/mnt/usb/photos",
-		backgroundtasks.Snapshot{State: backgroundtasks.StateFailed, ExitCode: &exitCode, Output: "FOUND"})
-	if got := mustReceiveScanResult(t, effects).status; got != scanInfected {
+	result := scanTaskResult(mountinfo.Record{ID: 704, Point: "/mnt/usb"}, "/mnt/usb/photos",
+		backgroundtasks.Snapshot{ID: "scheduled-task", State: backgroundtasks.StateFailed, ExitCode: &exitCode, Output: "FOUND"})
+	if got := result.status; got != scanInfected {
 		t.Fatalf("queued scan status = %q, want %q", got, scanInfected)
 	}
 }
@@ -146,10 +145,9 @@ func TestOnDemandInfectedScanQueuesAReporterResult(t *testing.T) {
 // Requirements: security-monitoring/FR-008.
 // TestCancelledOnDemandScanQueuesItsCancellation verifies cancellation is accounted for by the reporter.
 func TestCancelledOnDemandScanQueuesItsCancellation(t *testing.T) {
-	effects := make(chan scanResult, 1)
-	queueScanResult(effects, mountinfo.Record{ID: 704, Point: "/mnt/usb"}, "/mnt/usb/photos",
-		backgroundtasks.Snapshot{State: backgroundtasks.StateCancelled})
-	if got := mustReceiveScanResult(t, effects).status; got != scanCancelled {
+	result := scanTaskResult(mountinfo.Record{ID: 704, Point: "/mnt/usb"}, "/mnt/usb/photos",
+		backgroundtasks.Snapshot{ID: "scheduled-task", State: backgroundtasks.StateCancelled})
+	if got := result.status; got != scanCancelled {
 		t.Fatalf("queued scan status = %q, want %q", got, scanCancelled)
 	}
 }

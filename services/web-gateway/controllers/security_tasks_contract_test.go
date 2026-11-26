@@ -12,7 +12,10 @@ import (
 	integrity "lite-nas/shared/contracts/litenasintegrity"
 )
 
-type securityTaskContractStub struct{ token string }
+type securityTaskContractStub struct {
+	token      string
+	clearState string
+}
 
 // mustRunControllerAction invokes a controller operation expected to succeed.
 func mustRunControllerAction(t *testing.T, action func() error) {
@@ -55,6 +58,33 @@ func (s *securityTaskContractStub) AntivirusTaskStatus(_ context.Context, token,
 func (s *securityTaskContractStub) IntegrityTaskStatus(_ context.Context, token, _ string) (background.StatusCheckResponse, error) {
 	s.token = token
 	return background.StatusCheckResponse{}, nil
+}
+
+func (s *securityTaskContractStub) ActiveAntivirusTasks(_ context.Context, token string) (background.ActiveTasksResponse, error) {
+	s.token = token
+	return background.ActiveTasksResponse{}, nil
+}
+
+func (s *securityTaskContractStub) ActiveIntegrityTasks(_ context.Context, token string) (background.ActiveTasksResponse, error) {
+	s.token = token
+	return background.ActiveTasksResponse{}, nil
+}
+
+func (s *securityTaskContractStub) ClearAntivirusTask(_ context.Context, token, _ string) (background.ClearResponse, error) {
+	s.token = token
+	return background.ClearResponse{State: s.clearResponseState()}, nil
+}
+
+func (s *securityTaskContractStub) ClearIntegrityTask(_ context.Context, token, _ string) (background.ClearResponse, error) {
+	s.token = token
+	return background.ClearResponse{State: s.clearResponseState()}, nil
+}
+
+func (s *securityTaskContractStub) clearResponseState() string {
+	if s.clearState == "" {
+		return "cleared"
+	}
+	return s.clearState
 }
 
 func (s *securityTaskContractStub) AntivirusInfo(_ context.Context, token string) (antivirus.InfoResponse, error) {
@@ -109,6 +139,22 @@ func TestSecurityTaskControllersForwardAccessToken(t *testing.T) {
 			_, err := c.IntegrityTaskStatus(ctx, &securitydto.TaskIDInput{})
 			return err
 		}},
+		{"antivirus active tasks", func(c SecurityTasksController) error {
+			_, err := c.ActiveAntivirusTasks(ctx, &securitydto.EmptyInput{})
+			return err
+		}},
+		{"integrity active tasks", func(c SecurityTasksController) error {
+			_, err := c.ActiveIntegrityTasks(ctx, &securitydto.EmptyInput{})
+			return err
+		}},
+		{"clear antivirus task", func(c SecurityTasksController) error {
+			_, err := c.ClearAntivirusTask(ctx, &securitydto.TaskIDInput{TaskID: "a1b2c3d4e5f60718293a4b5c6d7e8f90"})
+			return err
+		}},
+		{"clear integrity task", func(c SecurityTasksController) error {
+			_, err := c.ClearIntegrityTask(ctx, &securitydto.TaskIDInput{TaskID: "a1b2c3d4e5f60718293a4b5c6d7e8f90"})
+			return err
+		}},
 		{"antivirus info", func(c SecurityTasksController) error {
 			_, err := c.AntivirusInfo(ctx, &securitydto.EmptyInput{})
 			return err
@@ -130,12 +176,39 @@ func TestSecurityTaskControllersForwardAccessToken(t *testing.T) {
 			return err
 		}},
 	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &securityTaskContractStub{}
 			mustRunControllerAction(t, func() error { return tc.call(NewSecurityTasksController(stub)) })
 			if stub.token != "caller-token" {
 				t.Fatalf("forwarded token = %q", stub.token)
+			}
+		})
+	}
+}
+
+// TestSecurityTaskClearControllersRejectBusyServices verifies active work blocks history clearing.
+func TestSecurityTaskClearControllersRejectBusyServices(t *testing.T) {
+	ctx := middlewares.NewAuthenticatedContext(context.Background(), "caller-token", authtoken.AccessClaims{})
+	cases := []struct {
+		name string
+		call func(SecurityTasksController) error
+	}{
+		{"antivirus", func(controller SecurityTasksController) error {
+			_, err := controller.ClearAntivirusTask(ctx, &securitydto.TaskIDInput{TaskID: "a1b2c3d4e5f60718293a4b5c6d7e8f90"})
+			return err
+		}},
+		{"integrity", func(controller SecurityTasksController) error {
+			_, err := controller.ClearIntegrityTask(ctx, &securitydto.TaskIDInput{TaskID: "a1b2c3d4e5f60718293a4b5c6d7e8f90"})
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			controller := NewSecurityTasksController(&securityTaskContractStub{clearState: "busy"})
+			if err := tc.call(controller); err == nil {
+				t.Fatal("clear task succeeded while the service was busy")
 			}
 		})
 	}

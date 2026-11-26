@@ -34,6 +34,7 @@ const (
 // scanResult carries bounded scanner evidence for operational reporting.
 type scanResult struct {
 	mount    mountinfo.Record
+	taskID   string
 	eventID  string
 	status   scanStatus
 	evidence string

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ var (
 	ErrNotFound = errors.New("background task not found")
 	// ErrNotFinished prevents retrying a command while its previous attempt runs.
 	ErrNotFinished = errors.New("background task is still running")
+	// ErrBusy prevents exclusive admission or history clearing while another task is active.
+	ErrBusy = errors.New("another background task is active")
+	// ErrNotActive prevents cancellation after a task has reached a terminal state.
+	ErrNotActive = errors.New("background task is not active")
 	// ErrInvalidCommand identifies a missing executable in a trusted task spec.
 	ErrInvalidCommand = errors.New("background task command is required")
 	// ErrQueueFull prevents accepting a task when the bounded input queue is full.
@@ -59,6 +64,7 @@ type Progress struct {
 // It is not a transport DTO and must never be populated directly from a user
 // request. The command is executed without a shell.
 type CommandSpec struct {
+	Kind string
 	Name string
 	Args []string
 	Dir  string
@@ -72,12 +78,13 @@ type CommandSpec struct {
 	// AfterRun can reject a result when service-owned assumptions changed during execution.
 	AfterRun func() error
 	// AfterSuccess runs only after a zero exit status, before the task is marked succeeded.
-	AfterSuccess func() error
+	AfterSuccess func(context.Context) error
 }
 
 // Snapshot is a point-in-time view of one task attempt.
 type Snapshot struct {
 	ID              string     `json:"task_id"`
+	Kind            string     `json:"kind,omitempty"`
 	State           State      `json:"state"`
 	StartedAt       time.Time  `json:"started_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
@@ -113,6 +120,8 @@ type Manager struct {
 // task keeps one trusted command specification and its consumer-owned status.
 type task struct {
 	spec       CommandSpec
+	ctx        context.Context
+	cancel     context.CancelFunc
 	mu         sync.Mutex
 	progressMu sync.Mutex
 	snapshot   Snapshot
@@ -144,6 +153,16 @@ func NewManager(ctx context.Context) *Manager {
 // asynchronously. Queue saturation returns ErrQueueFull. Each task has its own
 // output limit, defaulting to 1 MiB.
 func (manager *Manager) Start(spec CommandSpec) (Snapshot, error) {
+	return manager.start(spec, false)
+}
+
+// StartExclusive rejects work while any task is queued or running.
+func (manager *Manager) StartExclusive(spec CommandSpec) (Snapshot, error) {
+	return manager.start(spec, true)
+}
+
+// start validates and enqueues one task, optionally requiring an idle manager.
+func (manager *Manager) start(spec CommandSpec, exclusive bool) (Snapshot, error) {
 	if spec.Name == "" {
 		return Snapshot{}, ErrInvalidCommand
 	}
@@ -155,10 +174,13 @@ func (manager *Manager) Start(spec CommandSpec) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("create background task ID: %w", err)
 	}
 	now := time.Now().UTC()
+	taskCtx, taskCancel := context.WithCancel(manager.ctx)
 	item := &task{
 		spec:     spec,
+		ctx:      taskCtx,
+		cancel:   taskCancel,
 		output:   &boundedOutput{limit: spec.OutputLimit},
-		snapshot: Snapshot{ID: id, State: StateQueued, StartedAt: now, UpdatedAt: now, Output: ""},
+		snapshot: Snapshot{ID: id, Kind: spec.Kind, State: StateQueued, StartedAt: now, UpdatedAt: now, Output: ""},
 	}
 	item.output.onWrite = func() {
 		manager.emitProgress(item)
@@ -166,7 +188,13 @@ func (manager *Manager) Start(spec CommandSpec) (Snapshot, error) {
 	manager.mu.Lock()
 	if manager.closed || manager.ctx.Err() != nil {
 		manager.mu.Unlock()
+		taskCancel()
 		return Snapshot{}, context.Canceled
+	}
+	if exclusive && manager.hasActiveTasksLocked() {
+		manager.mu.Unlock()
+		taskCancel()
+		return Snapshot{}, ErrBusy
 	}
 	manager.tasks[id] = item
 	select {
@@ -175,18 +203,43 @@ func (manager *Manager) Start(spec CommandSpec) (Snapshot, error) {
 	case <-manager.ctx.Done():
 		delete(manager.tasks, id)
 		manager.mu.Unlock()
+		taskCancel()
 		return Snapshot{}, context.Canceled
 	default:
 		delete(manager.tasks, id)
 		manager.mu.Unlock()
+		taskCancel()
 		return Snapshot{}, ErrQueueFull
 	}
 	return manager.Status(id)
 }
 
+// hasActiveTasksLocked checks task states while the manager task map is locked.
+func (manager *Manager) hasActiveTasksLocked() bool {
+	for _, item := range manager.tasks {
+		item.mu.Lock()
+		active := item.snapshot.State == StateQueued || item.snapshot.State == StateRunning
+		item.mu.Unlock()
+		if active {
+			return true
+		}
+	}
+	return false
+}
+
 // Retry starts a fresh attempt with the same trusted command configuration and
 // returns a new task ID. The original task record remains pollable.
 func (manager *Manager) Retry(id string) (Snapshot, error) {
+	return manager.retry(id, false)
+}
+
+// RetryExclusive retries a task only when no other task is queued or running.
+func (manager *Manager) RetryExclusive(id string) (Snapshot, error) {
+	return manager.retry(id, true)
+}
+
+// retry resolves a saved task specification and admits a fresh attempt.
+func (manager *Manager) retry(id string, exclusive bool) (Snapshot, error) {
 	manager.mu.RLock()
 	item, ok := manager.tasks[id]
 	manager.mu.RUnlock()
@@ -200,7 +253,69 @@ func (manager *Manager) Retry(id string) (Snapshot, error) {
 	if state == StateQueued || state == StateRunning {
 		return Snapshot{}, ErrNotFinished
 	}
+	if exclusive {
+		return manager.StartExclusive(spec)
+	}
 	return manager.Start(spec)
+}
+
+// Active returns snapshots for every queued or running task.
+func (manager *Manager) Active() []Snapshot {
+	manager.mu.RLock()
+	items := make([]*task, 0, len(manager.tasks))
+	for _, item := range manager.tasks {
+		items = append(items, item)
+	}
+	manager.mu.RUnlock()
+
+	active := make([]Snapshot, 0, len(items))
+	for _, item := range items {
+		item.mu.Lock()
+		if item.snapshot.State == StateQueued || item.snapshot.State == StateRunning {
+			active = append(active, snapshotLocked(item))
+		}
+		item.mu.Unlock()
+	}
+	sort.Slice(active, func(i, j int) bool {
+		if active[i].StartedAt.Equal(active[j].StartedAt) {
+			return active[i].ID < active[j].ID
+		}
+		return active[i].StartedAt.Before(active[j].StartedAt)
+	})
+	return active
+}
+
+// Clear removes one terminal task only when the manager has no queued or running work.
+func (manager *Manager) Clear(id string) error {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if manager.hasActiveTasksLocked() {
+		return ErrBusy
+	}
+	if _, ok := manager.tasks[id]; !ok {
+		return ErrNotFound
+	}
+	delete(manager.tasks, id)
+	return nil
+}
+
+// Cancel requests cancellation of a queued or running task.
+func (manager *Manager) Cancel(id string) error {
+	manager.mu.RLock()
+	item, ok := manager.tasks[id]
+	manager.mu.RUnlock()
+	if !ok {
+		return ErrNotFound
+	}
+	item.mu.Lock()
+	active := item.snapshot.State == StateQueued || item.snapshot.State == StateRunning
+	cancel := item.cancel
+	item.mu.Unlock()
+	if !active {
+		return ErrNotActive
+	}
+	cancel()
+	return nil
 }
 
 // Status returns a consistent copy of one task's latest state and bounded output.
@@ -306,13 +421,15 @@ func (manager *Manager) runCommands(ctx context.Context) {
 
 // runCommand emits lifecycle events around one trusted command execution.
 func (manager *Manager) runCommand(ctx context.Context, item *task) {
+	stopOnWorkerShutdown := context.AfterFunc(ctx, item.cancel)
+	defer stopOnWorkerShutdown()
 	started := item.snapshot
 	started.State = StateRunning
 	started.UpdatedAt = time.Now().UTC()
 	// Keep terminal-state accounting reliable by applying bounded backpressure
 	// until the continuously running result consumer accepts this transition.
 	manager.events <- taskEvent{item: item, snapshot: started}
-	if err := ctx.Err(); err != nil {
+	if err := item.ctx.Err(); err != nil {
 		manager.emitTerminal(item, StateCancelled, err, nil)
 		return
 	}
@@ -322,10 +439,10 @@ func (manager *Manager) runCommand(ctx context.Context, item *task) {
 			return
 		}
 	}
-	commandCtx := ctx
+	commandCtx := item.ctx
 	cancel := func() {}
 	if item.spec.Timeout > 0 {
-		commandCtx, cancel = context.WithTimeout(ctx, item.spec.Timeout)
+		commandCtx, cancel = context.WithTimeout(item.ctx, item.spec.Timeout)
 	}
 	defer cancel()
 	command := exec.CommandContext(commandCtx, item.spec.Name, item.spec.Args...)
@@ -333,9 +450,13 @@ func (manager *Manager) runCommand(ctx context.Context, item *task) {
 	if item.spec.Env != nil {
 		command.Env = append(os.Environ(), item.spec.Env...)
 	}
-	command.Stdout = item.output
-	command.Stderr = item.output
+	filteredOutput := newFilteredOutputWriter(item.output)
+	command.Stdout = filteredOutput
+	command.Stderr = filteredOutput
 	err := command.Run()
+	if flushErr := filteredOutput.Flush(); flushErr != nil {
+		err = errors.Join(err, fmt.Errorf("flush captured task output: %w", flushErr))
+	}
 	var afterRunErr error
 	if item.spec.AfterRun != nil {
 		afterRunErr = item.spec.AfterRun()
@@ -344,7 +465,7 @@ func (manager *Manager) runCommand(ctx context.Context, item *task) {
 		}
 	}
 	if err == nil && afterRunErr == nil && item.spec.AfterSuccess != nil {
-		afterRunErr = item.spec.AfterSuccess()
+		afterRunErr = item.spec.AfterSuccess(commandCtx)
 		if afterRunErr != nil {
 			err = afterRunErr
 		}
@@ -361,9 +482,9 @@ func (manager *Manager) runCommand(ctx context.Context, item *task) {
 		terminal.ExitCode = &code
 	}
 	switch {
-	case ctx.Err() != nil:
+	case item.ctx.Err() != nil:
 		terminal.State = StateCancelled
-		terminal.Error = ctx.Err().Error()
+		terminal.Error = item.ctx.Err().Error()
 	case commandCtx.Err() != nil:
 		terminal.State = StateFailed
 		terminal.Error = commandCtx.Err().Error()
@@ -379,6 +500,7 @@ func (manager *Manager) runCommand(ctx context.Context, item *task) {
 	// Completion events are never dropped on cancellation; RunResults stays
 	// active until this producer closes the channel after draining commands.
 	manager.events <- taskEvent{item: item, snapshot: terminal}
+	item.cancel()
 }
 
 // emitProgress serializes parser calls and forwards progress through the result channel.
@@ -420,6 +542,7 @@ func (manager *Manager) emitTerminal(item *task, state State, err error, exitCod
 	terminal.Output, terminal.OutputTruncated = item.output.snapshot()
 	// The result consumer remains active during shutdown so this event is accounted for.
 	manager.events <- taskEvent{item: item, snapshot: terminal}
+	item.cancel()
 }
 
 // runResults consumes task events, updates snapshots, and publishes terminal results.

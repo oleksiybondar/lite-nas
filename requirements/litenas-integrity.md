@@ -56,6 +56,11 @@ running checks every configured number of hours after launch.
 - The service runs an integrity check immediately after runtime startup
 - The service waits the configured number of hours between later checks
 - The schedule is interval-based and not tied to wall-clock calendar times
+- Startup and scheduled checks run through the shared background-task manager
+  and their outcomes use the same alert-reporting pipeline as on-demand checks
+- Scheduled checks, on-demand checks, and baseline generation use exclusive
+  admission; an AIDE timer tick while another operation is queued or running is
+  skipped with a warning rather than queued
 - Invalid or non-positive schedule values are rejected at configuration-load
   time
 
@@ -148,6 +153,11 @@ for currently authorized callers.
   role context through RBAC
 - Only callers holding security-role or administrator-equivalent privileges are
   allowed to regenerate the baseline
+- Authorized requests queue baseline generation as an exclusive background
+  task; the start response confirms queue acceptance, and task polling reports
+  completion
+- Baseline generation is rejected while a check is queued or running, and
+  checks are rejected while baseline generation is queued or running
 - Authorization fails closed when token validation or RBAC resolution cannot be
   completed safely
 
@@ -256,6 +266,12 @@ outside the regular schedule and expose the attempt for polling and retry.
 - The task exposes its state, exit status, bounded output, and timestamps
 - Completed results enter the same alert-reporting flow as scheduled checks
 - A retry creates a new attempt while preserving the prior attempt's status
+- On-demand checks use exclusive admission and are rejected while any other
+  integrity task is queued or running
+- Authorized clients can discover queued and running checks or baseline tasks
+  after opening the UI, including work started by startup or schedule triggers
+- Captured command output is available in status snapshots while the command
+  is running
 
 ---
 
@@ -377,6 +393,10 @@ The gateway MUST expose corresponding authenticated HTTP endpoints.
 - Start, status, and retry requests use distinct integrity-owned NATS subjects
 - The gateway routes each operation to the integrity service
 - Responses expose the task ID and shared pollable task snapshot fields
+- An authenticated active-task subject returns queued and running check and
+  baseline snapshots for discovery by the gateway
+- An authenticated clear-task subject removes only the requested terminal task
+  while the service is idle
 - The NATS authorization policy grants the gateway publish access and grants
   the integrity service subscription access only to its own task subjects
 

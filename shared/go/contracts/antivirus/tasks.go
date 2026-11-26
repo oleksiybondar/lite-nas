@@ -14,6 +14,10 @@ const (
 	RetryScanSubject = "antivirus.background-tasks.rpc.retry"
 	// ScanStatusSubject reads one scan attempt.
 	ScanStatusSubject = "antivirus.background-tasks.rpc.status-check"
+	// ActiveTasksSubject lists queued or running scheduled and manual scans.
+	ActiveTasksSubject = "antivirus.background-tasks.rpc.active"
+	// ClearTaskSubject removes one terminal task when no antivirus scans are active.
+	ClearTaskSubject = "antivirus.background-tasks.rpc.clear"
 	// InfoSubject reads ClamAV signature database and engine information.
 	InfoSubject = "antivirus.rpc.info"
 	// UpdateSignaturesSubject starts an authorized ClamAV signature update.
@@ -57,6 +61,14 @@ type TaskRequest struct {
 	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 	TaskID      string `json:"task_id" validate:"required,len=32,hexadecimal"`
 }
+
+// ActiveTasksRequest authorizes one read of queued or running antivirus scans.
+type ActiveTasksRequest struct {
+	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
+}
+
+// ClearTaskResponse reports whether one scan task was cleared or scans are active.
+type ClearTaskResponse = backgroundtasks.ClearResponse
 
 // StartScanResponse identifies the queued antivirus scan.
 type StartScanResponse struct {

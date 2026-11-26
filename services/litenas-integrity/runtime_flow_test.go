@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	servicemodules "lite-nas/services/litenas-integrity/modules"
+	backgroundtasks "lite-nas/shared/backgroundtasks"
 	sharedconfig "lite-nas/shared/config"
 	authcontract "lite-nas/shared/contracts/auth"
 	litenasintegritycontract "lite-nas/shared/contracts/litenasintegrity"
@@ -120,6 +120,23 @@ func newTestIntegrityService(runner *integrityRunner, client integrityClient) *i
 	}
 }
 
+// attachUnstartedTaskManager provides a deterministic queue for admission tests.
+func attachUnstartedTaskManager(t *testing.T, service *integrityService) {
+	t.Helper()
+	service.tasks = backgroundtasks.NewManager(t.Context())
+	t.Cleanup(service.tasks.Close)
+}
+
+// mustStartIntegrityTask queues one trusted task specification for a runtime flow.
+func mustStartIntegrityTask(t *testing.T, service *integrityService, spec backgroundtasks.CommandSpec) backgroundtasks.Snapshot {
+	t.Helper()
+	snapshot, err := service.tasks.Start(spec)
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	return snapshot
+}
+
 // mustAuthRefreshInfra builds a token manager for one refresh-loop test.
 func mustAuthRefreshInfra(t *testing.T, client integrityClient) (servicemodules.Infra, *servicetoken.Manager) {
 	t.Helper()
@@ -133,43 +150,12 @@ func mustAuthRefreshInfra(t *testing.T, client integrityClient) (servicemodules.
 	return infra, manager
 }
 
-// aideResult supplies one expected AIDE operation to the scripted runner.
-func aideResult(option string, output string, err error) integrityRunnerResult {
-	return integrityRunnerResult{
-		name:   sudoBinary,
-		args:   []string{aideBinary, "--config=" + aideConfigPath, aideRootPrefixOption + sharedconfig.DefaultHostPrefix, option},
-		output: output, err: err,
-	}
-}
-
 // moveResult supplies one expected database promotion to the scripted runner.
 func moveResult(compressed bool, err error) integrityRunnerResult {
 	if compressed {
 		return integrityRunnerResult{name: sudoBinary, args: []string{moveBinary, aideDatabaseNewGZ, aideDatabaseGZ}, err: err}
 	}
 	return integrityRunnerResult{name: sudoBinary, args: []string{moveBinary, aideDatabaseNewPath, aideDatabasePath}, err: err}
-}
-
-// TestRunIntegrityCheckClassifiesCommandResults covers normal, drift, and execution errors.
-func TestRunIntegrityCheckClassifiesCommandResults(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want checkStatus
-	}{
-		{name: "normal", want: checkStatusNormal},
-		{name: "changes", err: &exec.ExitError{}, want: checkStatusFailure},
-		{name: "failed invocation", err: errors.New("unavailable"), want: checkStatusExecutionError},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--check", " drift \n", test.err)}}
-			result := newTestIntegrityService(runner, integrityClient{}).runIntegrityCheck(t.Context())
-			if result.Status != test.want {
-				t.Fatalf("runIntegrityCheck() status = %v, want %v", result.Status, test.want)
-			}
-		})
-	}
 }
 
 // TestReplaceActiveDatabaseTriesCompressedFallback covers both database names.
@@ -185,32 +171,28 @@ func TestReplaceActiveDatabaseTriesCompressedFallback(t *testing.T) {
 	}
 }
 
-// TestRegenerateBaselineRunsInitAndPromotion covers a completed baseline refresh.
-func TestRegenerateBaselineRunsInitAndPromotion(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--init", "", nil), moveResult(false, nil)}}
-	service := newTestIntegrityService(runner, integrityClient{})
+// TestRegenerateBaselineQueuesABackgroundTask verifies baseline creation uses the shared worker queue.
+func TestRegenerateBaselineQueuesABackgroundTask(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
+	attachUnstartedTaskManager(t, service)
 	if err := service.regenerateBaseline(t.Context()); err != nil {
 		t.Fatalf("regenerateBaseline() = %v", err)
 	}
-}
-
-// TestRegenerateBaselineStopsAfterInitFailure covers command failure propagation.
-func TestRegenerateBaselineStopsAfterInitFailure(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--init", "denied", errors.New("failed"))}}
-	if err := newTestIntegrityService(runner, integrityClient{}).regenerateBaseline(t.Context()); err == nil {
-		t.Fatal("regenerateBaseline() accepted failed init")
+	active := service.tasks.Active()
+	if len(active) != 1 || active[0].Kind != aideBaselineTaskKind {
+		t.Fatalf("active tasks = %+v, want one queued baseline task", active)
 	}
 }
 
-// TestRegenerateBaselineReportsPromotionFailure covers failed database replacement.
-func TestRegenerateBaselineReportsPromotionFailure(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{
-		aideResult("--init", "", nil),
-		moveResult(false, errors.New("missing")),
-		moveResult(true, errors.New("missing")),
-	}}
-	if err := newTestIntegrityService(runner, integrityClient{}).regenerateBaseline(t.Context()); err == nil {
-		t.Fatal("regenerateBaseline() accepted failed promotion")
+// TestRegenerateBaselineRejectsAnActiveCheck verifies baseline and check admission is exclusive.
+func TestRegenerateBaselineRejectsAnActiveCheck(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
+	attachUnstartedTaskManager(t, service)
+	if _, err := service.tasks.Start(service.integrityCheckSpec()); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.regenerateBaseline(t.Context()); !errors.Is(err, backgroundtasks.ErrBusy) {
+		t.Fatalf("regenerateBaseline() error = %v, want %v", err, backgroundtasks.ErrBusy)
 	}
 }
 
@@ -357,6 +339,25 @@ func TestAuthorizeBaselineRequestReportsAuthFailure(t *testing.T) {
 	}
 }
 
+// TestRetryCheckTaskRejectsBaselineTask prevents the check retry subject from retrying baseline work.
+func TestRetryCheckTaskRejectsBaselineTask(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, authorizedIntegrityClient())
+	attachUnstartedTaskManager(t, service)
+	baseline := mustStartIntegrityTask(t, service, backgroundtasks.CommandSpec{
+		Kind: aideBaselineTaskKind, Name: "/usr/bin/true",
+	})
+	payload, err := json.Marshal(litenasintegritycontract.TaskRequest{
+		AccessToken: "token", TaskID: baseline.ID,
+	})
+	if err != nil {
+		t.Fatalf("marshal task request: %v", err)
+	}
+	_, err = service.handleRetryCheckTask(t.Context(), messaging.Envelope{Payload: payload})
+	if err == nil || err.Error() != "task is not an integrity check" {
+		t.Fatalf("handleRetryCheckTask() error = %v, want baseline task rejection", err)
+	}
+}
+
 // mustDecodeBaselineRPCResponse invokes the validation boundary for one payload.
 func mustDecodeBaselineRPCResponse(t *testing.T, service *integrityService, payload []byte) litenasintegritycontract.RegenerateBaselineResponse {
 	t.Helper()
@@ -379,75 +380,57 @@ func TestRegenerateBaselineRPCRejectsMalformedInput(t *testing.T) {
 }
 
 // mustInvokeBaselineRPC sends a valid authorized request through the RPC boundary.
-func mustInvokeBaselineRPC(t *testing.T, runner *integrityRunner) litenasintegritycontract.RegenerateBaselineResponse {
+func mustInvokeBaselineRPC(t *testing.T) (litenasintegritycontract.RegenerateBaselineResponse, *integrityService) {
 	t.Helper()
-	service := newTestIntegrityService(runner, authorizedIntegrityClient())
+	service := newTestIntegrityService(&integrityRunner{}, authorizedIntegrityClient())
+	attachUnstartedTaskManager(t, service)
 	response, err := service.handleRegenerateBaselineRPC(t.Context(), messaging.Envelope{
 		Payload: []byte(`{"access_token":"token"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response.(litenasintegritycontract.RegenerateBaselineResponse)
+	return response.(litenasintegritycontract.RegenerateBaselineResponse), service
 }
 
-// TestRegenerateBaselineRPCAuthorizesAndRunsFixedCommands covers the privileged flow.
-func TestRegenerateBaselineRPCAuthorizesAndRunsFixedCommands(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--init", "", nil), moveResult(false, nil)}}
-	response := mustInvokeBaselineRPC(t, runner)
+// TestRegenerateBaselineRPCQueuesFixedCommand covers the privileged background flow.
+func TestRegenerateBaselineRPCAuthorizesAndQueuesFixedCommand(t *testing.T) {
+	response, service := mustInvokeBaselineRPC(t)
 	if !response.OK {
 		t.Fatalf("handleRegenerateBaselineRPC() = %+v", response)
 	}
-}
-
-// TestRegenerateBaselineRPCFailsClosedAfterCommandError covers a failed AIDE init.
-func TestRegenerateBaselineRPCFailsClosedAfterCommandError(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--init", "denied", errors.New("failed"))}}
-	response := mustInvokeBaselineRPC(t, runner)
-	if response.OK {
-		t.Fatalf("handleRegenerateBaselineRPC() = %+v", response)
+	if got := service.tasks.Active()[0].Kind; got != aideBaselineTaskKind {
+		t.Fatalf("queued task kind = %q, want %q", got, aideBaselineTaskKind)
 	}
 }
 
-// TestScheduledCheckAppliesEachCommandOutcome covers normal, drift, and invocation failure.
-func TestScheduledCheckAppliesEachCommandOutcome(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		err    error
-		active bool
-	}{
-		{name: "normal"},
-		{name: "drift", err: &exec.ExitError{}, active: true},
-		{name: "execution error", err: errors.New("offline"), active: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--check", "change", test.err)}}
-			client := integrityClient{publish: func(string, any) error { return nil }}
-			service := newTestIntegrityService(runner, client)
-			service.handleScheduledCheck(t.Context())
-			if (len(service.active) != 0) != test.active {
-				t.Fatalf("handleScheduledCheck() active = %+v", service.active)
-			}
-		})
+// TestRegenerateBaselineRPCRejectsBusyService verifies the legacy RPC respects exclusive admission.
+func TestRegenerateBaselineRPCRejectsBusyService(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, authorizedIntegrityClient())
+	attachUnstartedTaskManager(t, service)
+	if _, err := service.tasks.Start(service.integrityCheckSpec()); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestScheduledFailureWithoutOutputProducesPopulatedAlert covers non-zero AIDE exits without diagnostic text.
-func TestScheduledFailureWithoutOutputProducesPopulatedAlert(t *testing.T) {
-	runner := &integrityRunner{results: []integrityRunnerResult{aideResult("--check", "", &exec.ExitError{})}}
-	var alert loggingmanagercontract.AlertPayload
-	service := newTestIntegrityService(runner, integrityClient{
-		publish: func(_ string, payload any) error {
-			alert = payload.(loggingmanagercontract.AlertPayload)
-			return nil
-		},
+	response, err := service.handleRegenerateBaselineRPC(t.Context(), messaging.Envelope{
+		Payload: []byte(`{"access_token":"token"}`),
 	})
-	service.handleScheduledCheck(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.(litenasintegritycontract.RegenerateBaselineResponse).OK {
+		t.Fatal("baseline RPC accepted while an integrity check is active")
+	}
+}
 
-	got := [2]string{alert.Message, alert.TriggerValue}
-	want := [2]string{aideFailureFallback, aideFailureFallback}
-	if got != want {
-		t.Fatalf("scheduled failure alert details = %q, want %q", got, want)
+// TestScheduledCheckRejectsOverlappingTick verifies AIDE does not queue a timer tick while busy.
+func TestScheduledCheckRejectsOverlappingTick(t *testing.T) {
+	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
+	attachUnstartedTaskManager(t, service)
+	service.queueScheduledCheck(sharedlogger.NewNop())
+	service.queueScheduledCheck(sharedlogger.NewNop())
+	active := service.tasks.Active()
+	if len(active) != 1 || active[0].Kind != aideCheckTaskKind {
+		t.Fatalf("active scheduled tasks = %+v, want one queued check", active)
 	}
 }
 

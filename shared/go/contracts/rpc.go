@@ -1,7 +1,9 @@
 package contracts
 
 import (
+	antiviruscontract "lite-nas/shared/contracts/antivirus"
 	authcontract "lite-nas/shared/contracts/auth"
+	backgroundtaskscontract "lite-nas/shared/contracts/backgroundtasks"
 	backupcontract "lite-nas/shared/contracts/backuprestore"
 	diskmetricscontract "lite-nas/shared/contracts/diskmetrics"
 	dockercontract "lite-nas/shared/contracts/dockermanager"
@@ -264,6 +266,53 @@ var RPCByService = map[string]map[string]RPCContract{
 			Subject:  litenasintegritycontract.StartBaselineTaskSubject,
 			Request:  litenasintegritycontract.StartBaselineRequest{},
 			Response: litenasintegritycontract.StartBaselineResponse{},
+		},
+		"active_tasks": {
+			Subject:  litenasintegritycontract.ActiveTasksSubject,
+			Request:  litenasintegritycontract.ActiveTasksRequest{},
+			Response: backgroundtaskscontract.ActiveTasksResponse{},
+		},
+		"clear_task": {
+			Subject:  litenasintegritycontract.ClearTaskSubject,
+			Request:  litenasintegritycontract.TaskRequest{},
+			Response: backgroundtaskscontract.ClearResponse{},
+		},
+	},
+	ServiceAntivirus: {
+		"start_scan": {
+			Subject:  antiviruscontract.StartScanSubject,
+			Request:  antiviruscontract.StartScanRequest{},
+			Response: antiviruscontract.StartScanResponse{},
+		},
+		"retry_scan": {
+			Subject:  antiviruscontract.RetryScanSubject,
+			Request:  antiviruscontract.TaskRequest{},
+			Response: antiviruscontract.RetryResponse{},
+		},
+		"task_status": {
+			Subject:  antiviruscontract.ScanStatusSubject,
+			Request:  antiviruscontract.TaskRequest{},
+			Response: antiviruscontract.StatusResponse{},
+		},
+		"active_tasks": {
+			Subject:  antiviruscontract.ActiveTasksSubject,
+			Request:  antiviruscontract.ActiveTasksRequest{},
+			Response: backgroundtaskscontract.ActiveTasksResponse{},
+		},
+		"clear_task": {
+			Subject:  antiviruscontract.ClearTaskSubject,
+			Request:  antiviruscontract.TaskRequest{},
+			Response: antiviruscontract.ClearTaskResponse{},
+		},
+		"info": {
+			Subject:  antiviruscontract.InfoSubject,
+			Request:  antiviruscontract.InfoRequest{},
+			Response: antiviruscontract.InfoResponse{},
+		},
+		"update_signatures": {
+			Subject:  antiviruscontract.UpdateSignaturesSubject,
+			Request:  antiviruscontract.UpdateSignaturesRequest{},
+			Response: antiviruscontract.UpdateSignaturesResponse{},
 		},
 	},
 	ServiceRBAC: {

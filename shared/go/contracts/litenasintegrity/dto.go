@@ -25,7 +25,7 @@ type RegenerateBaselineRequest struct {
 	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 }
 
-// RegenerateBaselineResponse reports whether baseline regeneration completed.
+// RegenerateBaselineResponse reports whether baseline generation was queued.
 type RegenerateBaselineResponse struct {
 	OK bool `json:"ok"`
 }
@@ -34,6 +34,11 @@ type RegenerateBaselineResponse struct {
 type TaskRequest struct {
 	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 	TaskID      string `json:"task_id" validate:"required,len=32,hexadecimal"`
+}
+
+// ActiveTasksRequest authorizes one read of queued or running AIDE tasks.
+type ActiveTasksRequest struct {
+	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 }
 
 // StartCheckRequest authorizes one on-demand AIDE check.

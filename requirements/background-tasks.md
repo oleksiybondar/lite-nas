@@ -16,13 +16,34 @@ unique task ID and expose its lifecycle state for polling.
 
 The manager MUST run configured commands without a shell and retain a bounded
 output tail, exit status, timestamps, and terminal result state for each
-attempt.
+attempt. It MUST remove only exact, centrally configured noise lines from
+captured command output without changing the command's exit status.
 
 ### FR-003 Retry completed task specifications
 
 The manager MUST allow a completed attempt to be retried as a new attempt with
 a new ID while preserving the previous attempt for status polling. It MUST
 reject retry while the referenced attempt is queued or running.
+
+### FR-004 Serialize exclusive operations and expose active work
+
+The manager MUST provide atomic exclusive admission for operations that cannot
+run concurrently. Ordinary admissions MUST queue accepted work in FIFO order
+for serial execution. The manager MUST expose queued and running task snapshots,
+including task kind and bounded output, so clients can discover work started
+elsewhere in the owning service process.
+
+#### FR-004 Acceptance Criteria
+
+- Exclusive admission rejects with `ErrBusy` while any task is queued or
+  running
+- An exclusive retry applies the same admission rule
+- Ordinary accepted tasks execute serially in queue order
+- Active snapshots include every queued and running attempt and exclude
+  terminal attempts
+- Status polling returns newly captured command output while a task is running
+- A clear operation removes only the requested terminal task and returns
+  `ErrBusy` while any task is queued or running
 
 ## Reliability Requirements
 

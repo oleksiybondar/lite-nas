@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// Requirements: security-monitoring/IR-002.
-func TestIntegrityLifecycleRoutesRepeatedFailureToOccurrence(t *testing.T) {
+// Requirements: litenas-integrity/FR-003.
+func TestIntegrityLifecycleCreatesAlertForRepeatedFailure(t *testing.T) {
 	t.Parallel()
 	effect, err := integrityTransition(context.Background(), true, integrityFailure)
 	if err != nil {
 		t.Fatalf("transition: %v", err)
 	}
-	if effect != integrityOccurrence {
+	if effect != integrityCreate {
 		t.Fatalf("effect = %s", effect)
 	}
 }

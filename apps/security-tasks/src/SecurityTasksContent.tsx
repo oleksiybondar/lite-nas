@@ -18,10 +18,5 @@ export const SecurityTasksContent = ({
   if (access === "error")
     return <Alert severity="error">{getLabel("securityApps.loadFailed")}</Alert>;
   if (antivirus) return <TaskPage kind="antivirus" />;
-  return (
-    <>
-      <TaskPage kind="integrity" />
-      <TaskPage kind="baseline" />
-    </>
-  );
+  return <TaskPage kind="integrity" />;
 };

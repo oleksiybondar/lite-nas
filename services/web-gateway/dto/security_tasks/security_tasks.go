@@ -28,10 +28,28 @@ type TaskIDInput struct {
 // TaskOutput wraps one task snapshot in gateway response metadata.
 type TaskOutput struct{ Body TaskBody }
 
+// TaskClearOutput wraps the result of removing one terminal task snapshot.
+type TaskClearOutput struct{ Body TaskClearBody }
+
+// TaskClearBody contains the clear operation state.
+type TaskClearBody struct {
+	dto.ResponseMeta
+	Data backgroundtasks.ClearResponse `json:"data"`
+}
+
 // TaskBody contains response metadata and a task snapshot.
 type TaskBody struct {
 	dto.ResponseMeta
 	Data backgroundtasks.StatusCheckResponse `json:"data"`
+}
+
+// ActiveTasksOutput wraps the active task snapshots for one service.
+type ActiveTasksOutput struct{ Body ActiveTasksBody }
+
+// ActiveTasksBody contains response metadata and queued or running tasks.
+type ActiveTasksBody struct {
+	dto.ResponseMeta
+	Data backgroundtasks.ActiveTasksResponse `json:"data"`
 }
 
 // StartOutput wraps a newly queued task response.
@@ -86,6 +104,16 @@ type RetryBody struct {
 // NewTaskOutput constructs the standard HTTP envelope for a task snapshot.
 func NewTaskOutput(data backgroundtasks.StatusCheckResponse) *TaskOutput {
 	return &TaskOutput{Body: TaskBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}}
+}
+
+// NewClearOutput constructs the standard HTTP envelope for a cleared task.
+func NewClearOutput(data backgroundtasks.ClearResponse) *TaskClearOutput {
+	return &TaskClearOutput{Body: TaskClearBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}}
+}
+
+// NewActiveTasksOutput constructs the standard HTTP envelope for active tasks.
+func NewActiveTasksOutput(data backgroundtasks.ActiveTasksResponse) *ActiveTasksOutput {
+	return &ActiveTasksOutput{Body: ActiveTasksBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}}
 }
 
 // NewStartOutput constructs the standard HTTP envelope for a started task.

@@ -89,6 +89,74 @@ func (controller SecurityTasksController) IntegrityTaskStatus(ctx context.Contex
 	return securitydto.NewTaskOutput(result), nil
 }
 
+// ActiveAntivirusTasks returns all queued or running antivirus scan attempts.
+func (controller SecurityTasksController) ActiveAntivirusTasks(ctx context.Context, _ *securitydto.EmptyInput) (*securitydto.ActiveTasksOutput, error) {
+	token, err := controller.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.service.ActiveAntivirusTasks(ctx, token)
+	if err != nil {
+		slog.Error("active antivirus task RPC failed", "error", err)
+		return nil, huma.Error502BadGateway("failed to read active antivirus tasks")
+	}
+	return securitydto.NewActiveTasksOutput(result), nil
+}
+
+// ActiveIntegrityTasks returns all queued or running AIDE task attempts.
+func (controller SecurityTasksController) ActiveIntegrityTasks(ctx context.Context, _ *securitydto.EmptyInput) (*securitydto.ActiveTasksOutput, error) {
+	token, err := controller.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.service.ActiveIntegrityTasks(ctx, token)
+	if err != nil {
+		slog.Error("active integrity task RPC failed", "error", err)
+		return nil, huma.Error502BadGateway("failed to read active integrity tasks")
+	}
+	return securitydto.NewActiveTasksOutput(result), nil
+}
+
+// ClearAntivirusTask removes the displayed terminal scan when no scans are active.
+func (controller SecurityTasksController) ClearAntivirusTask(ctx context.Context, input *securitydto.TaskIDInput) (*securitydto.TaskClearOutput, error) {
+	token, err := controller.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.service.ClearAntivirusTask(ctx, token, input.TaskID)
+	if err != nil {
+		slog.Error("antivirus task clear RPC failed", "task_id", input.TaskID, "error", err)
+		return nil, huma.Error502BadGateway("failed to clear antivirus task")
+	}
+	if result.State == "busy" {
+		return nil, huma.Error409Conflict("cannot clear a task while antivirus scans are queued or running")
+	}
+	if result.State != "cleared" {
+		return nil, huma.Error502BadGateway("antivirus service returned an invalid clear-task state")
+	}
+	return securitydto.NewClearOutput(result), nil
+}
+
+// ClearIntegrityTask removes the displayed terminal AIDE task when the service is idle.
+func (controller SecurityTasksController) ClearIntegrityTask(ctx context.Context, input *securitydto.TaskIDInput) (*securitydto.TaskClearOutput, error) {
+	token, err := controller.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := controller.service.ClearIntegrityTask(ctx, token, input.TaskID)
+	if err != nil {
+		slog.Error("integrity task clear RPC failed", "task_id", input.TaskID, "error", err)
+		return nil, huma.Error502BadGateway("failed to clear integrity task")
+	}
+	if result.State == "busy" {
+		return nil, huma.Error409Conflict("cannot clear a task while AIDE operations are queued or running")
+	}
+	if result.State != "cleared" {
+		return nil, huma.Error502BadGateway("integrity service returned an invalid clear-task state")
+	}
+	return securitydto.NewClearOutput(result), nil
+}
+
 // AntivirusInfo returns compact ClamAV signature state and optional diagnostic details.
 func (controller SecurityTasksController) AntivirusInfo(ctx context.Context, _ *securitydto.EmptyInput) (*securitydto.AntivirusInfoOutput, error) {
 	token, err := controller.token(ctx)
