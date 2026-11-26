@@ -182,7 +182,7 @@ deploy.securityMonitor.deploy() {
 	fi
 
 	case "$name" in
-	mount-monitor | system-service-monitor | service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation) ;;
+	mount-monitor | log-analysis | network-security | security-automation | operational-safety-automation) ;;
 	*)
 		log.error "Unknown security monitor: $name"
 		return 2
@@ -202,11 +202,11 @@ deploy.securityMonitor.deploy() {
 	deploy.securityMonitor.ensureGroup lite-nas
 	deploy.securityMonitor.ensureGroup "$user"
 	case "$name" in
-	mount-monitor | system-service-monitor)
+	mount-monitor)
 		deploy.securityMonitor.ensureGroup lite-nas-operator
 		extra_groups="$extra_groups,lite-nas-operator"
 		;;
-	service-watchdog | log-analysis | network-security | security-automation | operational-safety-automation)
+	log-analysis | network-security | security-automation | operational-safety-automation)
 		deploy.securityMonitor.ensureGroup lite-nas-security
 		extra_groups="$extra_groups,lite-nas-security"
 		;;
@@ -355,9 +355,6 @@ deploy.securityMonitor.deploy() {
 		if deploy.hasUsableSystemd; then
 			systemctl daemon-reload || return 1
 		fi
-	fi
-	if [ "$name" = "service-watchdog" ]; then
-		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-service-watchdog" /etc/sudoers.d/lite-nas-service-watchdog
 	fi
 	if [ "$should_start" = "1" ]; then
 		if [ "$name" = "log-analysis" ]; then

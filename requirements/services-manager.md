@@ -11,5 +11,6 @@
 - `services-manager/IR-001`: Use one dedicated service account, a restricted sudoers entry, and a bounded worker
   queue for command execution. Invoke systemctl without a shell.
 - `services-manager/IR-002`: Include the service in local build, deploy, test, and CI workflows.
-- `services-manager/SR-003`: Run as a dedicated service user under a required AppArmor profile that grants only its
-  own configuration, certificates, log, sudo policy access, and systemctl communication.
+- `services-manager/SR-003`: Run in a dedicated container as its mapped non-root host service account under a
+  required container AppArmor profile that grants only its own configuration, certificates, log, image-local sudo
+  policy access, and systemctl communication.

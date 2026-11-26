@@ -1,0 +1,49 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-services-manager-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+  include <abstractions/authentication>
+
+  capability setuid,
+  capability setgid,
+
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  network unix dgram,
+
+  /usr/libexec/lite-nas/services-manager ix,
+  /usr/bin/setpriv ix,
+  /usr/bin/sudo ix,
+  /usr/bin/sudo.ws ix,
+  /usr/bin/systemctl ix,
+  /etc/lite-nas/services-manager.conf r,
+  /var/log/services-manager.log rw,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/lite-nas-services-manager r,
+  /etc/pam.d/sudo r,
+  /etc/pam.d/other r,
+  /etc/pam.d/common-* r,
+  /etc/login.defs r,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /run/sudo/** rwk,
+  /var/db/sudo/** rwk,
+  /var/lib/sudo/** rwk,
+  /run/systemd/private rw,
+  /run/dbus/system_bus_socket rw,
+  dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),
+
+  /tmp/ rw,
+  /tmp/** rwk,
+
+  include if exists <local/lite-nas-services-manager-container>
+}

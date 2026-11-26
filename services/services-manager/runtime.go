@@ -20,6 +20,7 @@ import (
 	sharedcontracts "lite-nas/shared/contracts"
 	contract "lite-nas/shared/contracts/servicesmanager"
 	"lite-nas/shared/fileio"
+	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/roleauth"
@@ -71,6 +72,7 @@ type manager struct {
 	client    messaging.Client
 	validator *validator.Validate
 	runner    commandRunner
+	logger    sharedlogger.Logger
 	jobs      chan commandJob
 	ctx       context.Context
 }
@@ -112,7 +114,10 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 		return err
 	}
 	defer infra.Close()
-	service := &manager{verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()), runner: runner, jobs: make(chan commandJob, 32), ctx: ctx}
+	service := &manager{
+		verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()),
+		runner: runner, logger: infra.Logger, jobs: make(chan commandJob, 32), ctx: ctx,
+	}
 	if err := service.register(infra.Server); err != nil {
 		return err
 	}
@@ -153,21 +158,26 @@ func (m *manager) register(server messaging.Server) error {
 func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope, accessToken func(T) string) (T, error) {
 	var request T
 	if len(envelope.Payload) > 16*1024 {
+		m.logger.Warn("security_audit event=invalid_rpc_request")
 		return request, fmt.Errorf("request too large")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
+		m.logger.Warn("security_audit event=invalid_rpc_request")
 		return request, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
+		m.logger.Warn("security_audit event=invalid_rpc_request")
 		return request, fmt.Errorf("unexpected trailing JSON")
 	}
 	if err := m.validator.Struct(request); err != nil {
+		m.logger.Warn("security_audit event=invalid_rpc_request")
 		return request, err
 	}
 	claims, err := authtoken.VerifyLive(ctx, m.client, m.verifier, accessToken(request))
 	if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementAdministrator) {
+		m.logger.Warn("security_audit event=authorization_denied")
 		return request, fmt.Errorf("administrator authorization required")
 	}
 	return request, nil
@@ -180,18 +190,22 @@ func (m *manager) list(ctx context.Context, envelope messaging.Envelope) (any, e
 	}
 	result, err := m.submit(ctx, "list-units", "")
 	if err != nil {
+		m.logger.Error("service list failed", "error", err)
 		return nil, err
 	}
 	services, err := parseServices(result)
 	if err != nil {
+		m.logger.Error("service list response invalid", "error", err)
 		return nil, err
 	}
 	files, err := m.submit(ctx, "list-unit-files", "")
 	if err != nil {
+		m.logger.Error("service unit-file list failed", "error", err)
 		return nil, err
 	}
 	services, err = mergeServiceFiles(services, files)
 	if err != nil {
+		m.logger.Error("service unit-file response invalid", "error", err)
 		return nil, err
 	}
 	return contract.ListResponse{Services: services}, nil
@@ -204,9 +218,11 @@ func (m *manager) action(ctx context.Context, envelope messaging.Envelope, actio
 		return nil, err
 	}
 	if !validServiceUnit(request.Unit) {
+		m.logger.Warn("security_audit event=invalid_unit_request")
 		return nil, fmt.Errorf("invalid service unit")
 	}
 	if _, err := m.submit(ctx, action, request.Unit); err != nil {
+		m.logger.Error("service action failed", "action", action, "unit", request.Unit, "error", err)
 		return nil, err
 	}
 	return contract.ActionResponse{Completed: true}, nil

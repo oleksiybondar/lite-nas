@@ -1,0 +1,5 @@
+lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system start -- *
+lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system stop -- *
+lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system restart -- *
+lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system enable -- *
+lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system disable -- *

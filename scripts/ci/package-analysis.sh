@@ -89,7 +89,7 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor system-service-monitor service-watchdog services-manager session-manager journal-manager log-analysis network-security operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -123,12 +123,14 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 (
 	profile_cache="$(mktemp -d)"
 	trap 'rm -rf "$profile_cache"' EXIT
-	for manager in services-manager session-manager journal-manager; do
+	for manager in session-manager journal-manager; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/usr.libexec.lite-nas.$manager"
 	done
-	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container; do
+	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
+		lite-nas-system-service-monitor-container lite-nas-service-watchdog-container \
+		lite-nas-services-manager-container; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/$profile"
@@ -148,7 +150,7 @@ log.popTask
 
 log.pushTask "Validating Watchdog recovery and shutdown policy"
 watchdog_config="configs/etc/lite-nas/service-watchdog.conf"
-watchdog_sudoers="configs/etc/sudoers.d/lite-nas-service-watchdog"
+watchdog_sudoers="docker/service-watchdog/sudoers.d/lite-nas-service-watchdog"
 watchdog_unit="configs/etc/systemd/system/lite-nas-service-watchdog.service"
 IFS=, read -r -a protected_units <<<"$(sed -n 's/^units=//p' "$watchdog_config")"
 if [ "${#protected_units[@]}" -eq 0 ]; then
@@ -168,6 +170,17 @@ for protected_unit in "${protected_units[@]}"; do
 done
 if [ "$(wc -l <"$watchdog_sudoers")" -ne "${#protected_units[@]}" ]; then
 	log.error "Watchdog sudoers contains an unexpected command"
+	exit 1
+fi
+services_manager_sudoers="docker/services-manager/sudoers.d/lite-nas-services-manager"
+for action in start stop restart enable disable; do
+	if ! grep -Fxq "lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system $action -- *" "$services_manager_sudoers"; then
+		log.error "Services Manager sudoers is missing action: $action"
+		exit 1
+	fi
+done
+if [ "$(wc -l <"$services_manager_sudoers")" -ne 5 ]; then
+	log.error "Services Manager sudoers contains an unexpected command"
 	exit 1
 fi
 log.popTask

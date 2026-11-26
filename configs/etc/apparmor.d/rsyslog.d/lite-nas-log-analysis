@@ -28,4 +28,7 @@
 /var/log/lite-nas/antivirus.log r,
 /var/log/lite-nas/lite-nas-integrity.log r,
 /var/log/lite-nas/usb-manager.log r,
+/var/log/lite-nas/system-service-monitor.log r,
+/var/log/lite-nas/service-watchdog.log r,
+/var/log/lite-nas/services-manager.log r,
 unix (create, connect, send, getattr, getopt, setopt) type=dgram,

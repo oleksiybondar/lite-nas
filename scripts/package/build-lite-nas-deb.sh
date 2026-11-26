@@ -884,7 +884,10 @@ for containerized_service in \
 	security-logging-manager \
 	system-metrics \
 	network-metrics \
-	log-analysis; do
+	log-analysis \
+	system-service-monitor \
+	service-watchdog \
+	services-manager; do
 	binary_path_variable="${containerized_service//-/_}_binary_path"
 	containerized_binary_path="${!binary_path_variable}"
 	containerized_image_archive_path="$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar"
@@ -1043,9 +1046,6 @@ chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root
 install -D -m 0755 "$resources_monitor_binary_path" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor"
 install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"
-install -D -m 0755 "$system_service_monitor_binary_path" "$package_root/usr/libexec/lite-nas/system-service-monitor"
-install -D -m 0755 "$service_watchdog_binary_path" "$package_root/usr/libexec/lite-nas/service-watchdog"
-install -D -m 0755 "$services_manager_binary_path" "$package_root/usr/libexec/lite-nas/services-manager"
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
@@ -1063,7 +1063,10 @@ for containerized_service in \
 	security-logging-manager \
 	system-metrics \
 	network-metrics \
-	log-analysis; do
+	log-analysis \
+	system-service-monitor \
+	service-watchdog \
+	services-manager; do
 	install -D -m 0644 -- \
 		"$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar" \
 		"$package_root/usr/libexec/lite-nas/${containerized_service}-image.tar"
@@ -1115,9 +1118,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/service-metrics" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \
-	"$package_root/usr/libexec/lite-nas/system-service-monitor" \
-	"$package_root/usr/libexec/lite-nas/service-watchdog" \
-	"$package_root/usr/libexec/lite-nas/services-manager" \
 	"$package_root/usr/libexec/lite-nas/zfs-manager" \
 	"$package_root/usr/libexec/lite-nas/users-manager" \
 	"$package_root/usr/libexec/lite-nas/session-manager" \

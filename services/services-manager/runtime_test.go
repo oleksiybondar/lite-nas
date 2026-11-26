@@ -8,16 +8,32 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	contract "lite-nas/shared/contracts/servicesmanager"
+	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/testutil/authtokentest"
 	"lite-nas/shared/testutil/hostcommandtest"
 	"lite-nas/shared/testutil/messagingtest"
 )
 
+// warningCaptureLogger records warning messages emitted by RPC rejection paths.
+type warningCaptureLogger struct {
+	sharedlogger.Logger
+	warnings []string
+}
+
+// Warn records a warning message without formatting it through the no-op logger.
+func (l *warningCaptureLogger) Warn(message string, _ ...any) {
+	l.warnings = append(l.warnings, message)
+}
+
 // newTestManager injects a real token verifier and recording command runner.
 func newTestManager(t *testing.T, roles []string) (*manager, string) {
 	t.Helper()
 	verifier, token := authtokentest.MustIssueAccessToken(t, roles)
-	return &manager{verifier: verifier, client: &messagingtest.RecordingClient{AuthUsername: "tester"}, validator: validator.New(validator.WithRequiredStructEnabled()), runner: &hostcommandtest.RecordingRunner{}, jobs: make(chan commandJob, 1), ctx: context.Background()}, token
+	return &manager{
+		verifier: verifier, client: &messagingtest.RecordingClient{AuthUsername: "tester"},
+		validator: validator.New(validator.WithRequiredStructEnabled()), runner: &hostcommandtest.RecordingRunner{},
+		logger: &warningCaptureLogger{Logger: sharedlogger.NewNop()}, jobs: make(chan commandJob, 1), ctx: context.Background(),
+	}, token
 }
 
 // Requirements: services-manager/SR-001.
@@ -26,6 +42,18 @@ func TestListRequiresAdministratorRole(t *testing.T) {
 	_, err := m.list(context.Background(), messagingtest.MustEnvelope(t, contract.ListRequest{AccessToken: token}))
 	if err == nil {
 		t.Fatal("security officer listed services")
+	}
+}
+
+// Requirements: services-manager/SR-001.
+func TestDecodeLogsAuthorizationRejection(t *testing.T) {
+	t.Parallel()
+	m, token := newTestManager(t, []string{"lite-nas-security"})
+	_, _ = decode(context.Background(), m, messagingtest.MustEnvelope(t, contract.ListRequest{AccessToken: token}),
+		func(request contract.ListRequest) string { return request.AccessToken })
+	logger := m.logger.(*warningCaptureLogger)
+	if len(logger.warnings) != 1 || logger.warnings[0] != "security_audit event=authorization_denied" {
+		t.Fatalf("audit warnings = %v", logger.warnings)
 	}
 }
 

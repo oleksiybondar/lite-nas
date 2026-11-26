@@ -84,10 +84,15 @@ export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar
 export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
 export LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="$PACKAGE_ROOT/litenas-integrity-image.tar"
 export USB_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/usb-manager-image.tar"
+export LITE_NAS_SYSTEM_SERVICE_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-service-monitor-image.tar"
+export LITE_NAS_SERVICE_WATCHDOG_IMAGE_ARCHIVE="$PACKAGE_ROOT/service-watchdog-image.tar"
+export LITE_NAS_SERVICES_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/services-manager-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/usb-manager.sh"
+# shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/systemd-management-services.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/zfs-manager.sh"
 # shellcheck disable=SC1091
@@ -159,9 +164,9 @@ deploy_runtime_files_without_start() {
 	deploy.liteNASIntegrity.deploy "" 0 "$PACKAGE_ROOT/litenas-integrity-image.tar"
 	deploy.securityMonitor.deploy "mount-monitor" "$PACKAGE_ROOT/mount-monitor" 0
 	deploy.securityMonitor.deploy "antivirus" "" 0
-	deploy.securityMonitor.deploy "system-service-monitor" "$PACKAGE_ROOT/system-service-monitor" 0
-	deploy.securityMonitor.deploy "service-watchdog" "$PACKAGE_ROOT/service-watchdog" 0
-	deploy.hostManager.deploy "services-manager" "$PACKAGE_ROOT/services-manager" 0
+	deploy.systemdManagementServices.deploy "system-service-monitor" "" 0
+	deploy.systemdManagementServices.deploy "service-watchdog" "" 0
+	deploy.systemdManagementServices.deploy "services-manager" "" 0
 	deploy.dockerManager.deploy "" 0 "$PACKAGE_ROOT/docker-manager-image.tar"
 	deploy.nginxContainer.deploy 0 "$PACKAGE_ROOT/nginx-image.tar"
 	deploy.zfsManager.deploy "$PACKAGE_ROOT/zfs-manager" 0 "$PACKAGE_ROOT/zfs-manager-image.tar"
@@ -281,6 +286,7 @@ deploy.restartAffectedServices
 log.popTask
 
 log.pushTask "Starting LiteNAS services"
+deploy.containerizedGoService.activateLogAnalysisForwarding
 systemctl daemon-reload
 LITE_NAS_SYSTEMD_UNITS_RELOADED=1
 export LITE_NAS_SYSTEMD_UNITS_RELOADED

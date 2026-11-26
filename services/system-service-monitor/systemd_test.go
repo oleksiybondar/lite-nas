@@ -1,10 +1,38 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"testing"
 
 	servicecontract "lite-nas/shared/contracts/servicemonitor"
 )
+
+// Requirements: security-monitoring/FR-004.
+func TestSystemdAccessDeniedRecognizesPermissionFailure(t *testing.T) {
+	t.Parallel()
+	err := &exec.ExitError{Stderr: []byte("Failed to connect to bus: Permission denied")}
+	if !systemdAccessDenied(err) {
+		t.Fatal("permission denial was not recognized")
+	}
+}
+
+// Requirements: security-monitoring/FR-004.
+func TestSystemdAccessDeniedDoesNotClassifyUnavailableUnit(t *testing.T) {
+	t.Parallel()
+	if systemdAccessDenied(errors.New("systemctl show: exit status 1")) {
+		t.Fatal("ordinary systemctl failure classified as access denial")
+	}
+}
+
+// Requirements: security-monitoring/FR-004.
+func TestSystemdAccessDeniedRecognizesLocalPermissionError(t *testing.T) {
+	t.Parallel()
+	if !systemdAccessDenied(os.ErrPermission) {
+		t.Fatal("local permission error was not recognized")
+	}
+}
 
 // Requirements: security-monitoring/FR-004.
 func TestValidUnitNameRejectsOptionOperand(t *testing.T) {

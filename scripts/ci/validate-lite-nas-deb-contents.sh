@@ -195,10 +195,31 @@ assert_cmd "litenas-integrity image packaged" assert_file usr/libexec/lite-nas/l
 assert_cmd "usb-manager image packaged" assert_file usr/libexec/lite-nas/usb-manager-image.tar
 assert_cmd "litenas-integrity host executable omitted" assert_file_absent usr/libexec/lite-nas/litenas-integrity
 assert_cmd "usb-manager host executable omitted" assert_file_absent usr/libexec/lite-nas/usb-manager
-for security_service in mount-monitor system-service-monitor service-watchdog log-analysis network-security; do
+for security_service in mount-monitor log-analysis network-security; do
 	assert_cmd "$security_service config packaged" assert_file "$packaged_config_root/lite-nas/$security_service.conf"
 	assert_cmd "$security_service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$security_service.service"
 	assert_cmd "$security_service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$security_service"
+done
+for service in system-service-monitor service-watchdog services-manager; do
+	assert_cmd "$service image packaged" assert_file "usr/libexec/lite-nas/$service-image.tar"
+	assert_cmd "$service config packaged" assert_file "$packaged_config_root/lite-nas/$service.conf"
+	assert_cmd "$service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$service.service"
+	assert_cmd "$service container profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-$service-container"
+	assert_cmd "$service unit uses host user namespace" \
+		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" '--userns host'
+	assert_cmd "$service unit uses container AppArmor profile" \
+		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" "--security-opt=apparmor=lite-nas-$service-container"
+	assert_cmd "$service identity backup target packaged" \
+		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$service.conf" "path=/etc/lite-nas/$service.env"
+	assert_cmd "$service Log Analysis rules packaged" \
+		assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/$service.json"
+	assert_cmd "$service file logging forwarded" \
+		assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" "Tag=\"lite-nas-$service\""
+	assert_cmd "$service rsyslog tag selected" \
+		assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" "\$programname == \"lite-nas-$service\""
+	assert_cmd "$service log is readable by rsyslog" \
+		assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" "/var/log/lite-nas/$service.log r,"
+	assert_cmd "$service host executable omitted" assert_file_absent "usr/libexec/lite-nas/$service"
 done
 assert_cmd "Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/common.json"
 assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/migrate-rule-dropins.py
@@ -210,12 +231,9 @@ assert_cmd "antivirus Log Analysis drop-in packaged" \
 assert_cmd "antivirus rsyslog forwarding packaged" \
 	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-antivirus"'
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
-assert_cmd "Watchdog sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
 assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-security-automation"
 assert_cmd "mount-monitor binary packaged" assert_executable usr/libexec/lite-nas/mount-monitor
-assert_cmd "system-service-monitor binary packaged" assert_executable usr/libexec/lite-nas/system-service-monitor
-assert_cmd "service-watchdog binary packaged" assert_executable usr/libexec/lite-nas/service-watchdog
-for manager in services-manager session-manager journal-manager; do
+for manager in session-manager journal-manager; do
 	assert_cmd "$manager binary packaged" assert_executable "usr/libexec/lite-nas/$manager"
 	assert_cmd "$manager config packaged" assert_file "$packaged_config_root/lite-nas/$manager.conf"
 	assert_cmd "$manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager.service"
@@ -223,6 +241,14 @@ for manager in services-manager session-manager journal-manager; do
 	assert_cmd "$manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$manager"
 	assert_cmd "$manager unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" 'AssertSecurity=apparmor'
 	assert_cmd "$manager unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" "AppArmorProfile=/usr/libexec/lite-nas/$manager"
+done
+assert_cmd "Services Manager legacy host sudoers omitted" \
+	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-services-manager"
+assert_cmd "Watchdog legacy host sudoers omitted" \
+	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
+for legacy_profile in service-watchdog services-manager system-service-monitor; do
+	assert_cmd "$legacy_profile host AppArmor profile omitted" \
+		assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$legacy_profile"
 done
 assert_cmd "usb-manager config packaged" assert_file "$packaged_config_root/lite-nas/usb-manager.conf"
 assert_cmd "usb-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-usb-manager.service"

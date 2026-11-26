@@ -392,8 +392,9 @@ logger to lock `/dev/null` during initialization.
 The packaged profile is installed and reloaded during deployment.
 
 Change service settings under `/etc/lite-nas/`, then restart that unit. For Watchdog policy changes, keep
-`/etc/sudoers.d/lite-nas-service-watchdog` aligned with the allowed starts and validate with `visudo -c -f`
-before restart. Review `journalctl -u lite-nas-<service>` and `/var/log/lite-nas/<service>.log` for queue,
+`docker/service-watchdog/sudoers.d/lite-nas-service-watchdog` aligned with the configured unit allowlist; the image
+build validates the image-local policy with `visudo`. Review `journalctl -u lite-nas-<service>` and
+`/var/log/lite-nas/<service>.log` for queue,
 probe, scan, and delivery failures. `systemctl is-active` and `systemctl is-enabled` show current state; service
 state events are observations rather than proof of a human action. Rollback uses the previous single package and
 preserves `/etc/lite-nas` and `/var/lib/lite-nas-auth`; uninstall follows the existing package removal policy

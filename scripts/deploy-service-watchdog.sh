@@ -7,10 +7,10 @@ source "$ENTRYPOINT_DIR/deploy/lite-nas.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/entrypoint.sh"
 # shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
+source "$ENTRYPOINT_DIR/deploy/systemd-management-services.sh"
 
 deploy.service-watchdog.deploy() {
-	deploy.securityMonitor.deploy "service-watchdog" "$@"
+	deploy.systemdManagementServices.deploy "service-watchdog" "$@"
 }
 
 deploy.entrypoint.run \
@@ -18,7 +18,7 @@ deploy.entrypoint.run \
 	"1" \
 	"service-watchdog" \
 	"build-service-watchdog-binary.sh" \
-	"deploy.securityMonitor.requireTools" \
+	"deploy.systemdManagementServices.requireTools" \
 	"deploy.service-watchdog.deploy" \
 	"Deploying service-watchdog service" \
 	"service-watchdog deployment completed." \

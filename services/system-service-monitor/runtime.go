@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	sharedcontracts "lite-nas/shared/contracts"
@@ -73,6 +77,9 @@ func runServicePipeline(ctx context.Context, cfg monitorConfig, eventClient, ale
 			}
 			state, err := probe(ctx, unit)
 			if err != nil {
+				if systemdAccessDenied(err) {
+					log.Warn("security_audit event=systemd_access_denied", "unit", unit)
+				}
 				log.Error("systemd unit inspection failed", "unit", unit, "error", err)
 				continue
 			}
@@ -95,6 +102,20 @@ func runServicePipeline(ctx context.Context, cfg monitorConfig, eventClient, ale
 	timer.Start(ctx)
 	<-done
 	return ctx.Err()
+}
+
+// systemdAccessDenied identifies explicit permission failures without turning
+// ordinary unavailable-unit and transport errors into security audit events.
+func systemdAccessDenied(err error) bool {
+	if errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	var commandError *exec.ExitError
+	if !errors.As(err, &commandError) {
+		return false
+	}
+	stderr := strings.ToLower(string(commandError.Stderr))
+	return strings.Contains(stderr, "permission denied") || strings.Contains(stderr, "access denied")
 }
 
 // evaluateUnits emits only baseline unavailable conditions and later factual

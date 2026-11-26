@@ -79,7 +79,7 @@ func run(ctx context.Context) error {
 	if err := server.Subscribe(servicecontract.StateSubject, func(handlerCtx context.Context, envelope messaging.Envelope) error {
 		event, err := decodeServiceEvent(envelope, validate)
 		if err != nil {
-			infra.Logger.Warn("invalid service notification", "error", err)
+			infra.Logger.Warn("security_audit event=invalid_service_notification")
 			return err
 		}
 		if _, protected := cfg.Units[event.Unit]; !protected {

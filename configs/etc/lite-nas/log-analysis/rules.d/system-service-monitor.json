@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_system_service_monitor",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-system-service-monitor"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "system_service_monitor_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "sysmon"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_system_service_monitor_systemd_access_denied",
+      "enabled": true,
+      "source": "container_system_service_monitor",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=systemd_access_denied(?: |$)",
+      "instance": "system_service_monitor_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "System service monitor systemd access denied",
+      "explanation": "Records a systemd status request rejected by the host permission boundary.",
+      "possible_reactions": [
+        "Review the monitor's host systemd socket access and verify the denied unit probe was expected."
+      ]
+    }
+  ]
+}

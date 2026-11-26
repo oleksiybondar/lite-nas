@@ -81,6 +81,8 @@ source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/usb-manager.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/systemd-management-services.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/docker-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/zfs-manager.sh"
@@ -1183,11 +1185,11 @@ deploy.securityMonitor.deploy "antivirus" "$antivirus_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying system-service-monitor service"
-deploy.securityMonitor.deploy "system-service-monitor" "$system_service_monitor_binary" "$should_start"
+deploy.systemdManagementServices.deploy "system-service-monitor" "$system_service_monitor_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying services-manager service"
-deploy.hostManager.deploy "services-manager" "$services_manager_binary" "$should_start"
+deploy.systemdManagementServices.deploy "services-manager" "$services_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying docker-manager service"
@@ -1235,7 +1237,7 @@ deploy.securityAutomationCLI.deploy "$security_automation_cli_binary"
 log.popTask
 
 log.pushTask "Deploying service-watchdog service"
-deploy.securityMonitor.deploy "service-watchdog" "$service_watchdog_binary" "$should_start"
+deploy.systemdManagementServices.deploy "service-watchdog" "$service_watchdog_binary" "$should_start"
 log.popTask
 
 log.pushTask "Normalizing deployed LiteNAS permissions"
