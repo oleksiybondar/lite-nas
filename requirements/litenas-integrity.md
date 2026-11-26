@@ -269,7 +269,10 @@ outside the regular schedule and expose the attempt for polling and retry.
 - On-demand checks use exclusive admission and are rejected while any other
   integrity task is queued or running
 - Authorized clients can discover queued and running checks or baseline tasks
-  after opening the UI, including work started by startup or schedule triggers
+  after opening the UI, including work started by startup or schedule triggers;
+  the UI displays all active snapshots while attaching to task progress, labels
+  each as a check or baseline operation, and identifies timer or authenticated
+  user initiation by username
 - Captured command output is available in status snapshots while the command
   is running
 
@@ -394,7 +397,9 @@ The gateway MUST expose corresponding authenticated HTTP endpoints.
 - The gateway routes each operation to the integrity service
 - Responses expose the task ID and shared pollable task snapshot fields
 - An authenticated active-task subject returns queued and running check and
-  baseline snapshots for discovery by the gateway
+  baseline snapshots for discovery by the gateway; UI rows identify the task
+  type and whether it was initiated by a timer or authenticated user, including
+  the username
 - An authenticated clear-task subject removes only the requested terminal task
   while the service is idle
 - The NATS authorization policy grants the gateway publish access and grants

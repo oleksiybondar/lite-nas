@@ -67,10 +67,14 @@ implementations and tests are the evidence for the current behavior.
 - **security-monitoring/IR-003 — On-demand scan API:** Expose authenticated
   start, status, and retry gateway endpoints backed by antivirus-specific
   request/reply subjects and the shared background-task contracts. An
-  authenticated active-task endpoint returns queued and running scans so the
-  UI can attach to work started by mount events or another session. A clear
-  endpoint removes only the displayed terminal task when no antivirus scan is
-  queued or running.
+  authenticated active-task endpoint returns queued and running scans and
+  signature updates so the UI can display the complete active antivirus queue.
+  Scan entries identify the scan path, whether the scan was manually requested
+  or started by mount reconciliation/event, and the authenticated username for
+  manual requests. Signature-update entries identify the update and the
+  authenticated requesting username. Task IDs are not shown as user-facing
+  descriptions. A clear endpoint removes only the displayed terminal task when
+  no antivirus task is queued or running.
 - **security-monitoring/IR-004 — Configured detection plugins:** Construct
   compiled Log Analysis plugin types and configured instances at startup.
   Dispatch selected, validated records to each matching instance without

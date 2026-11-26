@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactElement } from "react";
+import type { Dispatch, PropsWithChildren, ReactElement, SetStateAction } from "react";
 import {
   createContext,
   useCallback,
@@ -15,6 +15,8 @@ export interface BackgroundTaskAdapter<Task> {
   loadLatest: (taskKey: string) => Promise<Task | null>;
   /** Reads one task by its service-owned identifier. */
   poll: (taskId: string) => Promise<Task>;
+  /** Lists all queued and running tasks owned by the service, when supported. */
+  loadActiveTasks?: (taskKey: string) => Promise<Task[]>;
   /** Extracts the identifier used by `poll`. */
   getId: (task: Task) => string;
   /** Reports whether the task should continue polling. */
@@ -27,6 +29,12 @@ export interface BackgroundTaskContextValue<Task> {
   taskKey: string;
   /** Most recently loaded or action-returned task. */
   task: Task | null;
+  /** Latest queued and running task snapshots reported by the service. */
+  activeTasks: Task[];
+  /** True until the first active-task list request completes. */
+  activeTasksLoading: boolean;
+  /** True when the latest active-task list request failed. */
+  activeTasksError: boolean;
   /** True while the provider loads the most recent task. */
   loading: boolean;
   /** True while a caller-supplied task action runs. */
@@ -70,6 +78,9 @@ export function BackgroundTaskProvider<Task>({
   children,
 }: BackgroundTaskProviderProps<Task>): ReactElement {
   const [task, setTask] = useState<Task | null>(null);
+  const [activeTasks, setActiveTasks] = useState<Task[]>([]);
+  const [activeTasksLoading, setActiveTasksLoading] = useState(Boolean(adapter.loadActiveTasks));
+  const [activeTasksError, setActiveTasksError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +106,21 @@ export function BackgroundTaskProvider<Task>({
       mounted = false;
     };
   }, [taskKey, enabled, adapter, loadFailedMessage]);
+
+  useEffect(
+    () =>
+      startActiveTaskPolling({
+        adapter,
+        taskKey,
+        enabled,
+        pollIntervalMs,
+        setTasks: setActiveTasks,
+        setLoading: setActiveTasksLoading,
+        setLoadError: setActiveTasksError,
+        setTask,
+      }),
+    [taskKey, enabled, adapter, pollIntervalMs],
+  );
 
   useEffect(() => {
     if (!task || !adapter.isActive(task)) return;
@@ -128,7 +154,7 @@ export function BackgroundTaskProvider<Task>({
       setBusy(true);
       setError(null);
       try {
-        setTask(await action());
+        storeActionTask(await action(), adapter, setTask, setActiveTasks);
       } catch {
         setError(failureMessage);
       } finally {
@@ -136,12 +162,34 @@ export function BackgroundTaskProvider<Task>({
         setBusy(false);
       }
     },
-    [],
+    [adapter],
   );
   const clearError = useCallback(() => setError(null), []);
   const value = useMemo(
-    () => ({ taskKey, task, loading, busy, error, execute, clearError }),
-    [taskKey, task, loading, busy, error, execute, clearError],
+    () => ({
+      taskKey,
+      task,
+      activeTasks,
+      activeTasksLoading,
+      activeTasksError,
+      loading,
+      busy,
+      error,
+      execute,
+      clearError,
+    }),
+    [
+      taskKey,
+      task,
+      activeTasks,
+      activeTasksLoading,
+      activeTasksError,
+      loading,
+      busy,
+      error,
+      execute,
+      clearError,
+    ],
   );
 
   return (
@@ -149,6 +197,145 @@ export function BackgroundTaskProvider<Task>({
       {children}
     </BackgroundTaskContext.Provider>
   );
+}
+
+/** Options for polling a service's active task queue. */
+interface ActiveTaskPollingOptions<Task> {
+  /** Service adapter supplying active snapshots and task identity rules. */
+  adapter: BackgroundTaskAdapter<Task>;
+  /** Stable service scope used for the active-task request. */
+  taskKey: string;
+  /** Whether the provider should poll for active work. */
+  enabled: boolean;
+  /** Delay between queue refresh requests. */
+  pollIntervalMs: number;
+  /** Stores the latest active-task snapshots. */
+  setTasks: Dispatch<SetStateAction<Task[]>>;
+  /** Stores whether the initial queue request is pending. */
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  /** Stores whether the latest queue request failed. */
+  setLoadError: Dispatch<SetStateAction<boolean>>;
+  /** Attaches the provider to newly discovered active work. */
+  setTask: Dispatch<SetStateAction<Task | null>>;
+}
+
+/** Polls the service queue without overlapping requests and stops on unmount. */
+function startActiveTaskPolling<Task>({
+  adapter,
+  taskKey,
+  enabled,
+  pollIntervalMs,
+  setTasks,
+  setLoading,
+  setLoadError,
+  setTask,
+}: ActiveTaskPollingOptions<Task>): () => void {
+  const loadActiveTasks = adapter.loadActiveTasks;
+  if (!enabled || !loadActiveTasks) {
+    setTasks([]);
+    setLoading(false);
+    setLoadError(false);
+    return () => {};
+  }
+  let mounted = true;
+  let timer: number;
+  const refresh = async (): Promise<void> => {
+    const result = await fetchActiveTasks(loadActiveTasks, taskKey);
+    if (!mounted) return;
+    applyActiveTaskList({
+      result,
+      adapter,
+      setTasks,
+      setLoadError,
+      setTask,
+    });
+    setLoading(false);
+    timer = window.setTimeout(() => void refresh(), pollIntervalMs);
+  };
+  setLoading(true);
+  setLoadError(false);
+  void refresh();
+  return () => {
+    mounted = false;
+    window.clearTimeout(timer);
+  };
+}
+
+/** Fetches the latest queue and converts errors into explicit UI state. */
+async function fetchActiveTasks<Task>(
+  load: (taskKey: string) => Promise<Task[]>,
+  taskKey: string,
+): Promise<{ tasks: Task[]; failed: boolean }> {
+  try {
+    return { tasks: await load(taskKey), failed: false };
+  } catch {
+    return { tasks: [], failed: true };
+  }
+}
+
+/** State updates required to apply one active-task polling response. */
+interface ActiveTaskListUpdate<Task> {
+  /** Active snapshots or an explicit retrieval failure. */
+  result: { tasks: Task[]; failed: boolean };
+  /** Service-specific task identity and active-state behavior. */
+  adapter: BackgroundTaskAdapter<Task>;
+  /** Stores the refreshed active queue. */
+  setTasks: Dispatch<SetStateAction<Task[]>>;
+  /** Stores whether the queue request failed. */
+  setLoadError: Dispatch<SetStateAction<boolean>>;
+  /** Attaches to the first active task when current task is terminal. */
+  setTask: Dispatch<SetStateAction<Task | null>>;
+}
+
+/** Applies a successful active-task response or exposes its failure state. */
+function applyActiveTaskList<Task>({
+  result,
+  adapter,
+  setTasks,
+  setLoadError,
+  setTask,
+}: ActiveTaskListUpdate<Task>): void {
+  if (result.failed) {
+    setLoadError(true);
+    return;
+  }
+  setTasks(result.tasks);
+  setTask((current) => discoverActiveTask(current, result.tasks, adapter.isActive));
+  setLoadError(false);
+}
+
+/** Saves an action result and adds active work to the provider's queue snapshot. */
+function storeActionTask<Task>(
+  task: Task | null,
+  adapter: BackgroundTaskAdapter<Task>,
+  setTask: Dispatch<SetStateAction<Task | null>>,
+  setActiveTasks: Dispatch<SetStateAction<Task[]>>,
+): void {
+  setTask(task);
+  if (!task || !adapter.isActive(task)) return;
+  setActiveTasks((current) => upsertActiveTask(current, task, adapter.getId));
+}
+
+/** Attaches to newly discovered active work unless the current task is already active. */
+function discoverActiveTask<Task>(
+  current: Task | null,
+  activeTasks: Task[],
+  isActive: (task: Task) => boolean,
+): Task | null {
+  if (current && isActive(current)) return current;
+  return activeTasks[0] ?? current;
+}
+
+/** Replaces a task snapshot by ID or adds it to the active queue. */
+function upsertActiveTask<Task>(
+  tasks: Task[],
+  nextTask: Task,
+  getId: (task: Task) => string,
+): Task[] {
+  const id = getId(nextTask);
+  const existingIndex = tasks.findIndex((task) => getId(task) === id);
+  if (existingIndex < 0) return [...tasks, nextTask];
+  return tasks.map((task, index) => (index === existingIndex ? nextTask : task));
 }
 
 /** Reads the nearest task provider using the caller's service-owned task type. */

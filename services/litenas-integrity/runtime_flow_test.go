@@ -175,7 +175,7 @@ func TestReplaceActiveDatabaseTriesCompressedFallback(t *testing.T) {
 func TestRegenerateBaselineQueuesABackgroundTask(t *testing.T) {
 	service := newTestIntegrityService(&integrityRunner{}, integrityClient{})
 	attachUnstartedTaskManager(t, service)
-	if err := service.regenerateBaseline(t.Context()); err != nil {
+	if err := service.regenerateBaseline(t.Context(), "alice"); err != nil {
 		t.Fatalf("regenerateBaseline() = %v", err)
 	}
 	active := service.tasks.Active()
@@ -191,7 +191,7 @@ func TestRegenerateBaselineRejectsAnActiveCheck(t *testing.T) {
 	if _, err := service.tasks.Start(service.integrityCheckSpec()); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.regenerateBaseline(t.Context()); !errors.Is(err, backgroundtasks.ErrBusy) {
+	if err := service.regenerateBaseline(t.Context(), "alice"); !errors.Is(err, backgroundtasks.ErrBusy) {
 		t.Fatalf("regenerateBaseline() error = %v, want %v", err, backgroundtasks.ErrBusy)
 	}
 }

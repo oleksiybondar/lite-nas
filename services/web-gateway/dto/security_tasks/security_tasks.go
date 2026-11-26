@@ -55,7 +55,7 @@ type ActiveTasksBody struct {
 // StartOutput wraps a newly queued task response.
 type StartOutput struct{ Body StartBody }
 
-// StartBody contains response metadata and the task ID.
+// StartBody contains response metadata and a human-readable task summary.
 type StartBody struct {
 	dto.ResponseMeta
 	Data backgroundtasks.StartResponse `json:"data"`

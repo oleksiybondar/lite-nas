@@ -325,7 +325,10 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 	if service.tasks == nil {
 		return litenasintegritycontract.StartBaselineResponse{}, errors.New("background task manager unavailable")
 	}
-	snapshot, err := service.tasks.StartExclusive(service.baselineGenerationSpec())
+	spec := service.baselineGenerationSpec()
+	spec.Source = backgroundtasks.SourceUser
+	spec.RequestedBy = username
+	snapshot, err := service.tasks.StartExclusive(spec)
 	if err != nil {
 		return litenasintegritycontract.StartBaselineResponse{}, err
 	}
@@ -339,7 +342,10 @@ func (service *integrityService) handleStartBaselineTask(ctx context.Context, en
 	if err := service.client.Publish(ctx, securityloggingmanagercontract.AlertSubject, payload); err != nil {
 		service.logger.Error("failed to publish baseline generation warning", "username", username, "task_id", snapshot.ID, "error", err)
 	}
-	return litenasintegritycontract.StartBaselineResponse{TaskID: snapshot.ID, State: string(snapshot.State)}, nil
+	return litenasintegritycontract.StartBaselineResponse{
+		TaskID: snapshot.ID, Kind: snapshot.Kind, Target: snapshot.Target, Source: snapshot.Source,
+		RequestedBy: snapshot.RequestedBy, State: string(snapshot.State),
+	}, nil
 }
 
 // baselineGenerationSpec runs AIDE initialization and promotes its generated
@@ -369,18 +375,25 @@ func (service *integrityService) handleStartCheckTask(ctx context.Context, envel
 	if !decodeRPCRequest(envelope, &request, service.validator) {
 		return nil, errors.New("invalid integrity check request")
 	}
-	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeBaselineRequest(ctx, request.AccessToken)
+	if err != nil {
 		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.StartCheckResponse{}, err
 	}
 	if service.tasks == nil {
 		return litenasintegritycontract.StartCheckResponse{}, errors.New("background task manager unavailable")
 	}
-	snapshot, err := service.tasks.StartExclusive(service.integrityCheckSpec())
+	spec := service.integrityCheckSpec()
+	spec.Source = backgroundtasks.SourceUser
+	spec.RequestedBy = username
+	snapshot, err := service.tasks.StartExclusive(spec)
 	if err != nil {
 		return litenasintegritycontract.StartCheckResponse{}, err
 	}
-	return litenasintegritycontract.StartCheckResponse{TaskID: snapshot.ID, State: string(snapshot.State)}, nil
+	return litenasintegritycontract.StartCheckResponse{
+		TaskID: snapshot.ID, Kind: snapshot.Kind, Target: snapshot.Target, Source: snapshot.Source,
+		RequestedBy: snapshot.RequestedBy, State: string(snapshot.State),
+	}, nil
 }
 
 // handleRetryCheckTask authorizes a fresh attempt using the saved AIDE command.
@@ -389,7 +402,8 @@ func (service *integrityService) handleRetryCheckTask(ctx context.Context, envel
 	if !decodeRPCRequest(envelope, &request, service.validator) {
 		return nil, errors.New("invalid integrity task request")
 	}
-	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeBaselineRequest(ctx, request.AccessToken)
+	if err != nil {
 		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.TaskRetryResponse{}, err
 	}
@@ -403,7 +417,11 @@ func (service *integrityService) handleRetryCheckTask(ctx context.Context, envel
 	if previous.Kind != aideCheckTaskKind {
 		return litenasintegritycontract.TaskRetryResponse{}, errors.New("task is not an integrity check")
 	}
-	snapshot, err := service.tasks.RetryExclusive(request.TaskID)
+	snapshot, err := service.tasks.RetryExclusiveWithMetadata(
+		request.TaskID,
+		backgroundtasks.SourceUser,
+		username,
+	)
 	if err != nil {
 		return litenasintegritycontract.TaskRetryResponse{}, err
 	}
@@ -525,7 +543,13 @@ func taskStatusResponse(snapshot backgroundtasks.Snapshot) litenasintegritycontr
 	if snapshot.Progress != nil {
 		progress = &backgroundtaskscontract.StatusCheckProgress{Percent: snapshot.Progress.Percent, Message: snapshot.Progress.Message}
 	}
-	return litenasintegritycontract.TaskStatusResponse{TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated, Progress: progress}
+	return litenasintegritycontract.TaskStatusResponse{
+		TaskID: snapshot.ID, Kind: snapshot.Kind, Target: snapshot.Target,
+		Source: snapshot.Source, RequestedBy: snapshot.RequestedBy,
+		State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt,
+		FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error,
+		Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated, Progress: progress,
+	}
 }
 
 // runAuthRefreshLoop keeps the background service token fresh for alert
@@ -563,7 +587,9 @@ func (service *integrityService) queueScheduledCheck(log sharedlogger.Logger) {
 		log.Error("scheduled AIDE check skipped because background task manager is unavailable")
 		return
 	}
-	snapshot, err := service.tasks.StartExclusive(service.integrityCheckSpec())
+	spec := service.integrityCheckSpec()
+	spec.Source = backgroundtasks.SourceTimer
+	snapshot, err := service.tasks.StartExclusive(spec)
 	if errors.Is(err, backgroundtasks.ErrBusy) {
 		log.Warn("scheduled AIDE check skipped because another integrity task is active")
 		return
@@ -607,12 +633,13 @@ func (service *integrityService) handleRegenerateBaselineRPC(ctx context.Context
 		return litenasintegritycontract.RegenerateBaselineResponse{OK: false}, nil
 	}
 
-	if _, err := service.authorizeBaselineRequest(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeBaselineRequest(ctx, request.AccessToken)
+	if err != nil {
 		service.logBaselineAuthorizationFailure(err)
 		return litenasintegritycontract.RegenerateBaselineResponse{OK: false}, nil
 	}
 
-	if err := service.regenerateBaseline(ctx); err != nil {
+	if err := service.regenerateBaseline(ctx, username); err != nil {
 		service.logger.Warn("baseline regeneration failed", "error", err)
 		return litenasintegritycontract.RegenerateBaselineResponse{OK: false}, nil
 	}
@@ -665,11 +692,14 @@ func (service *integrityService) authorizeBaselineRequest(ctx context.Context, a
 }
 
 // regenerateBaseline queues `aide --init` through the exclusive task manager.
-func (service *integrityService) regenerateBaseline(_ context.Context) error {
+func (service *integrityService) regenerateBaseline(_ context.Context, requestedBy string) error {
 	if service.tasks == nil {
 		return errors.New("background task manager unavailable")
 	}
-	_, err := service.tasks.StartExclusive(service.baselineGenerationSpec())
+	spec := service.baselineGenerationSpec()
+	spec.Source = backgroundtasks.SourceUser
+	spec.RequestedBy = requestedBy
+	_, err := service.tasks.StartExclusive(spec)
 	return err
 }
 

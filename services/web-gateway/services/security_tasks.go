@@ -31,7 +31,10 @@ type SecurityTasksService interface {
 func (service securityTasksService) StartIntegrityBaseline(ctx context.Context, token string) (backgroundtasks.StartResponse, error) {
 	var response integritycontract.StartBaselineResponse
 	err := service.client.Request(ctx, integritycontract.StartBaselineTaskSubject, integritycontract.StartBaselineRequest{AccessToken: token}, &response)
-	return backgroundtasks.StartResponse{TaskID: response.TaskID, State: response.State}, err
+	return backgroundtasks.StartResponse{
+		TaskID: response.TaskID, Kind: response.Kind, Target: response.Target,
+		Source: response.Source, RequestedBy: response.RequestedBy, State: response.State,
+	}, err
 }
 
 // securityTasksService adapts gateway task operations to service-specific NATS subjects.
@@ -67,14 +70,20 @@ func NewSecurityTasksService(client messaging.Client) SecurityTasksService {
 func (service securityTasksService) StartAntivirusScan(ctx context.Context, token, folder string) (backgroundtasks.StartResponse, error) {
 	var response antiviruscontract.StartScanResponse
 	err := service.client.Request(ctx, antiviruscontract.StartScanSubject, antiviruscontract.StartScanRequest{AccessToken: token, Folder: folder}, &response)
-	return backgroundtasks.StartResponse{TaskID: response.TaskID, State: response.State}, err
+	return backgroundtasks.StartResponse{
+		TaskID: response.TaskID, Kind: response.Kind, Target: response.Target,
+		Source: response.Source, RequestedBy: response.RequestedBy, State: response.State,
+	}, err
 }
 
 // StartIntegrityCheck queues an AIDE check in the integrity service.
 func (service securityTasksService) StartIntegrityCheck(ctx context.Context, token string) (backgroundtasks.StartResponse, error) {
 	var response integritycontract.StartCheckResponse
 	err := service.client.Request(ctx, integritycontract.StartCheckTaskSubject, integritycontract.StartCheckRequest{AccessToken: token}, &response)
-	return backgroundtasks.StartResponse{TaskID: response.TaskID, State: response.State}, err
+	return backgroundtasks.StartResponse{
+		TaskID: response.TaskID, Kind: response.Kind, Target: response.Target,
+		Source: response.Source, RequestedBy: response.RequestedBy, State: response.State,
+	}, err
 }
 
 // AntivirusTaskStatus reads one antivirus task snapshot.

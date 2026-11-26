@@ -11,8 +11,12 @@ type StartRequest struct {
 
 // StartResponse identifies the newly queued task attempt.
 type StartResponse struct {
-	TaskID string `json:"task_id" validate:"required,len=32,hexadecimal"`
-	State  string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
+	TaskID      string `json:"task_id" validate:"required,len=32,hexadecimal"`
+	Kind        string `json:"kind,omitempty" validate:"omitempty,max=128"`
+	Target      string `json:"target,omitempty" validate:"omitempty,max=4096"`
+	Source      string `json:"source,omitempty" validate:"omitempty,oneof=user mount_event startup timer"`
+	RequestedBy string `json:"requested_by,omitempty" validate:"omitempty,max=128"`
+	State       string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
 }
 
 // RetryRequest identifies a completed attempt whose saved task request will be

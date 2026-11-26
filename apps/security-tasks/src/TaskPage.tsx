@@ -3,6 +3,7 @@ import {
   type BackgroundTaskAdapter,
   BackgroundTaskProgress,
   BackgroundTaskProvider,
+  BackgroundTaskQueue,
   useBackgroundTask,
 } from "@lite-nas/background-task";
 import { FolderSelectionDialog, hostPathSchema } from "@lite-nas/file-browser";
@@ -13,9 +14,13 @@ import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { del, get, post, type SecurityDelete, type SecurityGet, type SecurityPost } from "./api";
 
+const taskSourceSchema = z.enum(["user", "mount_event", "startup", "timer"]);
 const taskSchema = z.object({
   task_id: z.string().regex(/^[a-f0-9]{32}$/),
   kind: z.string().optional(),
+  target: z.string().max(4096).optional(),
+  source: taskSourceSchema.optional(),
+  requested_by: z.string().max(128).optional(),
   state: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
   output: z.string(),
   error: z.string().optional(),
@@ -42,6 +47,7 @@ const integrityInfoSchema = z.object({
 });
 type TaskKind = "integrity" | "antivirus" | "baseline";
 type ServiceTaskKind = Exclude<TaskKind, "baseline">;
+/** State of the latest service-owned active-task queue read. */
 type ServiceActivity = "checking" | "idle" | "busy" | "unavailable";
 
 /** Maps a task kind to the localized page title. */
@@ -65,9 +71,7 @@ const serviceForKind = (kind: TaskKind): "antivirus" | "integrity" =>
 /** Renders security task controls sharing one active-task state per service. */
 export function TaskPage({ kind }: { kind: ServiceTaskKind }): ReactElement {
   const { getLabel } = useLanguage();
-  const [serviceActivity, setServiceActivity] = useState<ServiceActivity>("checking");
   const adapter = useMemo(() => createTaskAdapter(kind), [kind]);
-  useEffect(() => watchServiceActivity(kind, setServiceActivity), [kind]);
   return (
     <BackgroundTaskProvider
       taskKey={kind}
@@ -77,34 +81,11 @@ export function TaskPage({ kind }: { kind: ServiceTaskKind }): ReactElement {
     >
       {kind === "integrity" ? (
         <>
-          <TaskControls
-            kind="integrity"
-            taskKey={kind}
-            showInfo
-            get={get}
-            post={post}
-            del={del}
-            serviceActivity={serviceActivity}
-          />
-          <TaskControls
-            kind="baseline"
-            taskKey={kind}
-            get={get}
-            post={post}
-            del={del}
-            serviceActivity={serviceActivity}
-          />
+          <TaskControls kind="integrity" taskKey={kind} showInfo get={get} post={post} del={del} />
+          <TaskControls kind="baseline" taskKey={kind} get={get} post={post} del={del} />
         </>
       ) : (
-        <TaskControls
-          kind="antivirus"
-          taskKey={kind}
-          showInfo
-          get={get}
-          post={post}
-          del={del}
-          serviceActivity={serviceActivity}
-        />
+        <TaskControls kind="antivirus" taskKey={kind} showInfo get={get} post={post} del={del} />
       )}
     </BackgroundTaskProvider>
   );
@@ -120,7 +101,6 @@ function TaskControls({
   get,
   post,
   del,
-  serviceActivity,
 }: {
   kind: TaskKind;
   taskKey: ServiceTaskKind;
@@ -128,10 +108,11 @@ function TaskControls({
   get: SecurityGet;
   post: SecurityPost;
   del: SecurityDelete;
-  serviceActivity: "checking" | "idle" | "busy" | "unavailable";
 }): ReactElement {
   const { getLabel } = useLanguage();
-  const { task, loading, error, execute, busy } = useBackgroundTask<Task>();
+  const { task, activeTasks, activeTasksLoading, activeTasksError, loading, error, execute, busy } =
+    useBackgroundTask<Task>();
+  const serviceActivity = getServiceActivity(activeTasks, activeTasksLoading, activeTasksError);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [startDetail, setStartDetail] = useState<string | null>(null);
   const [info, setInfo] = useState<
@@ -315,6 +296,21 @@ function TaskControls({
           }}
         />
       )}
+      {kind !== "baseline" && (
+        <BackgroundTaskQueue<Task>
+          title={getLabel("admin.securityTasks.activeQueue")}
+          loadingLabel={getLabel("admin.securityTasks.activeQueueLoading")}
+          errorLabel={getLabel("admin.securityTasks.activeQueueFailed")}
+          renderTask={(queueTask, index) => (
+            <SecurityTaskQueueRow
+              key={queueTask.task_id}
+              task={queueTask}
+              index={index}
+              getLabel={getLabel}
+            />
+          )}
+        />
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       {error && startDetail && <Alert severity="error">{startDetail}</Alert>}
       {displayedTask && !active && serviceActivity === "unavailable" && (
@@ -365,6 +361,10 @@ async function startTask(
       success: z.literal(true),
       data: z.object({
         task_id: z.string().regex(/^[a-f0-9]{32}$/),
+        kind: z.string().optional(),
+        target: z.string().max(4096).optional(),
+        source: taskSourceSchema.optional(),
+        requested_by: z.string().max(128).optional(),
         state: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
       }),
     })
@@ -372,7 +372,10 @@ async function startTask(
   window.sessionStorage.setItem(`security-task:${taskKey}`, envelope.data.task_id);
   return {
     task_id: envelope.data.task_id,
-    kind: taskKindFor(kind),
+    kind: envelope.data.kind ?? taskKindFor(kind),
+    target: envelope.data.target ?? folder,
+    source: envelope.data.source ?? "user",
+    requested_by: envelope.data.requested_by,
     state: envelope.data.state,
     output: "",
   };
@@ -442,10 +445,72 @@ function selectActiveTask(tasks: Task[]): Task | null {
   return tasks.find((task) => task.state === "running") ?? tasks[0] ?? null;
 }
 
+/** Keeps task clearing disabled until the active-task snapshot is known. */
+function getServiceActivity(tasks: Task[], loading: boolean, failed: boolean): ServiceActivity {
+  if (failed) return "unavailable";
+  if (loading) return "checking";
+  return tasks.length > 0 ? "busy" : "idle";
+}
+
+/** Presents one queued or running antivirus or integrity task summary. */
+function SecurityTaskQueueRow({
+  task,
+  index,
+  getLabel,
+}: {
+  task: Task;
+  index: number;
+  getLabel: (key: string) => string;
+}): ReactElement {
+  return (
+    <Stack
+      spacing={0.5}
+      role="listitem"
+      data-testid={`background-task-queue-${task.task_id}`}
+      sx={{ borderLeft: 2, pl: 1.5 }}
+    >
+      <Typography>
+        {index + 1}. {getLabel(taskKindLabel(task.kind))} ·{" "}
+        {getLabel(`admin.securityTasks.state.${task.state}`)}
+      </Typography>
+      {task.target && (
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          {getLabel("admin.securityTasks.scanPath")}: {task.target}
+        </Typography>
+      )}
+      {(task.source || task.requested_by) && (
+        <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
+          {task.source && (
+            <Typography variant="caption">
+              {getLabel(`admin.securityTasks.source.${task.source}`)}
+            </Typography>
+          )}
+          {task.requested_by && (
+            <Typography variant="caption">
+              {getLabel("admin.securityTasks.requestedBy")}: {task.requested_by}
+            </Typography>
+          )}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+/** Maps service task kinds to short localized queue labels. */
+function taskKindLabel(kind: string | undefined): string {
+  if (kind === "antivirus-scan") return "admin.securityTasks.taskKind.antivirusScan";
+  if (kind === "antivirus-signature-update")
+    return "admin.securityTasks.taskKind.antivirusSignatureUpdate";
+  if (kind === "integrity-check") return "admin.securityTasks.taskKind.integrityCheck";
+  if (kind === "integrity-baseline") return "admin.securityTasks.taskKind.integrityBaseline";
+  return "admin.securityTasks.taskKind.unknown";
+}
+
 /** Builds the stable API adapter used by one service's task provider. */
 function createTaskAdapter(kind: ServiceTaskKind): BackgroundTaskAdapter<Task> {
   return {
     loadLatest: loadLatestTask,
+    loadActiveTasks: () => readActiveTasks(get, kind),
     poll: (id) => pollTask(id, kind),
     getId: (task) => task.task_id,
     isActive: (task) => task.state === "queued" || task.state === "running",
@@ -492,35 +557,6 @@ async function pollTask(id: string, kind: ServiceTaskKind): Promise<Task> {
   const next = selectActiveTask(await readActiveTasks(get, service));
   if (next) window.sessionStorage.setItem(`security-task:${kind}`, next.task_id);
   return next && next.task_id !== id ? next : current;
-}
-
-/** Polls the service activity state and exposes an unsubscribe function. */
-function watchServiceActivity(
-  kind: ServiceTaskKind,
-  setActivity: (activity: ServiceActivity) => void,
-): () => void {
-  let mounted = true;
-  let timer: number;
-  const refresh = async (): Promise<void> => {
-    const activity = await readServiceActivity(kind);
-    if (!mounted) return;
-    setActivity(activity);
-    timer = window.setTimeout(() => void refresh(), 3000);
-  };
-  void refresh();
-  return () => {
-    mounted = false;
-    window.clearTimeout(timer);
-  };
-}
-
-/** Reads whether a service has queued or running tasks without hiding failures. */
-async function readServiceActivity(kind: ServiceTaskKind): Promise<ServiceActivity> {
-  try {
-    return (await readActiveTasks(get, kind)).length === 0 ? "idle" : "busy";
-  } catch {
-    return "unavailable";
-  }
 }
 
 /** Maps page-level task kinds to the task type stored by their service. */

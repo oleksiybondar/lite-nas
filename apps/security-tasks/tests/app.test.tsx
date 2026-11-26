@@ -1,5 +1,5 @@
 import { languageStorageKey } from "@lite-nas/language";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
 
@@ -9,13 +9,13 @@ const stubGateway = ({
   profile = null,
   activeIntegrityTask = null,
   terminalIntegrityTask = null,
-  activeAntivirusTask = null,
+  activeAntivirusTasks = [],
 }: {
   role?: string;
   profile?: object | null;
   activeIntegrityTask?: object | null;
   terminalIntegrityTask?: object | null;
-  activeAntivirusTask?: object | null;
+  activeAntivirusTasks?: object[];
 } = {}): void => {
   const responses: Record<string, () => Response> = {
     "/f/profile/ui": () => (profile ? Response.json(profile) : new Response(null, { status: 404 })),
@@ -39,7 +39,7 @@ const stubGateway = ({
     "/api/security/tasks/antivirus/active-tasks": () =>
       Response.json({
         success: true,
-        data: { tasks: activeAntivirusTask ? [activeAntivirusTask] : [] },
+        data: { tasks: activeAntivirusTasks },
       }),
   };
   vi.stubGlobal(
@@ -54,6 +54,27 @@ const stubGateway = ({
     }),
   );
 };
+
+const antivirusQueueTasks = [
+  {
+    task_id: "c".repeat(32),
+    kind: "antivirus-scan",
+    state: "running",
+    target: "/srv/files/alice",
+    source: "user",
+    requested_by: "alice",
+    output: "",
+    progress: { percent: 35, message: "Scanning current mount" },
+  },
+  {
+    task_id: "d".repeat(32),
+    kind: "antivirus-scan",
+    state: "queued",
+    target: "/media/backup",
+    source: "mount_event",
+    output: "",
+  },
+];
 
 /** Responds to status and clear requests for the saved terminal task in the scenario. */
 function respondToSavedTask(
@@ -119,6 +140,7 @@ test("active scheduled integrity task is shown and both controls are disabled", 
       task_id: "a".repeat(32),
       kind: "integrity-check",
       state: "running",
+      source: "timer",
       output: "AIDE finding chunk",
     },
   });
@@ -126,6 +148,50 @@ test("active scheduled integrity task is shown and both controls are disabled", 
   expect(await screen.findByText("AIDE finding chunk")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Start scan" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Generate new baseline" })).toBeDisabled();
+});
+
+// Requirements: security-apps/IR-001.
+test("AIDE active queue identifies timer-triggered integrity checks", async () => {
+  stubGateway({
+    role: "lite-nas-security",
+    activeIntegrityTask: {
+      task_id: "a".repeat(32),
+      kind: "integrity-check",
+      state: "running",
+      source: "timer",
+      output: "",
+    },
+  });
+  render(<App />);
+  const queue = await screen.findByTestId("background-task-queue");
+  const row = within(queue).getByTestId(`background-task-queue-${"a".repeat(32)}`);
+  expect([
+    within(row).getByText("1. AIDE integrity check · Running").textContent,
+    within(row).getByText("Scheduled by timer").textContent,
+  ]).toEqual(["1. AIDE integrity check · Running", "Scheduled by timer"]);
+});
+
+// Requirements: security-apps/IR-001.
+test("AIDE active queue identifies user-requested baseline generation", async () => {
+  stubGateway({
+    role: "lite-nas-security",
+    activeIntegrityTask: {
+      task_id: "e".repeat(32),
+      kind: "integrity-baseline",
+      state: "running",
+      source: "user",
+      requested_by: "alice",
+      output: "",
+    },
+  });
+  render(<App />);
+  const queue = await screen.findByTestId("background-task-queue");
+  const row = within(queue).getByTestId(`background-task-queue-${"e".repeat(32)}`);
+  expect([
+    within(row).getByText("1. AIDE baseline creation · Running").textContent,
+    within(row).getByText("Started by user").textContent,
+    within(row).getByText("Requested by: alice").textContent,
+  ]).toEqual(["1. AIDE baseline creation · Running", "Started by user", "Requested by: alice"]);
 });
 
 // Requirements: security-apps/IR-001.
@@ -149,15 +215,74 @@ test("manual antivirus scan remains available while another scan is active", asy
   window.history.replaceState({}, "", "/apps/security-tasks/antivirus/");
   stubGateway({
     role: "sudo",
-    activeAntivirusTask: {
-      task_id: "c".repeat(32),
-      kind: "antivirus-scan",
-      state: "running",
-      output: "",
-    },
+    activeAntivirusTasks: [
+      {
+        task_id: "c".repeat(32),
+        kind: "antivirus-scan",
+        state: "running",
+        output: "",
+      },
+    ],
   });
   render(<App />);
   expect(await screen.findByRole("button", { name: "Start scan" })).toBeEnabled();
+});
+
+// Requirements: security-apps/IR-001.
+test("antivirus page lists every queued and running scan", async () => {
+  window.history.replaceState({}, "", "/apps/security-tasks/antivirus/");
+  stubGateway({ role: "sudo", activeAntivirusTasks: antivirusQueueTasks });
+  render(<App />);
+  const queue = await screen.findByTestId("background-task-queue");
+  const rows = within(queue).getAllByTestId(/^background-task-queue-/);
+  const expectedDetails = [
+    [
+      "1. Antivirus scan · Running",
+      "Scan path: /srv/files/alice",
+      "Started by user",
+      "Requested by: alice",
+    ],
+    ["2. Antivirus scan · Queued", "Scan path: /media/backup", "Automatic mount scan"],
+  ];
+  expect({
+    order: rows.map((row) => row.textContent?.match(/^\d+/)?.[0]),
+    detailsMatch: expectedDetails.every((details, index) =>
+      details.every((detail) => rows[index]?.textContent?.includes(detail)),
+    ),
+    showsTaskIDs: rows.some((row) => row.textContent?.includes("c".repeat(32))),
+  }).toEqual({
+    order: ["1", "2"],
+    detailsMatch: true,
+    showsTaskIDs: false,
+  });
+});
+
+// Requirements: security-monitoring/IR-003.
+test("antivirus queue displays signature updates with their requester", async () => {
+  const taskID = "f".repeat(32);
+  window.history.replaceState({}, "", "/apps/security-tasks/antivirus/");
+  stubGateway({
+    role: "sudo",
+    activeAntivirusTasks: [
+      {
+        task_id: taskID,
+        kind: "antivirus-signature-update",
+        state: "queued",
+        source: "user",
+        requested_by: "alice",
+        output: "",
+      },
+    ],
+  });
+  render(<App />);
+  const queue = await screen.findByTestId("background-task-queue");
+  const row = within(queue).getByTestId(`background-task-queue-${taskID}`);
+  expect([
+    row.textContent?.includes("1. Antivirus signature update · Queued"),
+    row.textContent?.includes("Started by user"),
+    row.textContent?.includes("Requested by: alice"),
+    row.textContent?.includes(taskID),
+  ]).toEqual([true, true, true, false]);
 });
 
 // Requirements: security-apps/IR-001.

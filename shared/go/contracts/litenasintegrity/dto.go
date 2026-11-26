@@ -48,8 +48,12 @@ type StartCheckRequest struct {
 
 // StartCheckResponse identifies the queued AIDE check.
 type StartCheckResponse struct {
-	TaskID string `json:"task_id" validate:"required,len=32,hexadecimal"`
-	State  string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
+	TaskID      string `json:"task_id" validate:"required,len=32,hexadecimal"`
+	Kind        string `json:"kind,omitempty" validate:"omitempty,max=128"`
+	Target      string `json:"target,omitempty" validate:"omitempty,max=4096"`
+	Source      string `json:"source,omitempty" validate:"omitempty,oneof=user mount_event startup timer"`
+	RequestedBy string `json:"requested_by,omitempty" validate:"omitempty,max=128"`
+	State       string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
 }
 
 // StartBaselineRequest authorizes one on-demand AIDE baseline generation.

@@ -8,6 +8,9 @@
   "properties": {
     "task_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "kind": { "type": "string", "maxLength": 128 },
+    "target": { "type": "string", "maxLength": 4096 },
+    "source": { "type": "string", "enum": ["user", "mount_event", "startup", "timer"] },
+    "requested_by": { "type": "string", "maxLength": 128 },
     "state": {
       "type": "string",
       "enum": ["queued", "running", "succeeded", "failed", "cancelled"]

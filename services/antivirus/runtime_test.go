@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	backgroundtasks "lite-nas/shared/backgroundtasks"
+	backgroundtaskscontract "lite-nas/shared/contracts/backgroundtasks"
 	loggingcontract "lite-nas/shared/contracts/loggingmanager"
 	mountcontract "lite-nas/shared/contracts/mountmonitor"
 	securitycontract "lite-nas/shared/contracts/securityloggingmanager"
@@ -296,5 +298,63 @@ func TestParseBusctlStringRejectsOtherSignatures(t *testing.T) {
 	t.Parallel()
 	if _, err := parseBusctlString([]byte("u 1")); err == nil {
 		t.Fatal("parseBusctlString() accepted non-string output")
+	}
+}
+
+// Requirements: security-monitoring/IR-003.
+func TestSignatureUpdateTaskSpecPreservesManualAttribution(t *testing.T) {
+	t.Parallel()
+	spec := signatureUpdateTaskSpec("alice")
+	got := struct {
+		Kind            string
+		Name            string
+		Args            []string
+		Source          string
+		RequestedBy     string
+		Timeout         time.Duration
+		HasAfterSuccess bool
+	}{
+		Kind: spec.Kind, Name: spec.Name, Args: spec.Args, Source: spec.Source,
+		RequestedBy: spec.RequestedBy, Timeout: spec.Timeout, HasAfterSuccess: spec.AfterSuccess != nil,
+	}
+	want := struct {
+		Kind            string
+		Name            string
+		Args            []string
+		Source          string
+		RequestedBy     string
+		Timeout         time.Duration
+		HasAfterSuccess bool
+	}{
+		Kind: signatureUpdateTaskKind, Name: sudoBinary,
+		Args: []string{
+			"-n", busctlBinary, "--system", "--no-pager",
+			"call", systemdBusName, systemdManagerPath, systemdManagerInterface,
+			"StartUnit", "ss", updateUnitName, "replace",
+		},
+		Source: backgroundtasks.SourceUser, RequestedBy: "alice",
+		Timeout: signatureUpdateTimeout, HasAfterSuccess: true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("signatureUpdateTaskSpec() = %+v, want %+v", got, want)
+	}
+}
+
+// Requirements: security-monitoring/IR-003.
+func TestAntivirusStatusResponseIncludesSignatureUpdateMetadata(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Date(2026, time.November, 26, 17, 0, 0, 0, time.UTC)
+	snapshot := backgroundtasks.Snapshot{
+		ID: "0123456789abcdef0123456789abcdef", Kind: signatureUpdateTaskKind,
+		Source: backgroundtasks.SourceUser, RequestedBy: "alice",
+		State: backgroundtasks.StateQueued, StartedAt: startedAt, UpdatedAt: startedAt, Output: "",
+	}
+	got := antivirusStatusResponse(snapshot, "/mnt/host")
+	want := backgroundtaskscontract.StatusCheckResponse{
+		TaskID: snapshot.ID, Kind: signatureUpdateTaskKind, Source: backgroundtasks.SourceUser,
+		RequestedBy: "alice", State: "queued", StartedAt: startedAt, UpdatedAt: startedAt, Output: "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("antivirusStatusResponse() = %+v, want %+v", got, want)
 	}
 }

@@ -7,6 +7,10 @@
   "required": ["task_id", "state"],
   "properties": {
     "task_id": { "$ref": "#/$defs/taskId" },
+    "kind": { "type": "string", "maxLength": 128 },
+    "target": { "type": "string", "maxLength": 4096 },
+    "source": { "type": "string", "enum": ["user", "mount_event", "startup", "timer"] },
+    "requested_by": { "type": "string", "maxLength": 128 },
     "state": { "$ref": "#/$defs/state" }
   },
   "$defs": {

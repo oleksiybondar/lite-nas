@@ -14,13 +14,13 @@ const (
 	RetryScanSubject = "antivirus.background-tasks.rpc.retry"
 	// ScanStatusSubject reads one scan attempt.
 	ScanStatusSubject = "antivirus.background-tasks.rpc.status-check"
-	// ActiveTasksSubject lists queued or running scheduled and manual scans.
+	// ActiveTasksSubject lists queued or running antivirus scans and signature updates.
 	ActiveTasksSubject = "antivirus.background-tasks.rpc.active"
 	// ClearTaskSubject removes one terminal task when no antivirus scans are active.
 	ClearTaskSubject = "antivirus.background-tasks.rpc.clear"
 	// InfoSubject reads ClamAV signature database and engine information.
 	InfoSubject = "antivirus.rpc.info"
-	// UpdateSignaturesSubject starts an authorized ClamAV signature update.
+	// UpdateSignaturesSubject queues an authorized ClamAV signature update.
 	UpdateSignaturesSubject = "antivirus.rpc.signatures.update"
 )
 
@@ -67,13 +67,17 @@ type ActiveTasksRequest struct {
 	AccessToken string `json:"access_token" validate:"required,min=1,max=8192"`
 }
 
-// ClearTaskResponse reports whether one scan task was cleared or scans are active.
+// ClearTaskResponse reports whether one antivirus task was cleared or antivirus tasks are active.
 type ClearTaskResponse = backgroundtasks.ClearResponse
 
 // StartScanResponse identifies the queued antivirus scan.
 type StartScanResponse struct {
-	TaskID string `json:"task_id" validate:"required,len=32,hexadecimal"`
-	State  string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
+	TaskID      string `json:"task_id" validate:"required,len=32,hexadecimal"`
+	Kind        string `json:"kind,omitempty" validate:"omitempty,max=128"`
+	Target      string `json:"target,omitempty" validate:"omitempty,max=4096"`
+	Source      string `json:"source,omitempty" validate:"omitempty,oneof=user mount_event startup timer"`
+	RequestedBy string `json:"requested_by,omitempty" validate:"omitempty,max=128"`
+	State       string `json:"state" validate:"required,oneof=queued running succeeded failed cancelled"`
 }
 
 // StatusResponse is the shared pollable task snapshot.

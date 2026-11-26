@@ -108,6 +108,42 @@ func TestManagerRunsTasksThroughTheWorkerPipeline(t *testing.T) {
 	}
 }
 
+// TestManagerPreservesHumanTaskMetadata verifies task origin details survive status snapshots.
+// Requirements: shared-background-tasks/FR-002
+func TestManagerPreservesHumanTaskMetadata(t *testing.T) {
+	manager, _, _ := newRunningManager(t)
+	task := mustStartTask(t, manager, CommandSpec{
+		Name: printfCommand, Args: []string{"task-output"},
+		Target: "/srv/files", Source: SourceUser, RequestedBy: "alice",
+	})
+	snapshot := mustGetTaskSnapshot(t, manager, task.ID)
+	if snapshot.Target != "/srv/files" || snapshot.Source != SourceUser || snapshot.RequestedBy != "alice" {
+		t.Fatalf("metadata = (%q, %q, %q), want (%q, %q, %q)",
+			snapshot.Target, snapshot.Source, snapshot.RequestedBy,
+			"/srv/files", SourceUser, "alice")
+	}
+}
+
+// TestManagerRetryUpdatesRequesterMetadata verifies retries identify their current requester.
+// Requirements: shared-background-tasks/FR-002
+func TestManagerRetryUpdatesRequesterMetadata(t *testing.T) {
+	manager, _, _ := newRunningManager(t)
+	task := mustStartTask(t, manager, CommandSpec{
+		Name: printfCommand, Args: []string{"task-output"},
+		Target: "/srv/files", Source: SourceMountEvent,
+	})
+	mustWaitForTerminalTask(t, manager, task.ID)
+	retried, err := manager.RetryWithMetadata(task.ID, SourceUser, "alice")
+	if err != nil {
+		t.Fatalf("RetryWithMetadata() error = %v", err)
+	}
+	if retried.Target != task.Target || retried.Source != SourceUser || retried.RequestedBy != "alice" {
+		t.Fatalf("retry metadata = (%q, %q, %q), want (%q, %q, %q)",
+			retried.Target, retried.Source, retried.RequestedBy,
+			task.Target, SourceUser, "alice")
+	}
+}
+
 // TestManagerPublishesTerminalSnapshots verifies completed tasks flow through the public result pipe.
 // Requirements: shared-background-tasks/FR-002
 func TestManagerPublishesTerminalSnapshots(t *testing.T) {

@@ -1,8 +1,10 @@
 import { useLanguage } from "@lite-nas/language";
-import { Box, Button, Card, CardActions, CardContent, Typography } from "@mui/material";
+import { Box, Button, Card, CardActions, CardContent, Stack, Typography } from "@mui/material";
 import type { ReactElement } from "react";
 import { deleteItem } from "./api";
 import type { ZFSItem } from "./schemas";
+import { formatZFSSize } from "./size";
+import { ZFSUsageChart } from "./ZFSUsageChart";
 
 /** Inputs and actions for the selected ZFS inventory. */
 type InventoryProps = {
@@ -18,6 +20,68 @@ type InventoryProps = {
 const deleteConfirmation = (item: ZFSItem, getLabel: (key: string) => string): string =>
   item.kind === "pool" ? getLabel("zfs.confirmDeletePool") : getLabel("zfs.confirmDelete");
 
+/** Produces localized summary values for one inventory card. */
+const getItemStats = (
+  item: ZFSItem,
+  getLabel: (key: string) => string,
+): Array<{ label: string; value: string }> => {
+  const optionalStats: Record<ZFSItem["kind"], Array<{ label: string; value: string }>> = {
+    pool:
+      item.available === "-"
+        ? []
+        : [{ label: getLabel("zfs.available"), value: formatZFSSize(item.available) }],
+    dataset: [],
+    volume:
+      item.volsize === "-"
+        ? []
+        : [{ label: getLabel("zfs.size"), value: formatZFSSize(item.volsize) }],
+    snapshot:
+      item.referenced === "-"
+        ? []
+        : [{ label: getLabel("zfs.referenced"), value: formatZFSSize(item.referenced) }],
+  };
+  return [
+    { label: getLabel("zfs.used"), value: formatZFSSize(item.used) },
+    ...optionalStats[item.kind],
+  ];
+};
+
+/** Renders compact summary values without changing the item actions. */
+const ItemStats = ({ item }: { item: ZFSItem }): ReactElement => {
+  const { getLabel } = useLanguage();
+  return (
+    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2} sx={{ flex: "0 1 auto" }}>
+      {getItemStats(item, getLabel).map(({ label, value }) => (
+        <Typography key={label} variant="body2">
+          {label}: {value}
+        </Typography>
+      ))}
+    </Stack>
+  );
+};
+
+/** Displays optional location and pool-health metadata. */
+const ItemMetadata = ({ item }: { item: ZFSItem }): ReactElement => {
+  const { getLabel } = useLanguage();
+  return (
+    <Stack spacing={0.5} sx={{ flex: "0 1 280px", minWidth: 0 }}>
+      <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>
+        {item.name}
+      </Typography>
+      {item.mountpoint !== "-" && item.mountpoint && (
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          {getLabel("zfs.mountpoint")}: {item.mountpoint}
+        </Typography>
+      )}
+      {item.health && item.health !== "-" && (
+        <Typography variant="body2">
+          {getLabel("zfs.health")}: {item.health}
+        </Typography>
+      )}
+    </Stack>
+  );
+};
+
 /** Renders one ZFS object with its details and available actions. */
 const InventoryCard = ({
   item,
@@ -30,36 +94,31 @@ const InventoryCard = ({
 }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
-    <Card key={item.name} data-test-class="zfs-item" data-test-name={item.name}>
-      <CardContent>
-        <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>
-          {item.name}
-        </Typography>
-        <Typography>
-          {getLabel("zfs.used")}: {item.used}
-        </Typography>
-        {item.available !== "-" && (
-          <Typography>
-            {getLabel("zfs.available")}: {item.available}
-          </Typography>
-        )}
-        {item.health && (
-          <Typography>
-            {getLabel("zfs.health")}: {item.health}
-          </Typography>
-        )}
-        {item.mountpoint !== "-" && item.mountpoint && (
-          <Typography>
-            {getLabel("zfs.mountpoint")}: {item.mountpoint}
-          </Typography>
-        )}
-        {item.volsize !== "-" && item.volsize && (
-          <Typography>
-            {getLabel("zfs.size")}: {item.volsize}
-          </Typography>
-        )}
+    <Card
+      data-test-class="zfs-item"
+      data-test-name={item.name}
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        flexDirection: { xs: "column", md: "row" },
+      }}
+    >
+      <CardContent
+        sx={{
+          display: "flex",
+          flex: "1 1 auto",
+          minWidth: 0,
+          alignItems: { xs: "stretch", md: "center" },
+          flexDirection: { xs: "column", md: "row" },
+          gap: 2,
+          "&:last-child": { pb: 2 },
+        }}
+      >
+        <ItemMetadata item={item} />
+        <ItemStats item={item} />
+        {(item.kind === "dataset" || item.kind === "volume") && <ZFSUsageChart item={item} />}
       </CardContent>
-      <CardActions>
+      <CardActions sx={{ flexShrink: 0, alignSelf: { xs: "stretch", md: "center" } }}>
         {item.kind !== "snapshot" && (
           <Button onClick={() => onSettings(item)}>{getLabel("zfs.settings")}</Button>
         )}
@@ -101,7 +160,7 @@ export const ZFSInventory = ({
         sx={{
           display: "grid",
           gap: 2,
-          gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))",
+          gridTemplateColumns: "minmax(0, 1fr)",
         }}
       >
         {visible.map((item) => (

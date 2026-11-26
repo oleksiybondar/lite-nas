@@ -43,9 +43,9 @@ const (
 	maxMountEventBytes      = 16 * 1024
 	maxScanQueue            = 64
 	maxScanEffectQueue      = 64
-	maxSignatureUpdateQueue = 1
 	signatureUpdateTimeout  = 20 * time.Minute
 	antivirusScanTaskKind   = "antivirus-scan"
+	signatureUpdateTaskKind = "antivirus-signature-update"
 	sudoBinary              = "/usr/bin/sudo"
 	busctlBinary            = "/usr/bin/busctl"
 	systemdBusName          = "org.freedesktop.systemd1"
@@ -88,13 +88,7 @@ func run(ctx context.Context) error {
 	// Runtime closes this bounded fan-in queue after both producers have stopped.
 	effects := make(chan scanResult, maxScanEffectQueue)
 	results := make(chan scanResult, maxScanQueue)
-	updates := make(chan struct{}, maxSignatureUpdateQueue)
-	taskService := &antivirusTaskService{client: infra.Client, logger: infra.Logger, manager: tasks, cfg: cfg, validator: validator.New(validator.WithRequiredStructEnabled()), targets: make(map[string]scanTarget), updates: updates}
-	updateDone := make(chan struct{})
-	workers.NewBaseWorker(func(workerCtx context.Context) {
-		defer close(updateDone)
-		runSignatureUpdateWorker(workerCtx, updates, taskService)
-	}).Start(ctx)
+	taskService := &antivirusTaskService{client: infra.Client, logger: infra.Logger, manager: tasks, cfg: cfg, validator: validator.New(validator.WithRequiredStructEnabled()), targets: make(map[string]scanTarget)}
 	taskResultsDone := make(chan struct{})
 	workers.NewBaseWorker(func(context.Context) {
 		defer close(taskResultsDone)
@@ -142,8 +136,6 @@ func run(ctx context.Context) error {
 	if err := server.Drain(); err != nil {
 		infra.Logger.Error("NATS subscription drain failed", "error", err)
 	}
-	close(updates) // Runtime owns closure after the drained RPC server can no longer enqueue updates.
-	<-updateDone
 	tasks.Close()
 	close(incoming) // The drained NATS server can no longer send.
 	<-coordinatorDone
@@ -181,16 +173,14 @@ func handleAuthRefreshTick(ctx context.Context, infra modules.CoreClientAuthInfr
 
 // antivirusTaskService owns authorized on-demand scan RPCs for this process.
 type antivirusTaskService struct {
-	client        messaging.Client
-	logger        sharedlogger.Logger
-	manager       *backgroundtasks.Manager
-	cfg           antivirusConfig
-	validator     *validator.Validate
-	mu            sync.Mutex
-	targets       map[string]scanTarget
-	updateState   string
-	updateDetails string
-	updates       chan<- struct{}
+	client       messaging.Client
+	logger       sharedlogger.Logger
+	manager      *backgroundtasks.Manager
+	cfg          antivirusConfig
+	validator    *validator.Validate
+	mu           sync.Mutex
+	targets      map[string]scanTarget
+	updateTaskID string
 }
 
 // scanTarget retains the verified folder identity needed to report one task result.
@@ -229,12 +219,7 @@ func (service *antivirusTaskService) info(ctx context.Context, envelope messagin
 		return antiviruscontract.InfoResponse{}, err
 	}
 	response := antiviruscontract.InfoResponse{State: "missing_signatures", UpdateState: "idle"}
-	service.mu.Lock()
-	if service.updateState != "" {
-		response.UpdateState = service.updateState
-	}
-	response.UpdateDetails = service.updateDetails
-	service.mu.Unlock()
+	response.UpdateState, response.UpdateDetails = service.signatureUpdateStatus()
 	entries, err := os.ReadDir("/var/lib/clamav")
 	if err != nil {
 		response.Details = err.Error()
@@ -271,70 +256,74 @@ func (service *antivirusTaskService) info(ctx context.Context, envelope messagin
 	return response, nil
 }
 
-// updateSignatures authorizes and queues at most one manual FreshClam update.
+// updateSignatures authorizes and queues one FreshClam update in the antivirus task manager.
 func (service *antivirusTaskService) updateSignatures(ctx context.Context, envelope messaging.Envelope) (any, error) {
 	var request antiviruscontract.UpdateSignaturesRequest
 	if err := decodeRPCRequestError(envelope, &request, service.validator); err != nil {
 		return nil, fmt.Errorf("invalid antivirus signature update request: %w", err)
 	}
-	if err := service.authorize(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeUser(ctx, request.AccessToken)
+	if err != nil {
 		return nil, err
 	}
-	service.mu.Lock()
-	if service.updateState == "queued" || service.updateState == "updating" {
-		service.mu.Unlock()
-		return antiviruscontract.UpdateSignaturesResponse{State: "already_updating"}, nil
+	if service.manager == nil {
+		return nil, errors.New("antivirus task manager unavailable")
 	}
-	select {
-	case service.updates <- struct{}{}:
-		service.updateState = "queued"
-		service.updateDetails = ""
-		service.mu.Unlock()
-		return antiviruscontract.UpdateSignaturesResponse{State: "queued"}, nil
-	default:
-		service.mu.Unlock()
-		return nil, errors.New("antivirus signature update queue is full")
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.updateTaskID != "" {
+		current, statusErr := service.manager.Status(service.updateTaskID)
+		if statusErr == nil && (current.State == backgroundtasks.StateQueued || current.State == backgroundtasks.StateRunning) {
+			return antiviruscontract.UpdateSignaturesResponse{State: "already_updating"}, nil
+		}
+	}
+	snapshot, err := service.manager.Start(signatureUpdateTaskSpec(username))
+	if err != nil {
+		return nil, err
+	}
+	service.updateTaskID = snapshot.ID
+	state := "queued"
+	if snapshot.State == backgroundtasks.StateRunning {
+		state = "updating"
+	}
+	return antiviruscontract.UpdateSignaturesResponse{State: state}, nil
+}
+
+// signatureUpdateTaskSpec defines the fixed host updater command and its bounded completion wait.
+func signatureUpdateTaskSpec(requestedBy string) backgroundtasks.CommandSpec {
+	return backgroundtasks.CommandSpec{
+		Kind: signatureUpdateTaskKind, Name: sudoBinary,
+		Args: []string{
+			"-n", busctlBinary, "--system", "--no-pager",
+			"call", systemdBusName, systemdManagerPath, systemdManagerInterface,
+			"StartUnit", "ss", updateUnitName, "replace",
+		},
+		Source: backgroundtasks.SourceUser, RequestedBy: requestedBy,
+		Timeout: signatureUpdateTimeout, AfterSuccess: waitForSignatureUpdate,
 	}
 }
 
-// runSignatureUpdateWorker starts and monitors the isolated FreshClam unit over the system bus.
-func runSignatureUpdateWorker(ctx context.Context, updates <-chan struct{}, service *antivirusTaskService) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case _, open := <-updates:
-			if !open {
-				return
-			}
-			service.mu.Lock()
-			service.updateState = "updating"
-			service.mu.Unlock()
-			commandCtx, cancel := context.WithTimeout(ctx, signatureUpdateTimeout)
-			output, err := exec.CommandContext(
-				commandCtx,
-				sudoBinary, "-n", busctlBinary, "--system", "--no-pager",
-				"call", systemdBusName, systemdManagerPath, systemdManagerInterface,
-				"StartUnit", "ss", updateUnitName, "replace",
-			).CombinedOutput()
-			if err != nil {
-				err = fmt.Errorf("start signature updater: %w: %s", err, strings.TrimSpace(string(output)))
-			}
-			if err == nil {
-				err = waitForSignatureUpdate(commandCtx)
-			}
-			cancel()
-			service.mu.Lock()
-			if err != nil {
-				service.updateState = "failed"
-				service.updateDetails = "FreshClam update failed; see the updater service journal."
-				service.logger.Error("antivirus signature update failed", "error", err)
-			} else {
-				service.updateState = "idle"
-				service.updateDetails = ""
-			}
-			service.mu.Unlock()
-		}
+// signatureUpdateStatus maps the latest signature update task into the info response.
+func (service *antivirusTaskService) signatureUpdateStatus() (string, string) {
+	service.mu.Lock()
+	taskID := service.updateTaskID
+	service.mu.Unlock()
+	if taskID == "" || service.manager == nil {
+		return "idle", ""
+	}
+	snapshot, err := service.manager.Status(taskID)
+	if err != nil {
+		return "idle", ""
+	}
+	switch snapshot.State {
+	case backgroundtasks.StateQueued:
+		return "queued", ""
+	case backgroundtasks.StateRunning:
+		return "updating", ""
+	case backgroundtasks.StateFailed:
+		return "failed", "FreshClam update failed; see the updater service journal."
+	default:
+		return "idle", ""
 	}
 }
 
@@ -425,26 +414,38 @@ func (service *antivirusTaskService) start(ctx context.Context, envelope messagi
 		service.logger.Warn("antivirus scan request rejected", "reason", err)
 		return nil, fmt.Errorf("invalid antivirus scan request: %w", err)
 	}
-	if err := service.authorize(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeUser(ctx, request.AccessToken)
+	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
 	mount, folder, err := resolveScanFolder(request.Folder, service.cfg.HostPrefix)
 	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	snapshot, err := service.enqueueScan(mount, folder)
+	snapshot, err := service.enqueueScan(mount, folder, backgroundtasks.SourceUser, username)
 	if err != nil {
 		return antiviruscontract.StartScanResponse{}, err
 	}
-	return antiviruscontract.StartScanResponse{TaskID: snapshot.ID, State: string(snapshot.State)}, nil
+	return antiviruscontract.StartScanResponse{
+		TaskID: snapshot.ID, Kind: snapshot.Kind, Target: snapshot.Target, Source: snapshot.Source,
+		RequestedBy: snapshot.RequestedBy, State: string(snapshot.State),
+	}, nil
 }
 
 // enqueueScan admits a validated scan and records its reporting target atomically.
-func (service *antivirusTaskService) enqueueScan(mount mountinfo.Record, folder string) (backgroundtasks.Snapshot, error) {
+func (service *antivirusTaskService) enqueueScan(
+	mount mountinfo.Record,
+	folder string,
+	source string,
+	requestedBy string,
+) (backgroundtasks.Snapshot, error) {
 	spec, err := execTaskSpec(mount, folder, service.cfg.HostPrefix, service.cfg.ScanTimeout)
 	if err != nil {
 		return backgroundtasks.Snapshot{}, err
 	}
+	spec.Target = folder
+	spec.Source = source
+	spec.RequestedBy = requestedBy
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if service.manager == nil {
@@ -484,6 +485,17 @@ func scanTaskResult(mount mountinfo.Record, folder string, snapshot backgroundta
 func forwardScanTaskResults(snapshots <-chan backgroundtasks.Snapshot, service *antivirusTaskService, results chan<- scanResult) {
 	defer close(results)
 	for snapshot := range snapshots {
+		if snapshot.Kind == signatureUpdateTaskKind {
+			if snapshot.State == backgroundtasks.StateFailed {
+				service.logger.Error("antivirus signature update failed", "error", snapshot.Error)
+			}
+			continue
+		}
+		if snapshot.Kind != antivirusScanTaskKind {
+			service.logger.Error("antivirus task result has an unsupported kind",
+				"task_id", snapshot.ID, "kind", snapshot.Kind)
+			continue
+		}
 		service.mu.Lock()
 		target, exists := service.targets[snapshot.ID]
 		if exists {
@@ -512,11 +524,23 @@ func (service *antivirusTaskService) retry(ctx context.Context, envelope messagi
 	if !decodeRPCRequest(envelope, &request, service.validator) {
 		return nil, errors.New("invalid antivirus task request")
 	}
-	if err := service.authorize(ctx, request.AccessToken); err != nil {
+	username, err := service.authorizeUser(ctx, request.AccessToken)
+	if err != nil {
 		return antiviruscontract.RetryResponse{}, err
 	}
+	previous, err := service.manager.Status(request.TaskID)
+	if err != nil {
+		return antiviruscontract.RetryResponse{}, err
+	}
+	if previous.Kind != antivirusScanTaskKind {
+		return antiviruscontract.RetryResponse{}, errors.New("only antivirus scan tasks can be retried")
+	}
 	service.mu.Lock()
-	snapshot, err := service.manager.Retry(request.TaskID)
+	snapshot, err := service.manager.RetryWithMetadata(
+		request.TaskID,
+		backgroundtasks.SourceUser,
+		username,
+	)
 	if err != nil {
 		service.mu.Unlock()
 		return antiviruscontract.RetryResponse{}, err
@@ -541,10 +565,10 @@ func (service *antivirusTaskService) status(ctx context.Context, envelope messag
 	if err != nil {
 		return antiviruscontract.StatusResponse{}, err
 	}
-	return antiviruscontract.StatusResponse{TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error, Output: hostScanOutput(snapshot.Output, service.cfg.HostPrefix), OutputTruncated: snapshot.OutputTruncated, Progress: progressContract(snapshot.Progress)}, nil
+	return antivirusStatusResponse(snapshot, service.cfg.HostPrefix), nil
 }
 
-// activeTasks returns every queued or running antivirus scan for the authorized UI.
+// activeTasks returns all queued or running antivirus tasks for the authorized UI.
 func (service *antivirusTaskService) activeTasks(ctx context.Context, envelope messaging.Envelope) (any, error) {
 	var request antiviruscontract.ActiveTasksRequest
 	if !decodeRPCRequest(envelope, &request, service.validator) {
@@ -559,18 +583,27 @@ func (service *antivirusTaskService) activeTasks(ctx context.Context, envelope m
 	snapshots := service.manager.Active()
 	response := backgroundtaskscontract.ActiveTasksResponse{Tasks: make([]backgroundtaskscontract.StatusCheckResponse, 0, len(snapshots))}
 	for _, snapshot := range snapshots {
-		snapshot.Output = hostScanOutput(snapshot.Output, service.cfg.HostPrefix)
-		response.Tasks = append(response.Tasks, backgroundtaskscontract.StatusCheckResponse{
-			TaskID: snapshot.ID, Kind: snapshot.Kind, State: string(snapshot.State), StartedAt: snapshot.StartedAt,
-			UpdatedAt: snapshot.UpdatedAt, FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode,
-			Error: snapshot.Error, Output: snapshot.Output, OutputTruncated: snapshot.OutputTruncated,
-			Progress: progressContract(snapshot.Progress),
-		})
+		response.Tasks = append(response.Tasks, antivirusStatusResponse(snapshot, service.cfg.HostPrefix))
 	}
 	return response, nil
 }
 
-// clearTask removes one completed scan snapshot only while the service is idle.
+// antivirusStatusResponse maps one task snapshot to its browser-facing contract.
+func antivirusStatusResponse(
+	snapshot backgroundtasks.Snapshot,
+	hostPrefix string,
+) backgroundtaskscontract.StatusCheckResponse {
+	return backgroundtaskscontract.StatusCheckResponse{
+		TaskID: snapshot.ID, Kind: snapshot.Kind, Target: snapshot.Target,
+		Source: snapshot.Source, RequestedBy: snapshot.RequestedBy,
+		State: string(snapshot.State), StartedAt: snapshot.StartedAt, UpdatedAt: snapshot.UpdatedAt,
+		FinishedAt: snapshot.FinishedAt, ExitCode: snapshot.ExitCode, Error: snapshot.Error,
+		Output: hostScanOutput(snapshot.Output, hostPrefix), OutputTruncated: snapshot.OutputTruncated,
+		Progress: progressContract(snapshot.Progress),
+	}
+}
+
+// clearTask removes one completed antivirus task snapshot only while the service is idle.
 func (service *antivirusTaskService) clearTask(ctx context.Context, envelope messaging.Envelope) (any, error) {
 	var request antiviruscontract.TaskRequest
 	if !decodeRPCRequest(envelope, &request, service.validator) {
@@ -602,25 +635,31 @@ func (service *antivirusTaskService) clearTask(ctx context.Context, envelope mes
 
 // authorize requires a current authenticated identity with a security role.
 func (service *antivirusTaskService) authorize(ctx context.Context, token string) error {
+	_, err := service.authorizeUser(ctx, token)
+	return err
+}
+
+// authorizeUser validates the current identity and returns its authenticated username.
+func (service *antivirusTaskService) authorizeUser(ctx context.Context, token string) (string, error) {
 	var validated authcontract.ValidateAccessTokenResponse
 	if err := service.client.Request(ctx, authcontract.ValidateAccessTokenRPCSubject, authcontract.ValidateAccessTokenRequest{AccessToken: token}, &validated); err != nil {
 		service.logger.Error("antivirus access-token validation failed", "error", err)
-		return err
+		return "", err
 	}
 	if !validated.Valid || validated.Status != authcontract.StatusAuthenticated || strings.TrimSpace(validated.Username) == "" {
 		service.logger.Warn("security_audit event=authorization_denied")
-		return errors.New("unauthorized task request")
+		return "", errors.New("unauthorized task request")
 	}
 	var roles rbaccontract.GetSubjectRolesResponse
 	if err := service.client.Request(ctx, rbaccontract.GetSubjectRolesRPCSubject, rbaccontract.GetSubjectRolesRequest{Username: validated.Username}, &roles); err != nil {
 		service.logger.Error("antivirus role lookup failed", "error", err)
-		return err
+		return "", err
 	}
 	if !roleauth.HasAnyRole(roles.Groups, roleauth.AllowedRoles(roleauth.RequirementSecurity)) {
 		service.logger.Warn("security_audit event=authorization_denied")
-		return errors.New("unauthorized task request")
+		return "", errors.New("unauthorized task request")
 	}
-	return nil
+	return validated.Username, nil
 }
 
 // resolveScanFolder validates any administrator-selected directory and records
@@ -754,7 +793,8 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 	activeMounts := make(map[uint64]mountinfo.Record)
 	completed := make(map[uint64]mountinfo.Record)
 	pending := make(map[uint64]mountinfo.Record)
-	schedule := func(mount mountinfo.Record) {
+	pendingSources := make(map[uint64]string)
+	schedule := func(mount mountinfo.Record, source string) {
 		if prefix := excludedMountPrefix(cfg, mount.Point); prefix != "" {
 			log.Warn("mount scan skipped by configured exclusion", "mount_id", mount.ID,
 				"mount_point", mount.Point, "excluded_prefix", prefix, "filesystem_type", mount.FSType)
@@ -768,13 +808,14 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 				log.Warn("stale antivirus scan could not be cancelled", "task_id", taskID, "error", err)
 			}
 			pending[mount.ID] = mount
+			pendingSources[mount.ID] = source
 			return
 		}
 		if ctx.Err() != nil {
 			log.Warn("scan not queued during shutdown", "mount_id", mount.ID)
 			return
 		}
-		snapshot, err := service.enqueueScan(mount, mount.Point)
+		snapshot, err := service.enqueueScan(mount, mount.Point, source, "")
 		if err != nil {
 			log.Error("antivirus scan could not be queued", "mount_id", mount.ID, "error", err)
 			return
@@ -786,7 +827,7 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 		log.Error("startup mount reconciliation failed", "error", err)
 	} else {
 		for _, mount := range mounts {
-			schedule(mount)
+			schedule(mount, backgroundtasks.SourceStartup)
 		}
 	}
 	for incoming != nil || len(active) > 0 {
@@ -805,12 +846,14 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 							}
 						}
 						delete(pending, localID)
+						delete(pendingSources, localID)
 						delete(completed, localID)
 					}
 				}
 				for localID, mount := range pending {
 					if sameMountIdentity(mount, event.MountPoint, event.Source, event.FSType) {
 						delete(pending, localID)
+						delete(pendingSources, localID)
 					}
 				}
 				for localID, mount := range completed {
@@ -832,7 +875,7 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 					"source", event.Source, "filesystem_type", event.FSType)
 				continue
 			}
-			schedule(mount)
+			schedule(mount, backgroundtasks.SourceMountEvent)
 		case result, ok := <-results:
 			if !ok {
 				results = nil
@@ -846,7 +889,9 @@ func coordinateScans(ctx context.Context, cfg antivirusConfig, incoming <-chan m
 				}
 				if next, exists := pending[result.mount.ID]; exists {
 					delete(pending, result.mount.ID)
-					schedule(next)
+					source := pendingSources[result.mount.ID]
+					delete(pendingSources, result.mount.ID)
+					schedule(next, source)
 				}
 			} else if taskID != "" {
 				log.Debug("antivirus task completed outside scheduled mount state",

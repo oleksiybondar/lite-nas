@@ -42,6 +42,17 @@ const (
 	defaultResultCapacity = 64
 )
 
+const (
+	// SourceUser identifies tasks directly requested by an authenticated user.
+	SourceUser = "user"
+	// SourceMountEvent identifies antivirus tasks started for mounted filesystems.
+	SourceMountEvent = "mount_event"
+	// SourceStartup identifies antivirus tasks started during mount reconciliation.
+	SourceStartup = "startup"
+	// SourceTimer identifies tasks started by a service timer.
+	SourceTimer = "timer"
+)
+
 // State identifies the lifecycle state of one command attempt.
 type State string
 
@@ -64,11 +75,14 @@ type Progress struct {
 // It is not a transport DTO and must never be populated directly from a user
 // request. The command is executed without a shell.
 type CommandSpec struct {
-	Kind string
-	Name string
-	Args []string
-	Dir  string
-	Env  []string
+	Kind        string
+	Name        string
+	Args        []string
+	Dir         string
+	Env         []string
+	Target      string
+	Source      string
+	RequestedBy string
 	// Timeout bounds the command attempt when positive; the manager context remains the shutdown bound.
 	Timeout        time.Duration
 	OutputLimit    int
@@ -85,6 +99,9 @@ type CommandSpec struct {
 type Snapshot struct {
 	ID              string     `json:"task_id"`
 	Kind            string     `json:"kind,omitempty"`
+	Target          string     `json:"target,omitempty"`
+	Source          string     `json:"source,omitempty"`
+	RequestedBy     string     `json:"requested_by,omitempty"`
 	State           State      `json:"state"`
 	StartedAt       time.Time  `json:"started_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
@@ -176,11 +193,15 @@ func (manager *Manager) start(spec CommandSpec, exclusive bool) (Snapshot, error
 	now := time.Now().UTC()
 	taskCtx, taskCancel := context.WithCancel(manager.ctx)
 	item := &task{
-		spec:     spec,
-		ctx:      taskCtx,
-		cancel:   taskCancel,
-		output:   &boundedOutput{limit: spec.OutputLimit},
-		snapshot: Snapshot{ID: id, Kind: spec.Kind, State: StateQueued, StartedAt: now, UpdatedAt: now, Output: ""},
+		spec:   spec,
+		ctx:    taskCtx,
+		cancel: taskCancel,
+		output: &boundedOutput{limit: spec.OutputLimit},
+		snapshot: Snapshot{
+			ID: id, Kind: spec.Kind, Target: spec.Target, Source: spec.Source,
+			RequestedBy: spec.RequestedBy, State: StateQueued, StartedAt: now,
+			UpdatedAt: now, Output: "",
+		},
 	}
 	item.output.onWrite = func() {
 		manager.emitProgress(item)
@@ -230,16 +251,26 @@ func (manager *Manager) hasActiveTasksLocked() bool {
 // Retry starts a fresh attempt with the same trusted command configuration and
 // returns a new task ID. The original task record remains pollable.
 func (manager *Manager) Retry(id string) (Snapshot, error) {
-	return manager.retry(id, false)
+	return manager.retry(id, false, "", "")
 }
 
 // RetryExclusive retries a task only when no other task is queued or running.
 func (manager *Manager) RetryExclusive(id string) (Snapshot, error) {
-	return manager.retry(id, true)
+	return manager.retry(id, true, "", "")
+}
+
+// RetryWithMetadata retries a task while updating the current request attribution.
+func (manager *Manager) RetryWithMetadata(id, source, requestedBy string) (Snapshot, error) {
+	return manager.retry(id, false, source, requestedBy)
+}
+
+// RetryExclusiveWithMetadata retries exclusively while updating request attribution.
+func (manager *Manager) RetryExclusiveWithMetadata(id, source, requestedBy string) (Snapshot, error) {
+	return manager.retry(id, true, source, requestedBy)
 }
 
 // retry resolves a saved task specification and admits a fresh attempt.
-func (manager *Manager) retry(id string, exclusive bool) (Snapshot, error) {
+func (manager *Manager) retry(id string, exclusive bool, source, requestedBy string) (Snapshot, error) {
 	manager.mu.RLock()
 	item, ok := manager.tasks[id]
 	manager.mu.RUnlock()
@@ -252,6 +283,10 @@ func (manager *Manager) retry(id string, exclusive bool) (Snapshot, error) {
 	item.mu.Unlock()
 	if state == StateQueued || state == StateRunning {
 		return Snapshot{}, ErrNotFinished
+	}
+	if source != "" {
+		spec.Source = source
+		spec.RequestedBy = requestedBy
 	}
 	if exclusive {
 		return manager.StartExclusive(spec)
