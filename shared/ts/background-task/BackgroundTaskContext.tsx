@@ -34,7 +34,7 @@ export interface BackgroundTaskContextValue<Task> {
   /** Localized message for the most recent load, poll, or action failure. */
   error: string | null;
   /** Runs a service action and stores the returned task or localized failure. */
-  execute: (action: () => Promise<Task>, failureMessage: string) => Promise<void>;
+  execute: (action: () => Promise<Task | null>, failureMessage: string) => Promise<void>;
   /** Clears the currently displayed action or polling error. */
   clearError: () => void;
 }
@@ -122,7 +122,7 @@ export function BackgroundTaskProvider<Task>({
   }, [task, adapter, pollIntervalMs, refreshFailedMessage]);
 
   const execute = useCallback(
-    async (action: () => Promise<Task>, failureMessage: string): Promise<void> => {
+    async (action: () => Promise<Task | null>, failureMessage: string): Promise<void> => {
       if (actionRunning.current) return;
       actionRunning.current = true;
       setBusy(true);

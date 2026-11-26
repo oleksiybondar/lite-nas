@@ -9,7 +9,7 @@ const principalSchema = z.object({
 /** Sends a same-origin gateway request and retries once after a session refresh. */
 export const apiRequest = async (
   path: string,
-  method: "GET" | "POST" = "GET",
+  method: "GET" | "POST" | "DELETE" = "GET",
   body?: unknown,
 ): Promise<Response> => {
   const options: RequestInit = { method, credentials: "same-origin" };
@@ -45,10 +45,18 @@ export type SecurityGet = (path: string) => RequestAction;
 /** POST method contract consumed by task pages. */
 export type SecurityPost = (path: string, body?: unknown) => RequestAction;
 
+/** DELETE method contract consumed by task pages. */
+export type SecurityDelete = (path: string) => RequestAction;
+
 /** Builds one validated task read. */
 export const get: SecurityGet = (path) => ({ execute: () => apiRequest(path) });
 
 /** Builds one validated task mutation. */
 export const post: SecurityPost = (path, body) => ({
   execute: () => apiRequest(path, "POST", body),
+});
+
+/** Builds one validated task deletion request. */
+export const del: SecurityDelete = (path) => ({
+  execute: () => apiRequest(path, "DELETE"),
 });
