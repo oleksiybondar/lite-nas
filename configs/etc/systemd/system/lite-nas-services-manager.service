@@ -1,8 +1,8 @@
 [Unit]
 Description=LiteNAS system services manager
 AssertSecurity=apparmor
-Requires=docker.service nats-server.service lite-nas-before-startup.service
-After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-systemd-unit-file-control.socket
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-systemd-unit-file-control.socket
 Wants=network-online.target
 
 [Service]
@@ -29,13 +29,11 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
     --volume /etc/passwd:/etc/passwd:ro \
     --volume /etc/group:/etc/group:ro \
-    --volume /run/systemd/private:/run/systemd/private:rw \
+    --volume /run/systemd/system:/run/systemd/system:ro \
     --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:rw \
+    --volume /run/lite-nas-systemd-unit-file-control.sock:/run/lite-nas-systemd-unit-file-control.sock:rw \
     --volume /var/log/lite-nas/services-manager.log:/var/log/services-manager.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-    --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    --tmpfs /var/lib/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    --tmpfs /var/db/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
     ${SERVICES_MANAGER_IMAGE} \
     --reuid=${SERVICES_MANAGER_UID} \
     --regid=${SERVICES_MANAGER_GID} \

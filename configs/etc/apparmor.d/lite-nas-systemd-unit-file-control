@@ -1,0 +1,28 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-systemd-unit-file-control {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+
+  network unix stream,
+
+  /usr/bin/python3* mr,
+  /usr/lib/python3*/** mr,
+  /usr/libexec/lite-nas/systemd-unit-file-control.py r,
+  /usr/bin/systemctl ix,
+  /usr/lib/systemd/systemd-sysv-install ix,
+  /usr/sbin/update-rc.d ix,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/systemd/ r,
+  /etc/systemd/system/ r,
+  /etc/systemd/system/** r,
+  /lib/systemd/system/ r,
+  /lib/systemd/system/** r,
+  /usr/lib/systemd/system/ r,
+  /usr/lib/systemd/system/** r,
+  /run/systemd/ r,
+  /run/systemd/private rw,
+}

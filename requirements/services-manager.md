@@ -8,9 +8,10 @@
   `sudo` role for every RPC, including list.
 - `services-manager/SR-002`: Reject malformed JSON, unknown fields, oversized requests, invalid unit names, and
   option-shaped operands before invoking systemctl.
-- `services-manager/IR-001`: Use one dedicated service account, a restricted sudoers entry, and a bounded worker
-  queue for command execution. Invoke systemctl without a shell.
+- `services-manager/IR-001`: Use one dedicated service account, a bounded worker
+  queue, and host authorization limited to the supported actions. Invoke systemctl
+  without a shell; route enable/disable through the peer-UID-checked host helper.
 - `services-manager/IR-002`: Include the service in local build, deploy, test, and CI workflows.
 - `services-manager/SR-003`: Run in a dedicated container as its mapped non-root host service account under a
-  required container AppArmor profile that grants only its own configuration, certificates, log, image-local sudo
-  policy access, and systemctl communication.
+  required container AppArmor profile that grants only its own configuration, certificates, log, unit-file helper
+  socket, and systemd D-Bus communication.

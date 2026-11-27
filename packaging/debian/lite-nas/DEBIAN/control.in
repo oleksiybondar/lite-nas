@@ -5,7 +5,7 @@ Priority: optional
 Architecture: @PACKAGE_ARCH@
 Maintainer: Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>
 Pre-Depends: debconf (>= 1.5.0)
-Depends: acl, aide, apparmor, clamav, usbguard, ffmpeg, libheif-examples, libheif-plugin-libde265, libpwquality-tools, libpam-modules, libpam-pwquality, libpam-runtime, libc6, libpam0g, linux-cpupower, logrotate, rsyslog, sudo, zfsutils-linux, openssl, systemd, ufw, docker.io, zstd, python3
+Depends: acl, aide, apparmor, clamav, usbguard, ffmpeg, libheif-examples, libheif-plugin-libde265, libpwquality-tools, libpam-modules, libpam-pwquality, libpam-runtime, libc6, libpam0g, linux-cpupower, logrotate, polkitd, rsyslog, sudo, zfsutils-linux, openssl, systemd, ufw, docker.io, zstd, python3
 Conflicts: nginx, nginx-common, nginx-core, nginx-full, nginx-light, nginx-extras, postfix, nats-server
 Description: LiteNAS bootstrap and host profile package
  Applies the LiteNAS host profile, deploys managed configuration,

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -10,6 +12,17 @@ import (
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/systemd"
 )
+
+// recordingSystemdCommandRunner captures fixed systemctl arguments.
+type recordingSystemdCommandRunner struct {
+	args []string
+}
+
+// Run records an invocation and returns a controlled failure before probing.
+func (r *recordingSystemdCommandRunner) Run(_ context.Context, args ...string) error {
+	r.args = args
+	return errors.New("controlled failure")
+}
 
 // Requirements: security-monitoring/FR-005.
 func TestWatchdogDefersToSystemdAutoRestart(t *testing.T) {
@@ -64,8 +77,25 @@ func TestWatchdogRejectsUnallowlistedRecoveryJob(t *testing.T) {
 	results := make(chan recoveryResult, 1)
 	jobs <- recoveryIntent{unit: "unlisted.service"}
 	close(jobs)
-	recoverServices(context.Background(), watchdogConfig{Units: map[string]protectedUnit{}}, jobs, results)
+	recoverServices(context.Background(), watchdogConfig{Units: map[string]protectedUnit{}}, jobs, results, execSystemdCommandRunner{})
 	if result := <-results; result.err == nil {
 		t.Fatal("unallowlisted recovery accepted")
+	}
+}
+
+// Requirements: security-monitoring/FR-005.
+func TestWatchdogUsesDirectSystemctlForAllowlistedStart(t *testing.T) {
+	t.Parallel()
+	runner := &recordingSystemdCommandRunner{}
+	jobs := make(chan recoveryIntent, 1)
+	results := make(chan recoveryResult, 1)
+	jobs <- recoveryIntent{unit: "sample.service"}
+	close(jobs)
+	recoverServices(context.Background(), watchdogConfig{
+		Units: map[string]protectedUnit{"sample.service": {Name: "sample.service", Recover: true}},
+	}, jobs, results, runner)
+	<-results
+	if !reflect.DeepEqual(runner.args, []string{"--system", "start", "--", "sample.service"}) {
+		t.Fatalf("systemctl args = %v", runner.args)
 	}
 }

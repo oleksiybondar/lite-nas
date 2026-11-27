@@ -8,8 +8,10 @@ profile lite-nas-system-service-monitor-container flags=(attach_disconnected,med
   include <abstractions/lite-nas-auth-client>
 
   /usr/libexec/lite-nas/system-service-monitor ix,
+  /usr/bin/systemctl ix,
   /etc/lite-nas/system-service-monitor.conf r,
   /var/log/system-service-monitor.log rw,
+  /run/systemd/system/ r,
   /run/dbus/system_bus_socket rw,
   dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),
 

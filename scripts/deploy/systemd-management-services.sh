@@ -8,7 +8,7 @@ source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 deploy.systemdManagementServices.requireTools() {
 	local tool
-	for tool in getent groupadd id install systemctl useradd usermod rsyslogd python3; do
+	for tool in apparmor_parser getent groupadd id install python3 systemctl useradd usermod rsyslogd; do
 		log.requireCommand "$tool" "Install Docker, AppArmor, and account-management tooling." || return 1
 	done
 	deploy.containerizedGoService.requireTools
@@ -20,7 +20,57 @@ deploy.systemdManagementServices.ensureGroup() {
 	fi
 }
 
-# Deploys one independent systemd client container and removes its old host executable policy.
+# Install and activate the narrow host helper required for enable/disable.
+deploy.systemdManagementServices.installUnitFileControl() {
+	local should_start="${1:-1}"
+	local helper_source="$LITE_NAS_REPO_ROOT/scripts/helpers/systemd-unit-file-control.py"
+	local socket_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
+	local service_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-systemd-unit-file-control@.service"
+	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/lite-nas-systemd-unit-file-control"
+	local profile_target=/etc/apparmor.d/lite-nas-systemd-unit-file-control
+	local source
+
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
+	for source in "$helper_source" "$socket_source" "$service_source" "$profile_source"; do
+		if [ ! -f "$source" ]; then
+			log.error "Missing host unit-file control component: $source"
+			return 1
+		fi
+	done
+	install -D -o root -g root -m 0755 "$helper_source" /usr/libexec/lite-nas/systemd-unit-file-control.py || return 1
+	install -D -o root -g root -m 0644 "$socket_source" /etc/systemd/system/lite-nas-systemd-unit-file-control.socket || return 1
+	install -D -o root -g root -m 0644 "$service_source" /etc/systemd/system/lite-nas-systemd-unit-file-control@.service || return 1
+	install -D -o root -g root -m 0644 "$profile_source" "$profile_target" || return 1
+	apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1
+
+	if deploy.hasUsableSystemd; then
+		systemctl daemon-reload || return 1
+		if [ "$should_start" = "1" ]; then
+			systemctl enable --now lite-nas-systemd-unit-file-control.socket || return 1
+		fi
+	else
+		log.warn "Systemd is unavailable; the unit-file control socket was not activated."
+	fi
+}
+
+# Install the packaged, narrowly scoped host Polkit policy.
+deploy.systemdManagementServices.installPolkitRules() {
+	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
+
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
+	if [ ! -f "$rules_source" ]; then
+		log.error "Missing packaged systemd Polkit policy: $rules_source"
+		return 1
+	fi
+	install -D -o root -g root -m 0644 "$rules_source" \
+		/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules
+}
+
+# Deploy one systemd client container and remove its legacy host policy files.
 deploy.systemdManagementServices.deploy() {
 	local name="$1" source_binary="$2" should_start="${3:-1}"
 	local user="lite-nas-$name"
@@ -104,6 +154,11 @@ deploy.systemdManagementServices.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
 	deploy.installMergedConfig "$config_source" "/etc/lite-nas/$name.conf" "$user" lite-nas || return 1
+	case "$name" in
+	service-watchdog | services-manager)
+		deploy.systemdManagementServices.installPolkitRules || return 1
+		;;
+	esac
 	deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$name.conf" logging file_path \
 		"/var/log/$name.log" "$log_file" || return 1
 	deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "$log_file" || return 1
@@ -112,6 +167,9 @@ deploy.systemdManagementServices.deploy() {
 	deploy.containerizedGoService.installImage "$source_binary" "$image" \
 		"$LITE_NAS_REPO_ROOT/docker/$name/Dockerfile" "$name" "$archive" || return 1
 	deploy.containerizedGoService.installProfile "$profile" || return 1
+	if [ "$name" = "services-manager" ]; then
+		deploy.systemdManagementServices.installUnitFileControl "$should_start" || return 1
+	fi
 	deploy.containerizedGoService.removeHostBinary "/usr/libexec/lite-nas/$name" || return 1
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/$user.service" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1

@@ -45,6 +45,22 @@ type recoveryResult struct {
 	err   error
 }
 
+// systemdCommandRunner runs a fixed systemctl argument list as the service user.
+type systemdCommandRunner interface {
+	Run(context.Context, ...string) error
+}
+
+// execSystemdCommandRunner invokes systemctl directly so host Polkit can
+// authorize the mapped Watchdog account through the public system bus.
+type execSystemdCommandRunner struct{}
+
+// Run executes one systemctl request without a shell or inherited environment.
+func (execSystemdCommandRunner) Run(ctx context.Context, args ...string) error {
+	command := exec.CommandContext(ctx, systemd.SystemctlBinary, args...)
+	command.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
+	return command.Run()
+}
+
 // securityEffect is a typed logging-manager lifecycle operation.
 type securityEffect struct {
 	unit      protectedUnit
@@ -105,7 +121,9 @@ func run(ctx context.Context) error {
 	effects := make(chan securityEffect, 32)
 	coordinatorDone := make(chan struct{})
 	reporterDone := make(chan struct{})
-	workers.NewBaseWorker(func(workerCtx context.Context) { recoverServices(workerCtx, cfg, recoveryJobs, recoveryResults) }).Start(ctx)
+	workers.NewBaseWorker(func(workerCtx context.Context) {
+		recoverServices(workerCtx, cfg, recoveryJobs, recoveryResults, execSystemdCommandRunner{})
+	}).Start(ctx)
 	workers.NewBaseWorker(func(workerCtx context.Context) {
 		coordinateWatchdog(workerCtx, cfg, ticks, notifications, recoveryJobs, recoveryResults, effects, infra.Logger)
 		close(coordinatorDone)
@@ -256,10 +274,11 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 	progress[unit.Name] = state
 }
 
-// recoverServices runs one fixed sudo/systemctl start command at a time. The
-// coordinator has already checked the unit allowlist, and the worker checks it
-// again before invoking the exact sudoers operation.
-func recoverServices(ctx context.Context, cfg watchdogConfig, jobs <-chan recoveryIntent, results chan<- recoveryResult) {
+// recoverServices runs one fixed systemctl start command at a time. The
+// coordinator and worker both check the configured recovery allowlist.
+func recoverServices(ctx context.Context, cfg watchdogConfig, jobs <-chan recoveryIntent,
+	results chan<- recoveryResult, runner systemdCommandRunner,
+) {
 	defer close(results)
 	for job := range jobs {
 		unit, allowed := cfg.Units[job.unit]
@@ -268,9 +287,7 @@ func recoverServices(ctx context.Context, cfg watchdogConfig, jobs <-chan recove
 			continue
 		}
 		commandCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		command := exec.CommandContext(commandCtx, "/usr/bin/sudo", "-n", systemd.SystemctlBinary, "start", job.unit)
-		command.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
-		err := command.Run()
+		err := runner.Run(commandCtx, "--system", "start", "--", job.unit)
 		cancel()
 		if err != nil {
 			results <- recoveryResult{unit: job.unit, err: fmt.Errorf("systemctl start: %w", err)}

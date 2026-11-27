@@ -152,20 +152,23 @@ audit events, not ordinary application errors.
 
 The System Service Monitor, Service Watchdog, and Services Manager each have a
 separate Stage 0-based image, systemd unit, host environment file, and
-container-specific AppArmor profile. The monitor uses the host system bus for
-read-only status probes. Watchdog and Services Manager mount the host systemd
-private and D-Bus sockets because their image-local `sudo` policies invoke
-systemctl; their app processes run as their mapped non-root host identities
-after a short-lived root `setpriv` entrypoint. Their images include the
-service-specific PAM account exception for the locked host account. Watchdog's
-image-local sudoers rules permit only configured `systemctl start` units;
-Services Manager retains its authenticated administrator RPC and broader
-start/stop/restart/enable/disable policy for valid service units.
+container-specific AppArmor profile. They mount the host system bus for
+systemd operations and the read-only `/run/systemd/system` directory. Their
+applications run as mapped non-root host identities after a short-lived root
+`setpriv` entrypoint. Watchdog receives Polkit permission to start any valid
+`.service` unit; its own configuration limits normal recovery attempts to
+configured units. Services Manager receives permission for
+start/stop/restart on valid service units; enable/disable requests use a
+socket-activated host helper that accepts only those operations from the
+Services Manager UID and validates each unit name. The helper is an explicit
+host-side exception to the containerized service model: it runs as host UID 0
+with an empty capability set under a dedicated AppArmor profile and systemd
+sandbox. The container does not mount the host's private systemd control socket.
 
-The three images use the systemd client package, with sudo and PAM added only
-to Watchdog and Services Manager. No additional intermediate image stage is
-used: the final service archives are packaged separately, so a shared stage
-would not reduce the package archives and would add a build/load dependency.
+The three images use the systemd client package; `util-linux` supplies
+`setpriv`. No additional intermediate image stage is used: the final service
+archives are packaged separately, so a shared stage would not reduce the
+package archives and would add a build/load dependency.
 Each service has an individual host log file forwarded by rsyslog and a
 dedicated Log Analysis rule for its explicit security-audit events. Host
 systemd remains responsible for service lifecycle and is not run inside any
@@ -289,9 +292,9 @@ application files daily and retains seven days of archives.
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
 | Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
-| System Service Monitor | Config, transport/auth identities, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; host network and user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
-| Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/private`, `/run/dbus/system_bus_socket`, `service-watchdog.log`; host network and user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Image-local PAM and sudoers allow only `systemctl start` for the configured allowlist. |
-| Services Manager | Config, transport identity, token-signing certificate, host `/etc/passwd` and `/etc/group`, `/run/systemd/private`, `/run/dbus/system_bus_socket`, `services-manager.log`; host network and user namespace; `SETUID` and `SETGID` | Authenticated administrator RPCs run as the mapped non-root service account. Image-local PAM and sudoers allow the manager's validated systemd service actions; its authority is broader than Watchdog's. |
+| System Service Monitor | Config, transport/auth identities, host `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; host network and user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
+| Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `service-watchdog.log`; host network and user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Host Polkit permits `systemctl start` for any syntactically valid `.service` unit; Watchdog's config limits its normal recovery targets. A compromised Watchdog identity could start other services. |
+| Services Manager | Config, transport identity, token-signing certificate, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `/run/lite-nas-systemd-unit-file-control.sock`, `services-manager.log`; host network and user namespace; `SETUID` and `SETGID` | Authenticated administrator RPCs run as the mapped non-root service account. Host Polkit permits start/stop/restart; a peer-UID-checked host helper permits only enable/disable for validated service units. |
 | Integrity / AIDE | Host `/` read-only at `/mnt/host` with `rslave`; host `/etc/machine-id`, `/etc/dpkg`, and `/etc/aide` read-only; host `/var/lib/dpkg` read-only; `/var/lib/aide` writable; service config, credentials, and `lite-nas-integrity.log`; host network and UTS namespaces; `CAP_DAC_READ_SEARCH` | AIDE configuration fragments are host-owned executable inputs whose helper commands and system metadata vary by installation. The container profile therefore grants recursive read access to `/mnt/host`, `/etc`, and `/var/lib/dpkg`, plus AIDE database writes, and allows standard system command trees to execute under the same confined profile rather than maintaining a per-command allowlist. The host machine ID, package database, and UTS namespace make fragment output reflect the host instead of the container. `host_prefix` defaults to `/mnt/host` and is passed as AIDE's `root_prefix`; the bind target and configured prefix must remain aligned. `setpriv` maps the process to the dedicated host service UID/GID and required groups. AIDE's database remains host state; the host package is retained and its standalone timer is disabled. |
 | USB Manager | Service config, transport identity, token verification certificate, `usb-manager.log`, and host `/dev/shm` mounted at `/dev/shm`; host network | The host `usbguard.service` and package remain installed and active. Its IPC uses a Linux abstract UNIX socket plus libqb shared-memory files, so the container shares the host network namespace and `/dev/shm`; AppArmor limits shared-memory access to `/dev/shm/qb-*`. The image contains the USBGuard client; sudoers permits only `list-devices` and allow/block decisions for numeric device IDs of 1–10 digits, temporary or permanent. The manager runs with its mapped non-root host identity; its successful device changes are reported through Security Logging Manager, while Log Analysis selects only explicit authorization-denial audit records. |
 
@@ -321,12 +324,10 @@ image-local sudoers rules invoke the required privileged tools.
 
 Service Watchdog and Services Manager use the same short-lived root
 `setpriv` entrypoint and UID/GID transition capabilities, then execute their
-Go applications as their dedicated host identities. Their PAM account
-exceptions apply only to those service usernames; Watchdog's sudoers policy
-remains an exact unit allowlist, while Services Manager's wider policy is
-protected by its administrator-token and unit-name validation boundaries.
-Their Docker containers must not enable `no-new-privileges`, or the
-image-local sudo rules cannot perform the required transition.
+Go applications as their dedicated host identities. The systemd unit-file
+control helper is not a container: systemd starts it on demand for one socket
+request, verifies the connecting UID, and confines the two permitted
+unit-file verbs to validated `.service` names.
 
 ## Host identity and access
 
@@ -380,8 +381,8 @@ from an older installation may have the wrong owner.
 | System email notifier | `lite-nas-sys-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
 | Security email notifier | `lite-nas-sec-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-security` |
 | System Service Monitor | `lite-nas-system-service-monitor` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
-| Service Watchdog | `lite-nas-service-watchdog` | Primary service group; additional `lite-nas` and `lite-nas-security`; image-local PAM exception and exact-unit sudoers rules |
-| Services Manager | `lite-nas-services-manager` | Primary service group; additional `lite-nas`; image-local PAM exception and validated systemctl sudoers rules |
+| Service Watchdog | `lite-nas-service-watchdog` | Primary service group; additional `lite-nas` and `lite-nas-security`; host Polkit allows starting any valid `.service` unit, while Watchdog config limits normal recovery targets |
+| Services Manager | `lite-nas-services-manager` | Primary service group; additional `lite-nas`; host Polkit permits start/stop/restart, and its group owns the enable/disable helper socket |
 | System logging manager | `lite-nas-sys-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
 | Security logging manager | `lite-nas-sec-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-security` |
 | System Metrics | `lite-nas-system-metrics` | Primary service group; additional `lite-nas` |
@@ -395,9 +396,10 @@ For direct-running services, the `--user` option determines the service
 process identity inside the container. Watchdog and Services Manager instead
 start `/usr/bin/setpriv` as container root with only `SETUID` and `SETGID`,
 then drop to the generated host UID/GID and required groups before executing
-the application; their image-local sudoers rules need a setuid transition to
-systemctl. Setting systemd `User=` to the service name would instead change
-the Docker client's identity. It would require giving that host account Docker
+the application. Their systemd calls run as those mapped users through the
+public system bus; the manager's helper socket is owned by its primary group.
+Setting systemd `User=` to the service name would instead change the Docker
+client's identity. It would require giving that host account Docker
 socket access, which grants broad control over the host. `%U` in a system unit
 is the UID of the systemd manager, normally `0`, and does not refer to
 `User=`. Deployment therefore resolves the host IDs and writes them to the

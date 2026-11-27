@@ -50,6 +50,12 @@ func (execRunner) Output(ctx context.Context, name string, args ...string) ([]by
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
+// unitFileController executes the two unit-file operations that systemd's
+// Polkit API cannot distinguish from broader unit-file management actions.
+type unitFileController interface {
+	Control(context.Context, string, string) error
+}
+
 // commandJob joins one RPC callback to the single command worker.
 type commandJob struct {
 	ctx    context.Context
@@ -72,6 +78,7 @@ type manager struct {
 	client    messaging.Client
 	validator *validator.Validate
 	runner    commandRunner
+	unitFiles unitFileController
 	logger    sharedlogger.Logger
 	jobs      chan commandJob
 	ctx       context.Context
@@ -116,7 +123,8 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 	defer infra.Close()
 	service := &manager{
 		verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()),
-		runner: runner, logger: infra.Logger, jobs: make(chan commandJob, 32), ctx: ctx,
+		runner: runner, unitFiles: socketUnitFileController{}, logger: infra.Logger,
+		jobs: make(chan commandJob, 32), ctx: ctx,
 	}
 	if err := service.register(infra.Server); err != nil {
 		return err
@@ -283,12 +291,20 @@ func (m *manager) execute(job commandJob) commandResult {
 	defer cancel()
 	var output []byte
 	var err error
-	if job.action == "list-units" {
+	switch job.action {
+	case "list-units":
 		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", "list-units", "--all", "--type=service", "--no-legend", "--plain", "--no-pager")
-	} else if job.action == "list-unit-files" {
+	case "list-unit-files":
 		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", "list-unit-files", "--all", "--type=service", "--no-legend", "--plain", "--no-pager")
-	} else {
-		output, err = m.runner.Output(ctx, "/usr/bin/sudo", "-n", systemd.SystemctlBinary, "--system", job.action, "--", job.unit)
+	case "enable", "disable":
+		if m.unitFiles == nil {
+			return commandResult{err: fmt.Errorf("systemd unit-file control is unavailable")}
+		}
+		err = m.unitFiles.Control(ctx, job.action, job.unit)
+	case "start", "stop", "restart":
+		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", job.action, "--", job.unit)
+	default:
+		return commandResult{err: fmt.Errorf("unsupported systemd action")}
 	}
 	if err != nil {
 		return commandResult{err: fmt.Errorf("systemctl %s failed: %w", job.action, err)}

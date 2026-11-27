@@ -1,0 +1,27 @@
+polkit.addRule(function(action, subject) {
+    var actionId = "org.freedesktop.systemd1.manage-units";
+    var serviceUnitPattern = /^[A-Za-z0-9][A-Za-z0-9_.@:\\-]*\.service$/;
+    if (subject.user === "lite-nas-services-manager" &&
+        action.id === actionId) {
+        var managerUnit = action.lookup("unit");
+        var managerVerb = action.lookup("verb");
+        if (typeof managerUnit === "string" &&
+            managerUnit.length <= 256 &&
+            serviceUnitPattern.test(managerUnit) &&
+            ["start", "stop", "restart"].indexOf(managerVerb) !== -1) {
+            return polkit.Result.YES;
+        }
+    }
+
+    if (subject.user === "lite-nas-service-watchdog" &&
+        action.id === actionId &&
+        action.lookup("verb") === "start") {
+        var watchdogUnit = action.lookup("unit");
+        if (typeof watchdogUnit === "string" &&
+            watchdogUnit.length <= 256 &&
+            serviceUnitPattern.test(watchdogUnit)) {
+            return polkit.Result.YES;
+        }
+    }
+    return polkit.Result.NOT_HANDLED;
+});

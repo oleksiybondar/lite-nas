@@ -20,6 +20,20 @@ type warningCaptureLogger struct {
 	warnings []string
 }
 
+// recordingUnitFileController captures host helper requests for command tests.
+type recordingUnitFileController struct {
+	action string
+	unit   string
+	err    error
+}
+
+// Control records one operation requested through the host unit-file helper.
+func (c *recordingUnitFileController) Control(_ context.Context, action, unit string) error {
+	c.action = action
+	c.unit = unit
+	return c.err
+}
+
 // Warn records a warning message without formatting it through the no-op logger.
 func (l *warningCaptureLogger) Warn(message string, _ ...any) {
 	l.warnings = append(l.warnings, message)
@@ -32,7 +46,8 @@ func newTestManager(t *testing.T, roles []string) (*manager, string) {
 	return &manager{
 		verifier: verifier, client: &messagingtest.RecordingClient{AuthUsername: "tester"},
 		validator: validator.New(validator.WithRequiredStructEnabled()), runner: &hostcommandtest.RecordingRunner{},
-		logger: &warningCaptureLogger{Logger: sharedlogger.NewNop()}, jobs: make(chan commandJob, 1), ctx: context.Background(),
+		unitFiles: &recordingUnitFileController{},
+		logger:    &warningCaptureLogger{Logger: sharedlogger.NewNop()}, jobs: make(chan commandJob, 1), ctx: context.Background(),
 	}, token
 }
 
@@ -89,13 +104,23 @@ func TestActionRejectsTokenDeniedByAuth(t *testing.T) {
 }
 
 // Requirements: services-manager/FR-002, services-manager/IR-001.
-func TestExecuteUsesFixedSudoCommand(t *testing.T) {
+func TestExecuteUsesDirectSystemctlCommand(t *testing.T) {
 	m, _ := newTestManager(t, []string{"admin"})
 	runner := m.runner.(*hostcommandtest.RecordingRunner)
 	m.execute(commandJob{ctx: context.Background(), action: "restart", unit: "ssh.service"})
-	want := []string{"-n", "/usr/bin/systemctl", "--system", "restart", "--", "ssh.service"}
-	if runner.Name != "/usr/bin/sudo" || !reflect.DeepEqual(runner.Args, want) {
+	want := []string{"--system", "restart", "--", "ssh.service"}
+	if runner.Name != "/usr/bin/systemctl" || !reflect.DeepEqual(runner.Args, want) {
 		t.Fatalf("command = %q %v", runner.Name, runner.Args)
+	}
+}
+
+// Requirements: services-manager/FR-002, services-manager/IR-001.
+func TestExecuteUsesHostHelperForEnable(t *testing.T) {
+	m, _ := newTestManager(t, []string{"admin"})
+	controller := m.unitFiles.(*recordingUnitFileController)
+	m.execute(commandJob{ctx: context.Background(), action: "enable", unit: "ssh.service"})
+	if controller.action != "enable" || controller.unit != "ssh.service" {
+		t.Fatalf("helper request = %q %q", controller.action, controller.unit)
 	}
 }
 

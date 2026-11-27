@@ -136,6 +136,7 @@ assert_cmd "package depends on aide" assert_depends_contains "aide"
 assert_cmd "package depends on ClamAV" assert_depends_contains "clamav"
 assert_cmd "package depends on USBGuard" assert_depends_contains "usbguard"
 assert_cmd "package depends on rsyslog" assert_depends_contains "rsyslog"
+assert_cmd "package depends on Polkit" assert_depends_contains "polkitd"
 assert_cmd "package includes postinst maintainer script" test -f "$package_control/postinst"
 assert_cmd "postinst invokes package runtime" grep -Fq "\"\$DEPLOY_RUNTIME_SCRIPT\" --mode \"\$mode\" \"\$@\"" "$package_control/postinst"
 
@@ -209,6 +210,12 @@ for service in system-service-monitor service-watchdog services-manager; do
 		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" '--userns host'
 	assert_cmd "$service unit uses container AppArmor profile" \
 		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" "--security-opt=apparmor=lite-nas-$service-container"
+	assert_cmd "$service unit mounts host systemd boot marker read-only" \
+		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" \
+		'--volume /run/systemd/system:/run/systemd/system:ro'
+	assert_cmd "$service AppArmor profile permits systemd boot marker access" \
+		assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-$service-container" \
+		'/run/systemd/system/ r,'
 	assert_cmd "$service identity backup target packaged" \
 		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$service.conf" "path=/etc/lite-nas/$service.env"
 	assert_cmd "$service Log Analysis rules packaged" \
@@ -221,6 +228,12 @@ for service in system-service-monitor service-watchdog services-manager; do
 		assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" "/var/log/lite-nas/$service.log r,"
 	assert_cmd "$service host executable omitted" assert_file_absent "usr/libexec/lite-nas/$service"
 done
+assert_cmd "system-service-monitor can execute systemctl" \
+	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-system-service-monitor-container" \
+	'/usr/bin/systemctl ix,'
+assert_cmd "services-manager can subscribe to RPC reply inboxes" \
+	assert_file_contains "$packaged_config_root/nats-server/authorization.conf" \
+	'subscribe: ["_INBOX.>", "services-manager.rpc.list", "services-manager.rpc.start", "services-manager.rpc.stop", "services-manager.rpc.restart", "services-manager.rpc.enable", "services-manager.rpc.disable"]'
 assert_cmd "Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/common.json"
 assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/migrate-rule-dropins.py
 assert_cmd "Log Analysis container owns its ingress socket" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_SOCKET_PATH=/run/lite-nas-log-analysis/rsyslog.sock'
@@ -246,6 +259,31 @@ assert_cmd "Services Manager legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-services-manager"
 assert_cmd "Watchdog legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
+assert_cmd "systemd unit-file control socket packaged" \
+	assert_file "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control.socket"
+assert_cmd "systemd unit-file control service packaged" \
+	assert_file "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control@.service"
+assert_cmd "systemd unit-file control AppArmor profile packaged" \
+	assert_file "$packaged_config_root/apparmor.d/lite-nas-systemd-unit-file-control"
+assert_cmd "systemd unit-file helper source packaged" \
+	assert_file usr/libexec/lite-nas/scripts/helpers/systemd-unit-file-control.py
+assert_cmd "systemd Polkit policy packaged" \
+	assert_file "$packaged_config_root/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
+assert_cmd "manager deploy installs host unit-file helper" \
+	assert_file_contains usr/libexec/lite-nas/scripts/deploy/systemd-management-services.sh \
+	"0755 \"\$helper_source\" /usr/libexec/lite-nas/systemd-unit-file-control.py"
+assert_cmd "manager deploy installs packaged Polkit policy" \
+	assert_file_contains usr/libexec/lite-nas/scripts/deploy/systemd-management-services.sh \
+	"/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
+assert_cmd "manager unit requires helper socket" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-services-manager.service" \
+	"lite-nas-systemd-unit-file-control.socket"
+assert_cmd "Services Manager backup covers helper socket unit" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/services-manager.conf" \
+	"path=/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
+assert_cmd "privilege backup covers installed Polkit rules" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/privilege-policy.conf" \
+	"path=/etc/polkit-1/rules.d"
 for legacy_profile in service-watchdog services-manager system-service-monitor; do
 	assert_cmd "$legacy_profile host AppArmor profile omitted" \
 		assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$legacy_profile"

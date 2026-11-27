@@ -47,9 +47,10 @@ The Watchdog's protected list is independent of the Service Monitor list. It inc
 `service-watchdog.conf`, including Network Security. It attempts recovery after systemd has left the unit
 inactive, including a manual stop.
 It reports unexpected enablement changes. Its systemd unit is ordered after every protected unit, so systemd
-stops Watchdog first during normal shutdown and reboot. Watchdog never changes enablement. Sudo allows only
-`systemctl start` of the exact configured default units; changing the config alone cannot widen the privilege
-list.
+stops Watchdog first during normal shutdown and reboot. Watchdog never changes enablement. Host Polkit allows
+Watchdog to start any syntactically valid `.service` unit, so production can add recoverable units without
+changing the rule. The Watchdog process itself requests recovery only for units configured with `recover=true`.
+This is a broader host permission if the Watchdog process or account is compromised.
 
 Mount Monitor's `[mounts] excluded_mount_prefixes` is a comma-separated list of
 absolute, clean directory paths. A path and all mounts beneath it are omitted
@@ -323,7 +324,7 @@ Historical event IDs remain unchanged.
 
 `deploy-all.sh`, individual `deploy-<service>.sh` entrypoints, and the single `lite-nas` Debian package install
 the binaries, NATS and auth identity certificates, dedicated users, systemd units, AppArmor profiles, and the
-exact Watchdog sudoers drop-in. ClamAV and USBGuard are package dependencies because the default deployment
+packaged systemd Polkit policy. ClamAV, Polkit, and USBGuard are package dependencies because the default deployment
 enables Antivirus and protects USBGuard. Service `.conf` files and the live Log Analysis rules preserve
 administrator edits across local deploys and Debian package upgrades. The packaged default is
 `configs/etc/lite-nas/log-analysis/rules.d`; the active rules are
@@ -391,9 +392,18 @@ sending updater output to the systemd journal. Its AppArmor profile allows the
 logger to lock `/dev/null` during initialization.
 The packaged profile is installed and reloaded during deployment.
 
-Change service settings under `/etc/lite-nas/`, then restart that unit. For Watchdog policy changes, keep
-`docker/service-watchdog/sudoers.d/lite-nas-service-watchdog` aligned with the configured unit allowlist; the image
-build validates the image-local policy with `visudo`. Review `journalctl -u lite-nas-<service>` and
+The Services Manager runs start/stop/restart requests as its mapped non-root user over the host system bus.
+Enable/disable requests use a socket-activated host helper, which accepts only the Services Manager UID and
+validated `.service` names and invokes only those two systemctl verbs. The helper is protected by its own
+AppArmor profile and a hardened systemd template unit. It does not expose `/run/systemd/private` to the manager
+container. Polkit grants Services Manager only start/stop/restart and grants Watchdog only start for syntactically
+valid `.service` units. Watchdog's own configuration still determines which services it normally attempts to
+recover; its broader Polkit permission is a compromise-impact tradeoff that avoids deployment-time policy
+generation when adding services.
+
+Change service settings under `/etc/lite-nas/`, then restart that unit. Watchdog recovery-policy changes require
+updating its configuration and restarting Watchdog; the Polkit rule does not need regeneration.
+Review `journalctl -u lite-nas-<service>` and
 `/var/log/lite-nas/<service>.log` for queue,
 probe, scan, and delivery failures. `systemctl is-active` and `systemctl is-enabled` show current state; service
 state events are observations rather than proof of a human action. Rollback uses the previous single package and

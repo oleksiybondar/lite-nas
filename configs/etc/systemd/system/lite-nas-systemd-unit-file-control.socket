@@ -1,0 +1,14 @@
+[Unit]
+Description=LiteNAS systemd unit-file control socket
+
+[Socket]
+ListenStream=/run/lite-nas-systemd-unit-file-control.sock
+SocketUser=root
+SocketGroup=lite-nas-services-manager
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

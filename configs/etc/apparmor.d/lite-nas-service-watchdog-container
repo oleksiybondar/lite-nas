@@ -6,34 +6,18 @@ profile lite-nas-service-watchdog-container flags=(attach_disconnected,mediate_d
   include <abstractions/lite-nas-go-base>
   include <abstractions/lite-nas-nats-client>
   include <abstractions/lite-nas-auth-client>
-  include <abstractions/authentication>
 
   capability setuid,
   capability setgid,
 
   /usr/libexec/lite-nas/service-watchdog ix,
   /usr/bin/setpriv ix,
-  /usr/bin/sudo ix,
-  /usr/bin/sudo.ws ix,
   /usr/bin/systemctl ix,
   /etc/lite-nas/service-watchdog.conf r,
   /var/log/service-watchdog.log rw,
   /etc/passwd r,
   /etc/group r,
-  /etc/sudo.conf r,
-  /etc/sudoers r,
-  /etc/sudoers.d/ r,
-  /etc/sudoers.d/lite-nas-service-watchdog r,
-  /etc/pam.d/sudo r,
-  /etc/pam.d/other r,
-  /etc/pam.d/common-* r,
-  /etc/login.defs r,
-  /usr/lib/sudo/** mr,
-  /usr/libexec/sudo/** mr,
-  /run/sudo/** rwk,
-  /var/db/sudo/** rwk,
-  /var/lib/sudo/** rwk,
-  /run/systemd/private rw,
+  /run/systemd/system/ r,
   /run/dbus/system_bus_socket rw,
   dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),
 

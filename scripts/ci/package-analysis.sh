@@ -81,6 +81,8 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-system-service-monitor.service "$systemd_root/etc/systemd/system/lite-nas-system-service-monitor.service"
 	cp configs/etc/systemd/system/lite-nas-service-watchdog.service "$systemd_root/etc/systemd/system/lite-nas-service-watchdog.service"
 	cp configs/etc/systemd/system/lite-nas-services-manager.service "$systemd_root/etc/systemd/system/lite-nas-services-manager.service"
+	cp configs/etc/systemd/system/lite-nas-systemd-unit-file-control@.service "$systemd_root/etc/systemd/system/lite-nas-systemd-unit-file-control@.service"
+	cp configs/etc/systemd/system/lite-nas-systemd-unit-file-control.socket "$systemd_root/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
 	cp configs/etc/systemd/system/lite-nas-session-manager.service "$systemd_root/etc/systemd/system/lite-nas-session-manager.service"
 	cp configs/etc/systemd/system/lite-nas-journal-manager.service "$systemd_root/etc/systemd/system/lite-nas-journal-manager.service"
 	cp configs/etc/systemd/system/lite-nas-usb-manager.service "$systemd_root/etc/systemd/system/lite-nas-usb-manager.service"
@@ -89,7 +91,7 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation systemd-unit-file-control.py; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -98,6 +100,8 @@ create_systemd_validation_root() {
 	chmod 0755 "$systemd_root/usr/bin/true"
 	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/docker"
 	chmod 0755 "$systemd_root/usr/bin/docker"
+	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/python3"
+	chmod 0755 "$systemd_root/usr/bin/python3"
 	printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/bin/test"
 	chmod 0755 "$systemd_root/usr/bin/test"
 
@@ -130,7 +134,7 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 	done
 	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
 		lite-nas-system-service-monitor-container lite-nas-service-watchdog-container \
-		lite-nas-services-manager-container; do
+		lite-nas-services-manager-container lite-nas-systemd-unit-file-control; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/$profile"
@@ -150,7 +154,6 @@ log.popTask
 
 log.pushTask "Validating Watchdog recovery and shutdown policy"
 watchdog_config="configs/etc/lite-nas/service-watchdog.conf"
-watchdog_sudoers="docker/service-watchdog/sudoers.d/lite-nas-service-watchdog"
 watchdog_unit="configs/etc/systemd/system/lite-nas-service-watchdog.service"
 IFS=, read -r -a protected_units <<<"$(sed -n 's/^units=//p' "$watchdog_config")"
 if [ "${#protected_units[@]}" -eq 0 ]; then
@@ -159,28 +162,26 @@ if [ "${#protected_units[@]}" -eq 0 ]; then
 fi
 watchdog_after="$(sed -n 's/^After=//p' "$watchdog_unit")"
 for protected_unit in "${protected_units[@]}"; do
-	if ! grep -Fxq "lite-nas-service-watchdog ALL=(root) NOPASSWD: /usr/bin/systemctl start $protected_unit" "$watchdog_sudoers"; then
-		log.error "Watchdog sudoers is missing exact unit: $protected_unit"
-		exit 1
-	fi
 	if [[ " $watchdog_after " != *" $protected_unit "* ]]; then
 		log.error "Watchdog shutdown ordering is missing unit: $protected_unit"
 		exit 1
 	fi
 done
-if [ "$(wc -l <"$watchdog_sudoers")" -ne "${#protected_units[@]}" ]; then
-	log.error "Watchdog sudoers contains an unexpected command"
-	exit 1
-fi
-services_manager_sudoers="docker/services-manager/sudoers.d/lite-nas-services-manager"
-for action in start stop restart enable disable; do
-	if ! grep -Fxq "lite-nas-services-manager ALL=(root) NOPASSWD: /usr/bin/systemctl --system $action -- *" "$services_manager_sudoers"; then
-		log.error "Services Manager sudoers is missing action: $action"
+(
+	polkit_policy="configs/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
+	if [ ! -f "$polkit_policy" ]; then
+		log.error "Packaged systemd Polkit policy is missing"
 		exit 1
 	fi
-done
-if [ "$(wc -l <"$services_manager_sudoers")" -ne 5 ]; then
-	log.error "Services Manager sudoers contains an unexpected command"
+	grep -Fq '["start", "stop", "restart"]' "$polkit_policy"
+	if grep -Fq 'manage-unit-files' "$polkit_policy"; then
+		log.error "Polkit policy grants the broader manage-unit-files action"
+		exit 1
+	fi
+	python3 scripts/deploy/test_systemd_polkit_rules.py
+)
+if grep -q 'sudo' docker/services-manager/Dockerfile docker/service-watchdog/Dockerfile; then
+	log.error "System management images must not retain sudo policy"
 	exit 1
 fi
 log.popTask
@@ -246,6 +247,8 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 		lite-nas-system-service-monitor.service \
 		lite-nas-service-watchdog.service \
 		lite-nas-services-manager.service \
+		lite-nas-systemd-unit-file-control@.service \
+		lite-nas-systemd-unit-file-control.socket \
 		lite-nas-session-manager.service \
 		lite-nas-journal-manager.service \
 		lite-nas-usb-manager.service \
