@@ -68,7 +68,10 @@ func TestRegisterBindsAllRPCSubjects(t *testing.T) {
 		got = append(got, subject)
 	}
 	sort.Strings(got)
-	want := []string{contract.DisableSubject, contract.EnableSubject, contract.ListSubject, contract.RestartSubject, contract.StartSubject, contract.StopSubject}
+	want := []string{
+		contract.DisableSubject, contract.EnableSubject, contract.ListSubject, contract.RestartSubject,
+		contract.StartSubject, contract.StopSubject, contract.WatchdogGetSubject, contract.WatchdogUpdateSubject,
+	}
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("subjects = %v", got)

@@ -32,6 +32,17 @@ func ValidUnitName(unit string) bool {
 	return len(unit) >= 9 && len(unit) <= 256 && unitNamePattern.MatchString(unit)
 }
 
+// ValidEnablementState accepts states returned by systemctl is-enabled.
+func ValidEnablementState(state string) bool {
+	switch state {
+	case "enabled", "enabled-runtime", "linked", "linked-runtime", "alias", "static", "indirect",
+		"generated", "transient", "disabled", "masked", "masked-runtime":
+		return true
+	default:
+		return false
+	}
+}
+
 // ProbeUnit runs a fixed unprivileged systemctl command with a validated unit
 // operand. No shell or sudo is involved in the observation path.
 func ProbeUnit(ctx context.Context, unit string) (UnitState, error) {

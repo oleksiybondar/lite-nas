@@ -24,6 +24,16 @@ func (s *managementServiceContractStub) Action(_ context.Context, token, _, _ st
 	return nil
 }
 
+func (s *managementServiceContractStub) GetWatchdogTargets(_ context.Context, token string) ([]servicecontract.WatchdogTarget, error) {
+	s.token = token
+	return []servicecontract.WatchdogTarget{{Unit: "ssh.service", DesiredState: "running"}}, nil
+}
+
+func (s *managementServiceContractStub) UpdateWatchdogTargets(_ context.Context, token string, _ []servicecontract.WatchdogTarget) error {
+	s.token = token
+	return nil
+}
+
 type managementSessionContractStub struct{ token string }
 
 func (s *managementSessionContractStub) List(_ context.Context, token string) ([]sessioncontract.Session, error) {
@@ -83,6 +93,18 @@ func TestManagementControllersForwardAccessToken(t *testing.T) {
 		{"service disable", func() (string, error) {
 			s := &managementServiceContractStub{}
 			_, err := NewServicesManagementController(s).Disable(ctx, &management.ServiceActionInput{Unit: "ssh.service"})
+			return s.token, err
+		}},
+		{"Watchdog target list", func() (string, error) {
+			s := &managementServiceContractStub{}
+			_, err := NewServicesManagementController(s).GetWatchdogTargets(ctx, &management.ListInput{})
+			return s.token, err
+		}},
+		{"Watchdog target update", func() (string, error) {
+			s := &managementServiceContractStub{}
+			input := &management.WatchdogTargetsInput{}
+			input.Body.Targets = []management.WatchdogTarget{{Unit: "ssh.service", DesiredState: "stopped"}}
+			_, err := NewServicesManagementController(s).UpdateWatchdogTargets(ctx, input)
 			return s.token, err
 		}},
 		{"sessions list", func() (string, error) {

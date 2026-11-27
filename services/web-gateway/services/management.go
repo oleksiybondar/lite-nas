@@ -17,6 +17,8 @@ var ErrManagementActionFailed = errors.New("management action not completed")
 type ServicesManagementService interface {
 	List(context.Context, string) ([]servicecontract.Service, error)
 	Action(context.Context, string, string, string) error
+	GetWatchdogTargets(context.Context, string) ([]servicecontract.WatchdogTarget, error)
+	UpdateWatchdogTargets(context.Context, string, []servicecontract.WatchdogTarget) error
 }
 
 // SessionsManagementService provides authenticated host session inventory and commands.
@@ -68,6 +70,27 @@ func (s servicesManagementService) Action(ctx context.Context, token, unit, acti
 	}
 	var response servicecontract.ActionResponse
 	if err := s.client.Request(ctx, subject, servicecontract.ActionRequest{AccessToken: token, Unit: unit}, &response); err != nil {
+		return err
+	}
+	if !response.Completed {
+		return ErrManagementActionFailed
+	}
+	return nil
+}
+
+// GetWatchdogTargets reads the persisted service-monitoring policy using the caller's token.
+func (s servicesManagementService) GetWatchdogTargets(ctx context.Context, token string) ([]servicecontract.WatchdogTarget, error) {
+	var response servicecontract.WatchdogTargetsResponse
+	err := s.client.Request(ctx, servicecontract.WatchdogGetSubject,
+		servicecontract.WatchdogGetRequest{AccessToken: token}, &response)
+	return response.Targets, err
+}
+
+// UpdateWatchdogTargets replaces the complete policy and requires host confirmation.
+func (s servicesManagementService) UpdateWatchdogTargets(ctx context.Context, token string, targets []servicecontract.WatchdogTarget) error {
+	var response servicecontract.ActionResponse
+	if err := s.client.Request(ctx, servicecontract.WatchdogUpdateSubject,
+		servicecontract.WatchdogUpdateRequest{AccessToken: token, Targets: targets}, &response); err != nil {
 		return err
 	}
 	if !response.Completed {

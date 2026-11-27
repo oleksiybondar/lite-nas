@@ -1,4 +1,5 @@
 import { OperationalSafetyAutomationPage } from "@pages/OperationalSafetyAutomationPage";
+import { ServiceMonitoringPage } from "@pages/ServiceMonitoringPage";
 import { SystemLandingPage } from "@pages/SystemLandingPage";
 import { performanceRoutes } from "@routes/system/performance-routes";
 import { processesRoutes } from "@routes/system/processes-routes";
@@ -17,5 +18,6 @@ export const systemRoutes: RouteObject[] = [
   ...processesRoutes,
   { element: <Navigate replace to="/containers" />, path: "/system/containers" },
   ...sensorsRoutes,
+  { element: <ServiceMonitoringPage />, path: "/system/service-monitoring" },
   { element: <OperationalSafetyAutomationPage />, path: "/system/automation" },
 ];

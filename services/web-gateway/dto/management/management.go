@@ -31,6 +31,21 @@ type USBDeviceActionInput struct {
 	}
 }
 
+// WatchdogTargetsInput replaces the complete runtime-monitoring policy.
+type WatchdogTargetsInput struct {
+	Body struct {
+		Targets []WatchdogTarget `json:"targets" maxItems:"32" doc:"Complete replacement list; an empty list disables service monitoring."`
+	}
+}
+
+// WatchdogTarget describes a monitored unit's desired runtime and recovery policy.
+type WatchdogTarget struct {
+	Unit               string `json:"unit" required:"true" minLength:"9" maxLength:"256" pattern:"^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$" doc:"Systemd service unit selected from the service inventory."`
+	DesiredState       string `json:"desired_state" required:"true" enum:"running,stopped" doc:"Runtime state the Watchdog must maintain."`
+	ExpectedEnablement string `json:"expected_enablement,omitempty" enum:"enabled,enabled-runtime,linked,linked-runtime,alias,static,indirect,generated,transient,disabled,masked,masked-runtime" doc:"Existing systemd boot-enablement expectation, when configured."`
+	Recover            bool   `json:"recover" doc:"Whether Watchdog should immediately try to restore the desired runtime state."`
+}
+
 // Service describes one systemd system unit in the browser API.
 type Service struct {
 	Name         string `json:"name" doc:"Systemd unit name ending in .service."`
@@ -68,6 +83,15 @@ type ServicesBody struct {
 	Data []Service `json:"data" doc:"Loaded and installed system service units."`
 }
 
+// WatchdogTargetsOutput returns the current persisted runtime-monitoring policy.
+type WatchdogTargetsOutput struct{ Body WatchdogTargetsBody }
+
+// WatchdogTargetsBody contains monitored services and common response metadata.
+type WatchdogTargetsBody struct {
+	dto.ResponseMeta
+	Data []WatchdogTarget `json:"data" doc:"Complete Watchdog runtime-monitoring policy."`
+}
+
 // SessionsOutput returns the current host login sessions.
 type SessionsOutput struct{ Body SessionsBody }
 
@@ -98,6 +122,18 @@ type ManagementActionBody struct {
 // NewServicesBody wraps an inventory with success metadata.
 func NewServicesBody(items []servicecontract.Service) ServicesBody {
 	return ServicesBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: mapServices(items)}
+}
+
+// NewWatchdogTargetsBody wraps a target list with success metadata.
+func NewWatchdogTargetsBody(items []servicecontract.WatchdogTarget) WatchdogTargetsBody {
+	result := make([]WatchdogTarget, 0, len(items))
+	for _, item := range items {
+		result = append(result, WatchdogTarget{
+			Unit: item.Unit, DesiredState: item.DesiredState,
+			ExpectedEnablement: item.ExpectedEnablement, Recover: item.Recover,
+		})
+	}
+	return WatchdogTargetsBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: result}
 }
 
 // NewSessionsBody wraps an inventory with success metadata.

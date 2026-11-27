@@ -54,6 +54,8 @@ func mountManagementRouters(api huma.API, controllers modules.Controllers, authe
 	services.UseMiddleware(middlewares.RequireAdministrator(api))
 	service := controllers.ServicesManagement
 	huma.Register(services, managementOperation("services-list", http.MethodGet, "", "List system services", "Returns loaded and installed systemd system units with their load, active, enablement, and preset states. Requires an administrator-equivalent access token."), service.List)
+	huma.Register(services, managementOperation("services-watchdog-targets-get", http.MethodGet, "/watchdog", "List monitored services", "Returns the Watchdog runtime-state and recovery policy for all monitored system services."), service.GetWatchdogTargets)
+	huma.Register(services, managementOperation("services-watchdog-targets-update", http.MethodPut, "/watchdog", "Update monitored services", "Replaces the complete Watchdog policy, persists it on the host, and restarts Watchdog to apply it."), service.UpdateWatchdogTargets)
 	huma.Register(services, managementOperation("services-start", http.MethodPost, "/{unit}/start", "Start system service", "Starts the specified systemd system service unit. The unit must have a .service suffix. Requires an administrator-equivalent access token."), service.Start)
 	huma.Register(services, managementOperation("services-stop", http.MethodPost, "/{unit}/stop", "Stop system service", "Stops the specified systemd system service unit. Requires an administrator-equivalent access token."), service.Stop)
 	huma.Register(services, managementOperation("services-restart", http.MethodPost, "/{unit}/restart", "Restart system service", "Restarts the specified systemd system service unit. Requires an administrator-equivalent access token."), service.Restart)

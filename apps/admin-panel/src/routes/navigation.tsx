@@ -354,6 +354,11 @@ const buildSystemNavigationItem = (
       ...(isAdmin?.()
         ? [
             {
+              icon: <MonitorHeartRoundedIcon />,
+              path: "/system/service-monitoring",
+              title: "Service monitoring",
+            },
+            {
               icon: <PrecisionManufacturingIcon />,
               path: "/system/automation",
               title: "Automation",

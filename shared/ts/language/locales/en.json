@@ -271,6 +271,33 @@
       "available": "Yes",
       "unavailable": "No"
     },
+    "watchdog": {
+      "title": "Service monitoring",
+      "summary": "Choose services and the runtime state Watchdog should maintain. Applying changes saves the full list and restarts Watchdog.",
+      "adminRequired": "Administrator access is required to manage monitored services.",
+      "loading": "Loading service inventory and Watchdog policy…",
+      "loadFailed": "Could not load the service inventory or Watchdog policy.",
+      "saveFailed": "Could not save the monitoring policy or confirm the Watchdog restart.",
+      "saved": "Monitoring policy saved and Watchdog restarted.",
+      "addTitle": "Add a service",
+      "service": "Service",
+      "description": "Description",
+      "desiredState": "Desired runtime state",
+      "running": "Running",
+      "stopped": "Stopped",
+      "chooseState": "Choose a state",
+      "recovery": "Automatic recovery",
+      "chooseRecovery": "Choose recovery behavior",
+      "recoveryEnabled": "Enabled — correct mismatches",
+      "recoveryDisabled": "Disabled — alert only",
+      "noAvailableServices": "No unmonitored services are available.",
+      "add": "Add",
+      "remove": "Remove",
+      "actions": "Actions",
+      "noTargets": "No services are monitored. Add a service to begin.",
+      "apply": "Apply and restart Watchdog",
+      "applying": "Saving and restarting…"
+    },
     "telemetry": {
       "process": {
         "title": "Processes snapshot",
@@ -1453,7 +1480,8 @@
     "Integrity": "Integrity",
     "Automation": "Automation",
     "Antivirus": "Antivirus",
-    "USBDevices": "USB devices"
+    "USBDevices": "USB devices",
+    "Service monitoring": "Service monitoring"
   },
   "profile": {
     "preferences": "Preferences",

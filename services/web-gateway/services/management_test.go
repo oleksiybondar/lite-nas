@@ -89,6 +89,42 @@ func TestManagementListsForwardToken(t *testing.T) {
 	})
 }
 
+// Requirements: services-manager/FR-003, web-gateway/FR-003.
+func TestWatchdogTargetRPCSubjects(t *testing.T) {
+	target := servicecontract.WatchdogTarget{
+		Unit: "ssh.service", DesiredState: "running", ExpectedEnablement: "enabled", Recover: true,
+	}
+	t.Run("get", func(t *testing.T) {
+		client := &alertsClientStub{requestFunc: func(_ context.Context, _ string, request, reply any) error {
+			if request.(servicecontract.WatchdogGetRequest).AccessToken != "token" {
+				t.Fatal("wrong token")
+			}
+			reply.(*servicecontract.WatchdogTargetsResponse).Targets = []servicecontract.WatchdogTarget{target}
+			return nil
+		}}
+		items, err := NewServicesManagementService(client).GetWatchdogTargets(context.Background(), "token")
+		if err != nil || len(items) != 1 || client.subject != servicecontract.WatchdogGetSubject {
+			t.Fatalf("targets=%v subject=%q error=%v", items, client.subject, err)
+		}
+	})
+	t.Run("update", func(t *testing.T) {
+		client := &alertsClientStub{requestFunc: func(_ context.Context, _ string, request, reply any) error {
+			actual := request.(servicecontract.WatchdogUpdateRequest)
+			if actual.AccessToken != "token" || len(actual.Targets) != 1 || actual.Targets[0] != target {
+				t.Fatalf("request=%#v", actual)
+			}
+			reply.(*servicecontract.ActionResponse).Completed = true
+			return nil
+		}}
+		if err := NewServicesManagementService(client).UpdateWatchdogTargets(context.Background(), "token", []servicecontract.WatchdogTarget{target}); err != nil {
+			t.Fatal(err)
+		}
+		if client.subject != servicecontract.WatchdogUpdateSubject {
+			t.Fatalf("subject=%q", client.subject)
+		}
+	})
+}
+
 // Requirements: web-gateway/FR-003.
 func TestManagementRejectsUnconfirmedAction(t *testing.T) {
 	client := &alertsClientStub{}
