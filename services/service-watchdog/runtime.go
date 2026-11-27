@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	loggingcontract "lite-nas/shared/contracts/loggingmanager"
 	securitycontract "lite-nas/shared/contracts/securityloggingmanager"
 	servicecontract "lite-nas/shared/contracts/servicemonitor"
+	"lite-nas/shared/eventmanager"
 	"lite-nas/shared/fileio"
 	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/loggingmanager/enum"
@@ -29,20 +28,25 @@ import (
 )
 
 const (
-	packagedWatchdogConfig = "/etc/lite-nas/service-watchdog.conf"
-	maxServiceEventBytes   = 8 * 1024
+	packagedWatchdogConfig    = "/etc/lite-nas/service-watchdog.conf"
+	maxServiceEventBytes      = 8 * 1024
+	normalizationStablePeriod = 30 * time.Second
 )
 
 // recoveryIntent is sent only after an authoritative probe and a configured
 // unit allowlist check. It cannot be constructed from NATS payload alone.
-type recoveryIntent struct{ unit string }
+type recoveryIntent struct {
+	unit   string
+	action string
+}
 
 // recoveryResult reports the command and verification outcome to the owner of
 // Watchdog's per-unit backoff and incident state.
 type recoveryResult struct {
-	unit  string
-	state systemd.UnitState
-	err   error
+	unit   string
+	action string
+	state  systemd.UnitState
+	err    error
 }
 
 // systemdCommandRunner runs a fixed systemctl argument list as the service user.
@@ -64,10 +68,11 @@ func (execSystemdCommandRunner) Run(ctx context.Context, args ...string) error {
 // securityEffect is a typed logging-manager lifecycle operation.
 type securityEffect struct {
 	unit      protectedUnit
+	eventID   string
 	kind      string
 	operation string
 	message   string
-	attempts  int
+	count     int
 }
 
 // run starts validated NATS, reconciliation, recovery and reporter workers.
@@ -116,6 +121,10 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	normalizationTimer, normalizationTicks, err := workers.NewPollingTimerWorker(cfg.PollInterval, 1)
+	if err != nil {
+		return err
+	}
 	recoveryJobs := make(chan recoveryIntent, 16)
 	recoveryResults := make(chan recoveryResult, 16)
 	effects := make(chan securityEffect, 32)
@@ -125,7 +134,9 @@ func run(ctx context.Context) error {
 		recoverServices(workerCtx, cfg, recoveryJobs, recoveryResults, execSystemdCommandRunner{})
 	}).Start(ctx)
 	workers.NewBaseWorker(func(workerCtx context.Context) {
-		coordinateWatchdog(workerCtx, cfg, ticks, notifications, recoveryJobs, recoveryResults, effects, infra.Logger)
+		eventIDs := eventmanager.NewManager(uint64(time.Now().UnixNano()))
+		coordinateWatchdog(workerCtx, cfg, ticks, normalizationTicks, notifications, recoveryJobs,
+			recoveryResults, effects, eventIDs, infra.Logger)
 		close(coordinatorDone)
 	}).Start(ctx)
 	operatorClient := loggingmanagerauth.NewClient(infra.Client, infra.AuthTokenManager, loggingmanagerauth.InjectAlertAccessToken)
@@ -134,6 +145,7 @@ func run(ctx context.Context) error {
 		close(reporterDone)
 	}).Start(ctx)
 	timer.Start(ctx)
+	normalizationTimer.Start(ctx)
 	<-ctx.Done()
 	if err := server.Drain(); err != nil {
 		infra.Logger.Error("watchdog NATS drain failed", "error", err)
@@ -171,8 +183,10 @@ func decodeServiceEvent(envelope messaging.Envelope, validate *validator.Validat
 // coordinateWatchdog owns all mutable recovery and incident state. NATS
 // messages only request an early authoritative check; ticks reconcile all
 // protected units even if notifications were missed.
-func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks <-chan struct{}, notifications <-chan servicecontract.StateEvent,
-	recoveryJobs chan<- recoveryIntent, recoveryResults <-chan recoveryResult, effects chan<- securityEffect, log sharedlogger.Logger,
+func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks, normalizationTicks <-chan struct{},
+	notifications <-chan servicecontract.StateEvent, recoveryJobs chan<- recoveryIntent,
+	recoveryResults <-chan recoveryResult, effects chan<- securityEffect, eventIDs *eventmanager.Manager,
+	log sharedlogger.Logger,
 ) {
 	defer close(effects)
 	progress := make(map[string]unitProgress, len(cfg.Units))
@@ -188,34 +202,27 @@ func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks <-chan st
 			return
 		case <-ticks:
 			for _, unit := range cfg.Units {
-				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, log)
+				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, eventIDs, log)
 			}
+		case <-normalizationTicks:
+			normalizeStableIncidents(ctx, cfg, progress, effects, log, time.Now())
 		case event, ok := <-notifications:
 			if !ok {
 				notifications = nil
 				continue
 			}
 			if unit, protected := cfg.Units[event.Unit]; protected {
-				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, log)
+				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, eventIDs, log)
 			}
 		case result, ok := <-recoveryResults:
 			if !ok {
 				recoveryResults = nil
 				continue
 			}
-			unit := cfg.Units[result.unit]
 			state := progress[result.unit]
 			state.Recovering = false
 			if result.err != nil {
-				operation := "occurrence"
-				if !state.RecoveryIncident {
-					operation = "create"
-					state.RecoveryIncident = true
-				}
-				effects <- securityEffect{
-					unit: unit, kind: "recovery", operation: operation,
-					message: fmt.Sprintf("Watchdog recovery failed for %s after %d attempts", result.unit, state.Attempts), attempts: state.Attempts,
-				}
+				log.Error("watchdog corrective action failed", "unit", result.unit, "action", result.action, "attempt", state.Attempts, "error", result.err)
 			}
 			progress[result.unit] = state
 		}
@@ -225,7 +232,8 @@ func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks <-chan st
 // checkProtectedUnit verifies enablement and availability independently of
 // the notification body before considering a narrowly authorized start.
 func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedUnit, progress map[string]unitProgress,
-	recoveryJobs chan<- recoveryIntent, effects chan<- securityEffect, log sharedlogger.Logger,
+	recoveryJobs chan<- recoveryIntent, effects chan<- securityEffect, eventIDs *eventmanager.Manager,
+	log sharedlogger.Logger,
 ) {
 	observed, err := systemd.ProbeUnit(ctx, unit.Name)
 	if err != nil {
@@ -233,39 +241,61 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 		return
 	}
 	state := progress[unit.Name]
-	enablement, err := systemd.EnablementState(ctx, unit.Name)
-	if err != nil {
-		log.Error("watchdog enablement inspection failed", "unit", unit.Name, "error", err)
-	} else if enablement != unit.ExpectedEnablement && !state.EnablementIncident {
-		effects <- securityEffect{
-			unit: unit, kind: "enablement", operation: "create",
-			message: fmt.Sprintf("Unexpected enablement of %s: observed %s, expected %s", unit.Name, enablement, unit.ExpectedEnablement),
+	if unit.ExpectedEnablement != "" {
+		enablement, err := systemd.EnablementState(ctx, unit.Name)
+		if err != nil {
+			log.Error("watchdog enablement inspection failed", "unit", unit.Name, "error", err)
+		} else if enablement != unit.ExpectedEnablement {
+			if !state.EnablementIncident {
+				state.EnablementIncident = true
+				state.EnablementEventID = eventIDs.NextEventID("sywdg")
+				state.EnablementOccurrences = 0
+				effects <- securityEffect{
+					unit: unit, eventID: state.EnablementEventID, kind: "enablement", operation: "create",
+					message: fmt.Sprintf("Unexpected enablement of %s: observed %s, expected %s", unit.Name, enablement, unit.ExpectedEnablement),
+				}
+			} else {
+				state.EnablementMatchingSince = time.Time{}
+				state.EnablementOccurrences++
+				effects <- securityEffect{
+					unit: unit, eventID: state.EnablementEventID, kind: "enablement", operation: "occurrence",
+					count: state.EnablementOccurrences,
+				}
+			}
+		} else if state.EnablementIncident && state.EnablementMatchingSince.IsZero() {
+			state.EnablementMatchingSince = time.Now()
 		}
-		state.EnablementIncident = true
-	} else if enablement == unit.ExpectedEnablement && state.EnablementIncident {
-		effects <- securityEffect{unit: unit, kind: "enablement", operation: "normalize", message: "Expected service enablement restored: " + unit.Name}
-		state.EnablementIncident = false
 	}
-	if observed.ActiveState == "active" {
-		if state.RecoveryIncident {
-			effects <- securityEffect{unit: unit, kind: "recovery", operation: "normalize", message: "Protected service recovered: " + unit.Name}
-			state.RecoveryIncident = false
+	if !stateMatchesDesired(unit, observed) {
+		if !state.StateIncident {
+			state.StateIncident = true
+			state.StateEventID = eventIDs.NextEventID("sywdg")
+			state.StateOccurrences = 0
+			effects <- securityEffect{
+				unit: unit, eventID: state.StateEventID, kind: "runtime", operation: "create",
+				message: fmt.Sprintf("Runtime state mismatch for %s: observed %s, expected %s", unit.Name, observed.ActiveState, unit.ExpectedState),
+			}
+		} else {
+			state.StateMatchingSince = time.Time{}
+			state.StateOccurrences++
+			effects <- securityEffect{
+				unit: unit, eventID: state.StateEventID, kind: "runtime", operation: "occurrence",
+				count: state.StateOccurrences,
+			}
 		}
-		state.FailureSince = time.Time{}
+	} else if state.StateIncident && state.StateMatchingSince.IsZero() {
+		state.StateMatchingSince = time.Now()
+	} else if !state.StateIncident {
 		state.NextAttempt = time.Time{}
 		state.Attempts = 0
-		progress[unit.Name] = state
-		return
-	}
-	if state.FailureSince.IsZero() {
-		state.FailureSince = time.Now()
 	}
 	if shouldAttempt(time.Now(), cfg, unit, observed, state) {
+		action := correctiveAction(unit, observed)
 		state.Recovering = true
 		state.Attempts++
 		state.NextAttempt = time.Now().Add(nextBackoff(cfg.Backoff, state.Attempts))
 		select {
-		case recoveryJobs <- recoveryIntent{unit: unit.Name}:
+		case recoveryJobs <- recoveryIntent{unit: unit.Name, action: action}:
 		case <-ctx.Done():
 			state.Recovering = false
 			state.Attempts--
@@ -274,7 +304,60 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 	progress[unit.Name] = state
 }
 
-// recoverServices runs one fixed systemctl start command at a time. The
+// normalizeStableIncidents confirms expected state on an independent timer and
+// closes only incidents that have remained correct for the full quiet period.
+func normalizeStableIncidents(ctx context.Context, cfg watchdogConfig, progress map[string]unitProgress,
+	effects chan<- securityEffect, log sharedlogger.Logger, now time.Time,
+) {
+	for name, unit := range cfg.Units {
+		state := progress[name]
+		if state.StateIncident {
+			observed, err := systemd.ProbeUnit(ctx, name)
+			if err != nil {
+				state.StateMatchingSince = time.Time{}
+				log.Error("watchdog normalization state inspection failed", "unit", name, "error", err)
+			} else if !stateMatchesDesired(unit, observed) {
+				state.StateMatchingSince = time.Time{}
+			} else if state.StateMatchingSince.IsZero() {
+				state.StateMatchingSince = now
+			} else if now.Sub(state.StateMatchingSince) >= normalizationStablePeriod {
+				effects <- securityEffect{
+					unit: unit, eventID: state.StateEventID, kind: "runtime", operation: "normalize",
+					message: "Expected runtime state restored: " + name,
+				}
+				state.StateIncident = false
+				state.StateEventID = ""
+				state.StateOccurrences = 0
+				state.StateMatchingSince = time.Time{}
+				state.Attempts = 0
+				state.NextAttempt = time.Time{}
+			}
+		}
+		if state.EnablementIncident {
+			enablement, err := systemd.EnablementState(ctx, name)
+			if err != nil {
+				state.EnablementMatchingSince = time.Time{}
+				log.Error("watchdog normalization enablement inspection failed", "unit", name, "error", err)
+			} else if enablement != unit.ExpectedEnablement {
+				state.EnablementMatchingSince = time.Time{}
+			} else if state.EnablementMatchingSince.IsZero() {
+				state.EnablementMatchingSince = now
+			} else if now.Sub(state.EnablementMatchingSince) >= normalizationStablePeriod {
+				effects <- securityEffect{
+					unit: unit, eventID: state.EnablementEventID, kind: "enablement", operation: "normalize",
+					message: "Expected service enablement restored: " + name,
+				}
+				state.EnablementIncident = false
+				state.EnablementEventID = ""
+				state.EnablementOccurrences = 0
+				state.EnablementMatchingSince = time.Time{}
+			}
+		}
+		progress[name] = state
+	}
+}
+
+// recoverServices runs one fixed systemctl action at a time. The
 // coordinator and worker both check the configured recovery allowlist.
 func recoverServices(ctx context.Context, cfg watchdogConfig, jobs <-chan recoveryIntent,
 	results chan<- recoveryResult, runner systemdCommandRunner,
@@ -282,22 +365,28 @@ func recoverServices(ctx context.Context, cfg watchdogConfig, jobs <-chan recove
 	defer close(results)
 	for job := range jobs {
 		unit, allowed := cfg.Units[job.unit]
-		if !allowed || !unit.Recover || !systemd.ValidUnitName(job.unit) {
-			results <- recoveryResult{unit: job.unit, err: errors.New("recovery target not allowlisted")}
+		expectedAction := ""
+		if unit.ExpectedState == "running" {
+			expectedAction = "start"
+		} else if unit.ExpectedState == "stopped" {
+			expectedAction = "stop"
+		}
+		if !allowed || !unit.Recover || !systemd.ValidUnitName(job.unit) || job.action != expectedAction {
+			results <- recoveryResult{unit: job.unit, action: job.action, err: errors.New("recovery target or action not allowlisted")}
 			continue
 		}
 		commandCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := runner.Run(commandCtx, "--system", "start", "--", job.unit)
+		err := runner.Run(commandCtx, "--system", job.action, "--", job.unit)
 		cancel()
 		if err != nil {
-			results <- recoveryResult{unit: job.unit, err: fmt.Errorf("systemctl start: %w", err)}
+			results <- recoveryResult{unit: job.unit, action: job.action, err: fmt.Errorf("systemctl %s: %w", job.action, err)}
 			continue
 		}
 		observed, err := systemd.ProbeUnit(ctx, job.unit)
-		if err == nil && observed.ActiveState != "active" && observed.ActiveState != "activating" {
-			err = fmt.Errorf("unit remains %s/%s after start", observed.ActiveState, observed.SubState)
+		if err == nil && correctiveAction(unit, observed) != "" {
+			err = fmt.Errorf("unit remains %s/%s after %s", observed.ActiveState, observed.SubState, job.action)
 		}
-		results <- recoveryResult{unit: job.unit, state: observed, err: err}
+		results <- recoveryResult{unit: job.unit, action: job.action, state: observed, err: err}
 	}
 }
 
@@ -335,37 +424,40 @@ func reportSecurityEffects(ctx context.Context, effects <-chan securityEffect, c
 // and normalize contracts. Critical create alerts follow the email notifier's
 // existing subscription path.
 func publishSecurityEffect(ctx context.Context, effect securityEffect, client messaging.Client) error {
-	digest := sha256.Sum256([]byte(effect.kind + ":" + effect.unit.Name))
-	id := fmt.Sprintf("t%019d", binary.BigEndian.Uint64(digest[:8])%10_000_000_000_000_000_000)
+	if effect.eventID == "" {
+		return errors.New("watchdog effect has no incident ID")
+	}
 	if len(effect.message) > 256 {
 		effect.message = effect.message[:256]
 	}
 	switch effect.operation {
 	case "create":
 		severity := enum.SeverityWarning
-		mitigate := "Verify the protected service's enablement against its configured policy. Investigate and restore the expected state if the change was unauthorized."
-		if effect.kind == "recovery" {
-			mitigate = "Inspect the protected service and its logs to find why recovery failed. Restore the service, then verify it is active."
+		category := "Service enablement"
+		mitigate := "Verify the service's boot enablement against its configured policy. Investigate and restore the expected state if the change was unauthorized."
+		if effect.kind == "runtime" {
+			category = "Service runtime state"
+			mitigate = "Inspect the service and its logs, then restore its configured Running or Stopped state."
 		}
 		if effect.unit.Critical {
 			severity = enum.SeverityCritical
 		}
 		return client.Publish(ctx, securitycontract.AlertSubject, loggingcontract.AlertPayload{
-			EventID: id, Category: "Service protection", Severity: severity,
+			EventID: effect.eventID, Category: category, Severity: severity,
 			CreatedAt: time.Now().UTC().Format(time.RFC3339), Source: sharedcontracts.ServiceWatchdog,
 			Message:  effect.message,
 			Mitigate: mitigate,
 		})
 	case "occurrence":
-		count := float64(effect.attempts)
+		count := float64(effect.count)
 		return client.Publish(ctx, securitycontract.AlertOccurrenceSubject, loggingcontract.AlertOccurrencePayload{
-			EventID: id, Timestamp: time.Now().UTC().Format(time.RFC3339),
+			EventID: effect.eventID, Timestamp: time.Now().UTC().Format(time.RFC3339),
 			ValueType: enum.ValueTypeInt, ValueNum: &count,
 		})
 	case "normalize":
 		response := loggingcontract.OKResponse{}
 		err := client.Request(ctx, securitycontract.UpdateAlertStateRPCSubject,
-			loggingcontract.UpdateAlertStateInput{EventID: id, Status: enum.StatusNormal, Message: &effect.message}, &response)
+			loggingcontract.UpdateAlertStateInput{EventID: effect.eventID, Status: enum.StatusNormal, Message: &effect.message}, &response)
 		if err != nil {
 			return err
 		}

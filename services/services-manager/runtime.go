@@ -54,14 +54,17 @@ func (execRunner) Output(ctx context.Context, name string, args ...string) ([]by
 // Polkit API cannot distinguish from broader unit-file management actions.
 type unitFileController interface {
 	Control(context.Context, string, string) error
+	WatchdogTargets(context.Context) ([]contract.WatchdogTarget, error)
+	UpdateWatchdogTargets(context.Context, []contract.WatchdogTarget) error
 }
 
 // commandJob joins one RPC callback to the single command worker.
 type commandJob struct {
-	ctx    context.Context
-	action string
-	unit   string
-	result chan commandResult
+	ctx     context.Context
+	action  string
+	unit    string
+	targets []contract.WatchdogTarget
+	result  chan commandResult
 }
 
 // commandResult carries one completed result or error back to its caller.
@@ -145,6 +148,12 @@ func (m *manager) register(server messaging.Server) error {
 	if err := server.RegisterRPC(contract.ListSubject, m.list); err != nil {
 		return err
 	}
+	if err := server.RegisterRPC(contract.WatchdogGetSubject, m.watchdogGet); err != nil {
+		return err
+	}
+	if err := server.RegisterRPC(contract.WatchdogUpdateSubject, m.watchdogUpdate); err != nil {
+		return err
+	}
 	for _, operation := range []struct{ subject, action string }{
 		{contract.StartSubject, "start"},
 		{contract.StopSubject, "stop"},
@@ -165,7 +174,7 @@ func (m *manager) register(server messaging.Server) error {
 // decode validates the complete RPC payload and an administrator access token.
 func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope, accessToken func(T) string) (T, error) {
 	var request T
-	if len(envelope.Payload) > 16*1024 {
+	if len(envelope.Payload) > 32*1024 {
 		m.logger.Warn("security_audit event=invalid_rpc_request")
 		return request, fmt.Errorf("request too large")
 	}
@@ -196,6 +205,15 @@ func (m *manager) list(ctx context.Context, envelope messaging.Envelope) (any, e
 	if _, err := decode(ctx, m, envelope, func(request contract.ListRequest) string { return request.AccessToken }); err != nil {
 		return nil, err
 	}
+	services, err := m.serviceInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return contract.ListResponse{Services: services}, nil
+}
+
+// serviceInventory merges loaded services with installed unit files.
+func (m *manager) serviceInventory(ctx context.Context) ([]contract.Service, error) {
 	result, err := m.submit(ctx, "list-units", "")
 	if err != nil {
 		m.logger.Error("service list failed", "error", err)
@@ -216,7 +234,64 @@ func (m *manager) list(ctx context.Context, envelope messaging.Envelope) (any, e
 		m.logger.Error("service unit-file response invalid", "error", err)
 		return nil, err
 	}
-	return contract.ListResponse{Services: services}, nil
+	return services, nil
+}
+
+// watchdogGet returns the host-persisted target list after administrator authentication.
+func (m *manager) watchdogGet(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	if _, err := decode(ctx, m, envelope, func(request contract.WatchdogGetRequest) string { return request.AccessToken }); err != nil {
+		return nil, err
+	}
+	output, err := m.submitWatchdog(ctx, "watchdog-get", nil)
+	if err != nil {
+		m.logger.Error("Watchdog target read failed", "error", err)
+		return nil, err
+	}
+	var response contract.WatchdogTargetsResponse
+	if err := json.Unmarshal(output, &response); err != nil {
+		m.logger.Error("Watchdog target response invalid", "error", err)
+		return nil, err
+	}
+	return response, nil
+}
+
+// watchdogUpdate validates inventory membership and replaces the full target list.
+func (m *manager) watchdogUpdate(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	request, err := decode(ctx, m, envelope, func(request contract.WatchdogUpdateRequest) string { return request.AccessToken })
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(request.Targets))
+	for _, target := range request.Targets {
+		if !systemd.ValidUnitName(target.Unit) {
+			m.logger.Warn("security_audit event=invalid_watchdog_target")
+			return nil, fmt.Errorf("invalid Watchdog target unit")
+		}
+		if _, exists := seen[target.Unit]; exists {
+			return nil, fmt.Errorf("duplicate Watchdog target unit")
+		}
+		seen[target.Unit] = struct{}{}
+	}
+	if len(request.Targets) > 0 {
+		services, err := m.serviceInventory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		available := make(map[string]struct{}, len(services))
+		for _, service := range services {
+			available[service.Name] = struct{}{}
+		}
+		for _, target := range request.Targets {
+			if _, exists := available[target.Unit]; !exists {
+				return nil, fmt.Errorf("Watchdog target is not in the service inventory")
+			}
+		}
+	}
+	if _, err := m.submitWatchdog(ctx, "watchdog-update", request.Targets); err != nil {
+		m.logger.Error("Watchdog target update failed", "error", err)
+		return nil, err
+	}
+	return contract.ActionResponse{Completed: true}, nil
 }
 
 // action validates a service name before requesting one fixed systemctl verb.
@@ -239,9 +314,22 @@ func (m *manager) action(ctx context.Context, envelope messaging.Envelope, actio
 // submit applies backpressure and cancellation to the worker queue. Each RPC
 // owns its buffered result channel; the worker sends once and never closes it.
 func (m *manager) submit(ctx context.Context, action, unit string) ([]byte, error) {
+	return m.submitJob(ctx, commandJob{action: action, unit: unit})
+}
+
+// submitWatchdog serializes one host-helper request with all other systemd actions.
+func (m *manager) submitWatchdog(ctx context.Context, action string, targets []contract.WatchdogTarget) ([]byte, error) {
+	targetCopy := make([]contract.WatchdogTarget, len(targets))
+	copy(targetCopy, targets)
+	return m.submitJob(ctx, commandJob{action: action, targets: targetCopy})
+}
+
+// submitJob applies backpressure and cancellation to the worker queue.
+func (m *manager) submitJob(ctx context.Context, job commandJob) ([]byte, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	job := commandJob{ctx: requestCtx, action: action, unit: unit, result: make(chan commandResult, 1)}
+	job.ctx = requestCtx
+	job.result = make(chan commandResult, 1)
 	select {
 	case m.jobs <- job:
 	case <-requestCtx.Done():
@@ -301,6 +389,20 @@ func (m *manager) execute(job commandJob) commandResult {
 			return commandResult{err: fmt.Errorf("systemd unit-file control is unavailable")}
 		}
 		err = m.unitFiles.Control(ctx, job.action, job.unit)
+	case "watchdog-get":
+		if m.unitFiles == nil {
+			return commandResult{err: fmt.Errorf("host service-management control is unavailable")}
+		}
+		var targets []contract.WatchdogTarget
+		targets, err = m.unitFiles.WatchdogTargets(ctx)
+		if err == nil {
+			output, err = json.Marshal(contract.WatchdogTargetsResponse{Targets: targets})
+		}
+	case "watchdog-update":
+		if m.unitFiles == nil {
+			return commandResult{err: fmt.Errorf("host service-management control is unavailable")}
+		}
+		err = m.unitFiles.UpdateWatchdogTargets(ctx, job.targets)
 	case "start", "stop", "restart":
 		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", job.action, "--", job.unit)
 	default:

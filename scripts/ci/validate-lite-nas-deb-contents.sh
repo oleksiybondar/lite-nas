@@ -233,7 +233,7 @@ assert_cmd "system-service-monitor can execute systemctl" \
 	'/usr/bin/systemctl ix,'
 assert_cmd "services-manager can subscribe to RPC reply inboxes" \
 	assert_file_contains "$packaged_config_root/nats-server/authorization.conf" \
-	'subscribe: ["_INBOX.>", "services-manager.rpc.list", "services-manager.rpc.start", "services-manager.rpc.stop", "services-manager.rpc.restart", "services-manager.rpc.enable", "services-manager.rpc.disable"]'
+	'subscribe: ["_INBOX.>", "services-manager.rpc.list", "services-manager.rpc.start", "services-manager.rpc.stop", "services-manager.rpc.restart", "services-manager.rpc.enable", "services-manager.rpc.disable", "services-manager.rpc.watchdog.get", "services-manager.rpc.watchdog.update"]'
 assert_cmd "Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/common.json"
 assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/migrate-rule-dropins.py
 assert_cmd "Log Analysis container owns its ingress socket" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_SOCKET_PATH=/run/lite-nas-log-analysis/rsyslog.sock'

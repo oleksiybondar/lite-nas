@@ -93,6 +93,12 @@ var RPCByService = map[string]map[string]RPCContract{
 		"restart": {Subject: servicesmanagercontract.RestartSubject, Request: servicesmanagercontract.ActionRequest{}, Response: servicesmanagercontract.ActionResponse{}},
 		"enable":  {Subject: servicesmanagercontract.EnableSubject, Request: servicesmanagercontract.ActionRequest{}, Response: servicesmanagercontract.ActionResponse{}},
 		"disable": {Subject: servicesmanagercontract.DisableSubject, Request: servicesmanagercontract.ActionRequest{}, Response: servicesmanagercontract.ActionResponse{}},
+		"watchdog_get": {
+			Subject: servicesmanagercontract.WatchdogGetSubject, Request: servicesmanagercontract.WatchdogGetRequest{}, Response: servicesmanagercontract.WatchdogTargetsResponse{},
+		},
+		"watchdog_update": {
+			Subject: servicesmanagercontract.WatchdogUpdateSubject, Request: servicesmanagercontract.WatchdogUpdateRequest{}, Response: servicesmanagercontract.ActionResponse{},
+		},
 	},
 	ServiceSessionManager: {
 		"list":      {Subject: sessionmanagercontract.ListSubject, Request: sessionmanagercontract.ListRequest{}, Response: sessionmanagercontract.ListResponse{}},

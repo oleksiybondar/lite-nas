@@ -28,23 +28,33 @@ func (r *recordingSystemdCommandRunner) Run(_ context.Context, args ...string) e
 func TestWatchdogDefersToSystemdAutoRestart(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	cfg := watchdogConfig{RecoveryDelay: time.Second, MaxAttempts: 3}
-	progress := unitProgress{FailureSince: now.Add(-time.Minute)}
-	unit := protectedUnit{Name: "sample.service", Recover: true}
+	cfg := watchdogConfig{MaxAttempts: 3}
+	progress := unitProgress{}
+	unit := protectedUnit{Name: "sample.service", ExpectedState: "running", Recover: true}
 	if shouldAttempt(now, cfg, unit, systemd.UnitState{ActiveState: "activating", SubState: "auto-restart"}, progress) {
 		t.Fatal("attempted during systemd auto-restart")
 	}
 }
 
 // Requirements: security-monitoring/FR-005.
-func TestWatchdogRecoversManualStopAfterDelay(t *testing.T) {
+func TestWatchdogRecoversManualStopImmediately(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	cfg := watchdogConfig{RecoveryDelay: time.Second, MaxAttempts: 3}
-	progress := unitProgress{FailureSince: now.Add(-time.Minute)}
-	unit := protectedUnit{Name: "sample.service", Recover: true}
+	cfg := watchdogConfig{MaxAttempts: 3}
+	progress := unitProgress{}
+	unit := protectedUnit{Name: "sample.service", ExpectedState: "running", Recover: true}
 	if !shouldAttempt(now, cfg, unit, systemd.UnitState{ActiveState: "inactive", SubState: "dead"}, progress) {
-		t.Fatal("manual stop was not eligible")
+		t.Fatal("manual stop was not immediately eligible")
+	}
+}
+
+// Requirements: security-monitoring/FR-005.
+func TestWatchdogStopsUnexpectedRunningService(t *testing.T) {
+	t.Parallel()
+	unit := protectedUnit{Name: "sample.service", ExpectedState: "stopped", Recover: true}
+	observed := systemd.UnitState{ActiveState: "active", SubState: "running"}
+	if action := correctiveAction(unit, observed); action != "stop" {
+		t.Fatalf("corrective action=%q, want stop", action)
 	}
 }
 
@@ -52,9 +62,9 @@ func TestWatchdogRecoversManualStopAfterDelay(t *testing.T) {
 func TestWatchdogHonorsAttemptLimit(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	cfg := watchdogConfig{RecoveryDelay: time.Second, MaxAttempts: 3}
-	progress := unitProgress{FailureSince: now.Add(-time.Minute), Attempts: 3}
-	unit := protectedUnit{Name: "sample.service", Recover: true}
+	cfg := watchdogConfig{MaxAttempts: 3}
+	progress := unitProgress{Attempts: 3}
+	unit := protectedUnit{Name: "sample.service", ExpectedState: "running", Recover: true}
 	if shouldAttempt(now, cfg, unit, systemd.UnitState{ActiveState: "failed"}, progress) {
 		t.Fatal("attempt limit bypassed")
 	}
@@ -75,7 +85,7 @@ func TestWatchdogRejectsUnallowlistedRecoveryJob(t *testing.T) {
 	t.Parallel()
 	jobs := make(chan recoveryIntent, 1)
 	results := make(chan recoveryResult, 1)
-	jobs <- recoveryIntent{unit: "unlisted.service"}
+	jobs <- recoveryIntent{unit: "unlisted.service", action: "start"}
 	close(jobs)
 	recoverServices(context.Background(), watchdogConfig{Units: map[string]protectedUnit{}}, jobs, results, execSystemdCommandRunner{})
 	if result := <-results; result.err == nil {
@@ -89,13 +99,30 @@ func TestWatchdogUsesDirectSystemctlForAllowlistedStart(t *testing.T) {
 	runner := &recordingSystemdCommandRunner{}
 	jobs := make(chan recoveryIntent, 1)
 	results := make(chan recoveryResult, 1)
-	jobs <- recoveryIntent{unit: "sample.service"}
+	jobs <- recoveryIntent{unit: "sample.service", action: "start"}
 	close(jobs)
 	recoverServices(context.Background(), watchdogConfig{
-		Units: map[string]protectedUnit{"sample.service": {Name: "sample.service", Recover: true}},
+		Units: map[string]protectedUnit{"sample.service": {Name: "sample.service", ExpectedState: "running", Recover: true}},
 	}, jobs, results, runner)
 	<-results
 	if !reflect.DeepEqual(runner.args, []string{"--system", "start", "--", "sample.service"}) {
+		t.Fatalf("systemctl args = %v", runner.args)
+	}
+}
+
+// Requirements: security-monitoring/FR-005.
+func TestWatchdogUsesDirectSystemctlForAllowlistedStop(t *testing.T) {
+	t.Parallel()
+	runner := &recordingSystemdCommandRunner{}
+	jobs := make(chan recoveryIntent, 1)
+	results := make(chan recoveryResult, 1)
+	jobs <- recoveryIntent{unit: "sample.service", action: "stop"}
+	close(jobs)
+	recoverServices(context.Background(), watchdogConfig{
+		Units: map[string]protectedUnit{"sample.service": {Name: "sample.service", ExpectedState: "stopped", Recover: true}},
+	}, jobs, results, runner)
+	<-results
+	if !reflect.DeepEqual(runner.args, []string{"--system", "stop", "--", "sample.service"}) {
 		t.Fatalf("systemctl args = %v", runner.args)
 	}
 }

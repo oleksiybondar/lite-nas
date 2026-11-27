@@ -27,6 +27,16 @@ func (s *managementRouteStub) Action(context.Context, string, string, string) er
 	return nil
 }
 
+func (s *managementRouteStub) GetWatchdogTargets(context.Context, string) ([]servicecontract.WatchdogTarget, error) {
+	s.calls++
+	return []servicecontract.WatchdogTarget{{Unit: "ssh.service", DesiredState: "running"}}, nil
+}
+
+func (s *managementRouteStub) UpdateWatchdogTargets(context.Context, string, []servicecontract.WatchdogTarget) error {
+	s.calls++
+	return nil
+}
+
 type sessionRouteStub struct{ calls int }
 
 func (s *sessionRouteStub) List(context.Context, string) ([]sessioncontract.Session, error) {
@@ -51,6 +61,12 @@ func managementRequest(handler http.Handler, method, path string, authenticated 
 	return webtest.ServeRequest(handler, request).Code
 }
 
+func managementBodyRequest(handler http.Handler, method, path, body string) (int, string) {
+	request := webtest.NewAuthenticatedRequest(method, path, []byte(body))
+	recorder := webtest.ServeRequest(handler, request)
+	return recorder.Code, recorder.Body.String()
+}
+
 // Requirements: web-gateway/FR-003, web-gateway/IR-001, services-manager/SR-001, session-manager/SR-001.
 func TestManagementRoutes(t *testing.T) {
 	cases := []struct {
@@ -60,6 +76,8 @@ func TestManagementRoutes(t *testing.T) {
 		calls                    int
 	}{
 		{"services list", "admin", "GET", "/api/services", true, 200, 1},
+		{"Watchdog target list", "admin", "GET", "/api/services/watchdog", true, 200, 1},
+		{"Watchdog target update", "admin", "PUT", "/api/services/watchdog", true, 200, 1},
 		{"services start", "admin", "POST", "/api/services/ssh.service/start", true, 200, 1},
 		{"services stop", "admin", "POST", "/api/services/ssh.service/stop", true, 200, 1},
 		{"services restart", "admin", "POST", "/api/services/ssh.service/restart", true, 200, 1},
@@ -82,9 +100,15 @@ func TestManagementRoutes(t *testing.T) {
 			services := &managementRouteStub{}
 			sessions := &sessionRouteStub{}
 			handler := managementRouter(tc.role, services, sessions)
-			got := managementRequest(handler, tc.method, tc.path, tc.authenticated)
+			var got int
+			var responseBody string
+			if tc.method == "PUT" {
+				got, responseBody = managementBodyRequest(handler, tc.method, tc.path, `{"targets":[]}`)
+			} else {
+				got = managementRequest(handler, tc.method, tc.path, tc.authenticated)
+			}
 			if got != tc.want {
-				t.Fatalf("status=%d, want %d", got, tc.want)
+				t.Fatalf("status=%d, want %d; body=%s", got, tc.want, responseBody)
 			}
 		})
 	}
@@ -94,7 +118,7 @@ func TestManagementRoutes(t *testing.T) {
 func TestManagementOpenAPIDocumentsRoutes(t *testing.T) {
 	handler := managementRouter("admin", &managementRouteStub{}, &sessionRouteStub{})
 	recorder := webtest.ServeRequest(handler, webtest.NewRequest("GET", "/api/openapi.json", nil))
-	for _, path := range []string{"/services", "/sessions", "/service-metrics"} {
+	for _, path := range []string{"/services", "/services/watchdog", "/sessions", "/service-metrics"} {
 		if !strings.Contains(recorder.Body.String(), path) {
 			t.Errorf("OpenAPI missing %s", path)
 		}

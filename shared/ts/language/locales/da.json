@@ -271,6 +271,33 @@
       "available": "Ja",
       "unavailable": "Nej"
     },
+    "watchdog": {
+      "title": "Serviceovervågning",
+      "summary": "Vælg tjenester og den ønskede kørselstilstand, som Watchdog skal opretholde. Anvendelse gemmer hele listen og genstarter Watchdog.",
+      "adminRequired": "Administratoradgang er nødvendig for at administrere overvågede tjenester.",
+      "loading": "Indlæser tjenesteoversigt og Watchdog-politik…",
+      "loadFailed": "Kunne ikke indlæse tjenesteoversigten eller Watchdog-politikken.",
+      "saveFailed": "Kunne ikke gemme overvågningspolitikken eller bekræfte genstart af Watchdog.",
+      "saved": "Overvågningspolitikken er gemt, og Watchdog er genstartet.",
+      "addTitle": "Tilføj en tjeneste",
+      "service": "Tjeneste",
+      "description": "Beskrivelse",
+      "desiredState": "Ønsket kørselstilstand",
+      "running": "Kører",
+      "stopped": "Stoppet",
+      "chooseState": "Vælg en tilstand",
+      "recovery": "Automatisk gendannelse",
+      "chooseRecovery": "Vælg gendannelsesadfærd",
+      "recoveryEnabled": "Aktiveret — ret uoverensstemmelser",
+      "recoveryDisabled": "Deaktiveret — kun alarmer",
+      "noAvailableServices": "Der er ingen tjenester, som ikke allerede overvåges.",
+      "add": "Tilføj",
+      "remove": "Fjern",
+      "actions": "Handlinger",
+      "noTargets": "Ingen tjenester overvåges. Tilføj en tjeneste for at begynde.",
+      "apply": "Anvend og genstart Watchdog",
+      "applying": "Gemmer og genstarter…"
+    },
     "telemetry": {
       "process": {
         "title": "Processnapshot",
@@ -1453,7 +1480,8 @@
     "Integrity": "Integritet",
     "Automation": "Automatisering",
     "Antivirus": "Antivirus",
-    "USBDevices": "USB-enheder"
+    "USBDevices": "USB-enheder",
+    "Service monitoring": "Serviceovervågning"
   },
   "profile": {
     "preferences": "Indstillinger",

@@ -9,6 +9,7 @@ import (
 	"lite-nas/services/web-gateway/dto/management"
 	"lite-nas/services/web-gateway/middlewares"
 	"lite-nas/services/web-gateway/services"
+	servicecontract "lite-nas/shared/contracts/servicesmanager"
 )
 
 // ServicesManagementController adapts authenticated HTTP requests to system service commands.
@@ -60,6 +61,40 @@ func (c ServicesManagementController) List(ctx context.Context, _ *management.Li
 		return nil, huma.Error502BadGateway("failed to list services")
 	}
 	return &management.ServicesOutput{Body: management.NewServicesBody(items)}, nil
+}
+
+// GetWatchdogTargets returns the current persisted runtime-monitoring policy.
+func (c ServicesManagementController) GetWatchdogTargets(ctx context.Context, _ *management.ListInput) (*management.WatchdogTargetsOutput, error) {
+	token, err := managementToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := c.service.GetWatchdogTargets(ctx, token)
+	if err != nil {
+		slog.Error("Watchdog target read RPC failed", "error", err)
+		return nil, huma.Error502BadGateway("failed to read monitored services")
+	}
+	return &management.WatchdogTargetsOutput{Body: management.NewWatchdogTargetsBody(items)}, nil
+}
+
+// UpdateWatchdogTargets persists the complete policy and restarts Watchdog.
+func (c ServicesManagementController) UpdateWatchdogTargets(ctx context.Context, input *management.WatchdogTargetsInput) (*management.ManagementActionOutput, error) {
+	token, err := managementToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]servicecontract.WatchdogTarget, 0, len(input.Body.Targets))
+	for _, target := range input.Body.Targets {
+		targets = append(targets, servicecontract.WatchdogTarget{
+			Unit: target.Unit, DesiredState: target.DesiredState,
+			ExpectedEnablement: target.ExpectedEnablement, Recover: target.Recover,
+		})
+	}
+	if err := c.service.UpdateWatchdogTargets(ctx, token, targets); err != nil {
+		slog.Error("Watchdog target update RPC failed", "error", err)
+		return nil, huma.Error502BadGateway("failed to update monitored services")
+	}
+	return &management.ManagementActionOutput{Body: management.NewManagementActionBody()}, nil
 }
 
 // List returns the current host login sessions.

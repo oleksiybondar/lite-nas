@@ -40,17 +40,24 @@ lifecycles. Snapshot collection in metrics services is stateless and was not mig
 | Mount Monitor          | Reads `/proc/self/mountinfo`; publishes `mount.events.lifecycle` and system alerts                                                                                                                                                                | 5 second poll; first snapshot is a baseline; configured path exclusions suppress routine session and Docker mounts                                                                                                                                                    |
 | Antivirus              | Subscribes to host mount events and reconciles the recursively bind-mounted host filesystem; runs `clamscan` in the mapped host path; reports clean scans as normal info events, incomplete scans as warnings, and malware as error events in Security Logging Manager; cancels scans when mounts disappear | One scan at a time; `vfat,exfat,ntfs,ntfs3,ext4` under host `/media` or `/mnt`; container prefix `/mnt/host`; 30 minute timeout |
 | System Service Monitor | Probes configured systemd units; publishes `service.monitor.events.state` and system alert lifecycle                                                                                                                                              | 10 second poll; units in `system-service-monitor.conf`                                                                                                                                                                                                                 |
-| Service Watchdog       | Subscribes to service events and independently probes its own protected list; publishes security alert lifecycle and starts allowlisted units                                                                                                     | 10 second poll, 30 second recovery delay, 1 minute exponential backoff, at most 3 attempts                                                                                                                                                                             |
+| Service Watchdog       | Subscribes to service events and independently probes its configured list; reports runtime and enablement mismatches with alert occurrences and normalizes incidents after 30 seconds in the expected state; starts or stops allowlisted units | 10 second poll, immediate corrective action when enabled, 1 minute exponential retry backoff, at most 3 attempts                                                                                                                                                     |
 
-The Watchdog's protected list is independent of the Service Monitor list. It includes
-`systemd-journald.service`, AppArmor, USBGuard, UFW, and the LiteNAS security and monitoring units in
-`service-watchdog.conf`, including Network Security. It attempts recovery after systemd has left the unit
-inactive, including a manual stop.
-It reports unexpected enablement changes. Its systemd unit is ordered after every protected unit, so systemd
-stops Watchdog first during normal shutdown and reboot. Watchdog never changes enablement. Host Polkit allows
-Watchdog to start any syntactically valid `.service` unit, so production can add recoverable units without
-changing the rule. The Watchdog process itself requests recovery only for units configured with `recover=true`.
-This is a broader host permission if the Watchdog process or account is compromised.
+The Watchdog's target list is independent of the Service Monitor list. Each target has an explicit desired
+runtime state (`running` or `stopped`), an optional expected boot-enablement state, and a per-service recovery
+switch. Administrators manage the complete list at **System → Service monitoring**; the searchable picker uses
+the system-service inventory and excludes already selected units. Adding a target requires an explicit runtime
+state and recovery choice. Applying a changed list persists it in `service-watchdog.conf` and restarts Watchdog.
+An omitted `expected_state` in an older configuration retains the prior behavior by defaulting to `running`.
+
+When recovery is enabled, Watchdog immediately starts a target expected to run or stops a target expected to
+remain stopped. It reports recurring mismatches as alert occurrences. A mismatch must remain corrected for 30
+seconds before its incident is normalized; a later mismatch receives a new event ID. The 10-second
+normalization timer is separate from the regular reconciliation tick. Watchdog still reports unexpected
+enablement changes for targets with an enablement expectation. Its systemd unit is ordered after every target,
+so systemd stops Watchdog first during normal shutdown and reboot. Host Polkit allows Watchdog to start or stop
+any syntactically valid `.service` unit, so production can add targets without changing the rule. The Watchdog
+process itself requests corrective actions only for configured units with `recover=true`. This is a broader
+host permission if the Watchdog process or account is compromised.
 
 Mount Monitor's `[mounts] excluded_mount_prefixes` is a comma-separated list of
 absolute, clean directory paths. A path and all mounts beneath it are omitted
@@ -393,16 +400,17 @@ logger to lock `/dev/null` during initialization.
 The packaged profile is installed and reloaded during deployment.
 
 The Services Manager runs start/stop/restart requests as its mapped non-root user over the host system bus.
-Enable/disable requests use a socket-activated host helper, which accepts only the Services Manager UID and
-validated `.service` names and invokes only those two systemctl verbs. The helper is protected by its own
-AppArmor profile and a hardened systemd template unit. It does not expose `/run/systemd/private` to the manager
-container. Polkit grants Services Manager only start/stop/restart and grants Watchdog only start for syntactically
-valid `.service` units. Watchdog's own configuration still determines which services it normally attempts to
-recover; its broader Polkit permission is a compromise-impact tradeoff that avoids deployment-time policy
-generation when adding services.
+Enable/disable and Watchdog-policy requests use a socket-activated host helper, which accepts only the Services
+Manager UID. It validates service names and fixed operations, atomically updates only
+`/etc/lite-nas/service-watchdog.conf`, and restarts Watchdog when a changed policy is applied. The helper is
+protected by its own AppArmor profile and a hardened systemd template unit. It does not expose
+`/run/systemd/private` to the manager container. Polkit grants Services Manager only start/stop/restart and grants
+Watchdog start/stop for syntactically valid `.service` units. Watchdog's own configuration still determines
+which services it normally attempts to correct; its broader Polkit permission is a compromise-impact tradeoff
+that avoids deployment-time policy generation when adding services.
 
-Change service settings under `/etc/lite-nas/`, then restart that unit. Watchdog recovery-policy changes require
-updating its configuration and restarting Watchdog; the Polkit rule does not need regeneration.
+Change other service settings under `/etc/lite-nas/`, then restart that unit. Watchdog target changes can be made
+through the admin page; the Polkit rule does not need regeneration.
 Review `journalctl -u lite-nas-<service>` and
 `/var/log/lite-nas/<service>.log` for queue,
 probe, scan, and delivery failures. `systemctl is-active` and `systemctl is-enabled` show current state; service

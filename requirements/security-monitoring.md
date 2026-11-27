@@ -20,8 +20,13 @@ implementations and tests are the evidence for the current behavior.
   systemd units, publish typed state changes, and report unavailable units to
   System Logging Manager using readable `syssvc` counter IDs.
 - **security-monitoring/FR-005 — Service watchdog:** Consume validated state
-  events, evaluate critical-unit policy, and report security incidents for
-  recovery failures or unexpected disablement.
+  events and independently poll configured units. Alert on desired runtime
+  (`running` or `stopped`) and configured boot-enablement mismatches; when
+  recovery is enabled, immediately start or stop the unit to restore its
+  desired runtime state, then apply bounded exponential retries. Publish
+  occurrences during a continuing mismatch and normalize only after 30 seconds
+  of confirmed expected state. Allocate a new event ID for a later incident
+  after normalization.
 - **security-monitoring/FR-006 — USB device connection:** Receive kernel USB
   enumeration records forwarded by rsyslog, ignore USB root hubs, and record a
   critical security alert with the USB port and vendor/product IDs for every
