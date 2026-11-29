@@ -8,7 +8,7 @@ source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 deploy.systemdManagementServices.requireTools() {
 	local tool
-	for tool in apparmor_parser getent groupadd id install python3 systemctl useradd usermod rsyslogd; do
+	for tool in apparmor_parser awk getent grep groupadd id install mv systemctl useradd usermod rsyslogd; do
 		log.requireCommand "$tool" "Install Docker, AppArmor, and account-management tooling." || return 1
 	done
 	deploy.containerizedGoService.requireTools
@@ -20,42 +20,131 @@ deploy.systemdManagementServices.ensureGroup() {
 	fi
 }
 
-# Install and activate the narrow host helper required for enable/disable.
-deploy.systemdManagementServices.installUnitFileControl() {
-	local should_start="${1:-1}"
-	local helper_source="$LITE_NAS_REPO_ROOT/scripts/helpers/systemd-unit-file-control.py"
-	local socket_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
-	local service_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-systemd-unit-file-control@.service"
-	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/lite-nas-systemd-unit-file-control"
-	local profile_target=/etc/apparmor.d/lite-nas-systemd-unit-file-control
-	local source
-
+# Remove the obsolete socket-activated Python control helper during upgrade.
+deploy.systemdManagementServices.removeLegacyUnitFileControl() {
+	local profile_file=/etc/apparmor.d/lite-nas-systemd-unit-file-control
+	local loaded_profiles=/sys/kernel/security/apparmor/profiles
+	local socket_unit=lite-nas-systemd-unit-file-control.socket
+	local instance_units instance_line instance_unit
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
 		return 0
 	fi
-	for source in "$helper_source" "$socket_source" "$service_source" "$profile_source"; do
-		if [ ! -f "$source" ]; then
-			log.error "Missing host unit-file control component: $source"
+	if deploy.hasUsableSystemd; then
+		if systemctl cat "$socket_unit" >/dev/null 2>&1; then
+			if systemctl is-active --quiet "$socket_unit"; then
+				systemctl stop "$socket_unit" || return 1
+			fi
+			if systemctl is-enabled --quiet "$socket_unit"; then
+				systemctl disable "$socket_unit" || return 1
+			fi
+			instance_units="$(systemctl list-units --all --type=service --plain --no-legend --no-pager \
+				'lite-nas-systemd-unit-file-control@*.service')" || return 1
+			while IFS= read -r instance_line; do
+				instance_unit="${instance_line%%[[:space:]]*}"
+				if [[ "$instance_unit" =~ ^lite-nas-systemd-unit-file-control@[A-Za-z0-9_.:@-]+\.service$ ]]; then
+					systemctl stop -- "$instance_unit" || return 1
+				fi
+			done <<<"$instance_units"
+		fi
+	fi
+	if [ -r "$loaded_profiles" ] && grep -Fq "lite-nas-systemd-unit-file-control " "$loaded_profiles"; then
+		if [ -f "$profile_file" ] && [ ! -L "$profile_file" ]; then
+			apparmor_parser -R "$profile_file" || return 1
+		else
+			log.error "Cannot unload the legacy AppArmor profile without its regular profile file."
 			return 1
 		fi
-	done
-	install -D -o root -g root -m 0755 "$helper_source" /usr/libexec/lite-nas/systemd-unit-file-control.py || return 1
-	install -D -o root -g root -m 0644 "$socket_source" /etc/systemd/system/lite-nas-systemd-unit-file-control.socket || return 1
-	install -D -o root -g root -m 0644 "$service_source" /etc/systemd/system/lite-nas-systemd-unit-file-control@.service || return 1
-	install -D -o root -g root -m 0644 "$profile_source" "$profile_target" || return 1
-	apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1
-
+	fi
+	deploy.containerizedGoService.removeHostFile "$profile_file" || return 1
+	deploy.containerizedGoService.removeHostFile /etc/systemd/system/lite-nas-systemd-unit-file-control.socket || return 1
+	deploy.containerizedGoService.removeHostFile /etc/systemd/system/lite-nas-systemd-unit-file-control@.service || return 1
+	deploy.containerizedGoService.removeHostFile /usr/libexec/lite-nas/systemd-unit-file-control.py || return 1
+	if [ -S /run/lite-nas-systemd-unit-file-control.sock ]; then
+		rm -f -- /run/lite-nas-systemd-unit-file-control.sock || return 1
+	elif [ -e /run/lite-nas-systemd-unit-file-control.sock ]; then
+		log.error "Refusing to remove a non-socket legacy control path."
+		return 1
+	fi
 	if deploy.hasUsableSystemd; then
 		systemctl daemon-reload || return 1
-		if [ "$should_start" = "1" ]; then
-			systemctl enable --now lite-nas-systemd-unit-file-control.socket || return 1
-		fi
-	else
-		log.warn "Systemd is unavailable; the unit-file control socket was not activated."
 	fi
 }
 
-# Install the packaged, narrowly scoped host Polkit policy.
+# Install a writable policy directory owned by Services Manager and readable by Watchdog.
+deploy.systemdManagementServices.initializeWatchdogPolicy() {
+	local policy_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/service-watchdog-policy.conf"
+	local policy_dir=/etc/lite-nas/service-watchdog-policy
+	local policy_file="$policy_dir/targets.conf"
+	local legacy_config=/etc/lite-nas/service-watchdog.conf
+	local temporary
+	local manager_user=lite-nas-services-manager
+
+	if [ ! -f "$policy_source" ]; then
+		log.error "Missing packaged Watchdog policy: $policy_source"
+		return 1
+	fi
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
+		return 0
+	fi
+	if ! id "$manager_user" >/dev/null 2>&1; then
+		log.error "Install Services Manager before creating its Watchdog policy directory."
+		return 1
+	fi
+	if [ -L "$policy_dir" ] || { [ -e "$policy_dir" ] && [ ! -d "$policy_dir" ]; }; then
+		log.error "Refusing to use a non-directory Watchdog policy path: $policy_dir"
+		return 1
+	fi
+	install -d -m 2750 -o "$manager_user" -g lite-nas "$policy_dir" || return 1
+	if [ -L "$policy_file" ] || { [ -e "$policy_file" ] && [ ! -f "$policy_file" ]; }; then
+		log.error "Refusing to replace a non-regular Watchdog policy: $policy_file"
+		return 1
+	fi
+	if [ ! -e "$policy_file" ]; then
+		temporary="$(mktemp "$policy_dir/.targets.conf.XXXXXX")" || return 1
+		if [ -L "$legacy_config" ]; then
+			rm -f -- "$temporary"
+			log.error "Refusing to read a symlinked legacy Watchdog config."
+			return 1
+		elif [ -e "$legacy_config" ] && [ ! -f "$legacy_config" ]; then
+			rm -f -- "$temporary"
+			log.error "Refusing to read a non-regular legacy Watchdog config."
+			return 1
+		elif [ -f "$legacy_config" ]; then
+			awk '
+				/^[[:space:]]*\[[^][]+\][[:space:]]*$/ {
+					section = $0
+					sub(/^[[:space:]]*\[/, "", section)
+					sub(/\][[:space:]]*$/, "", section)
+					sub(/^[[:space:]]+/, "", section)
+					sub(/[[:space:]]+$/, "", section)
+					keep = section == "watchdog" || section ~ /^unit\./
+				}
+				keep { print }
+			' "$legacy_config" >"$temporary" || {
+				rm -f -- "$temporary"
+				return 1
+			}
+			if ! grep -Eq '^[[:space:]]*\[[[:space:]]*watchdog[[:space:]]*\][[:space:]]*$' "$temporary" ||
+				! grep -Eq '^[[:space:]]*units[[:space:]]*=' "$temporary"; then
+				rm -f -- "$temporary"
+				install -m 0640 -o "$manager_user" -g lite-nas "$policy_source" "$temporary" || return 1
+			fi
+		else
+			install -m 0640 -o "$manager_user" -g lite-nas "$policy_source" "$temporary" || return 1
+		fi
+		if ! chown "$manager_user:lite-nas" "$temporary" || ! chmod 0640 "$temporary"; then
+			rm -f -- "$temporary"
+			return 1
+		fi
+		mv -f -- "$temporary" "$policy_file" || {
+			rm -f -- "$temporary"
+			return 1
+		}
+	fi
+	chown "$manager_user:lite-nas" "$policy_file" && chmod 0640 "$policy_file" || return 1
+}
+
+# Install the packaged host Polkit policy.
 deploy.systemdManagementServices.installPolkitRules() {
 	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
 
@@ -132,8 +221,15 @@ deploy.systemdManagementServices.deploy() {
 			systemctl stop "$user.service" || return 1
 		fi
 	fi
+	if [ "$name" = "service-watchdog" ] && [ -L /etc/lite-nas/service-watchdog.conf ]; then
+		log.error "Refusing to merge a symlinked Watchdog configuration."
+		return 1
+	fi
 	deploy.containerizedGoService.removeLegacyProfile "$legacy_profile" "$legacy_profile_name" || return 1
 	deploy.containerizedGoService.removeHostFile "$legacy_sudoers" || return 1
+	if [ "$name" = "services-manager" ]; then
+		deploy.systemdManagementServices.removeLegacyUnitFileControl || return 1
+	fi
 
 	deploy.systemdManagementServices.ensureGroup "$user" || return 1
 	for access_group in "${supplementary_groups[@]}"; do
@@ -154,6 +250,9 @@ deploy.systemdManagementServices.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
 	deploy.installMergedConfig "$config_source" "/etc/lite-nas/$name.conf" "$user" lite-nas || return 1
+	if [ "$name" = "service-watchdog" ] || [ "$name" = "services-manager" ]; then
+		deploy.systemdManagementServices.initializeWatchdogPolicy || return 1
+	fi
 	case "$name" in
 	service-watchdog | services-manager)
 		deploy.systemdManagementServices.installPolkitRules || return 1
@@ -167,9 +266,6 @@ deploy.systemdManagementServices.deploy() {
 	deploy.containerizedGoService.installImage "$source_binary" "$image" \
 		"$LITE_NAS_REPO_ROOT/docker/$name/Dockerfile" "$name" "$archive" || return 1
 	deploy.containerizedGoService.installProfile "$profile" || return 1
-	if [ "$name" = "services-manager" ]; then
-		deploy.systemdManagementServices.installUnitFileControl "$should_start" || return 1
-	fi
 	deploy.containerizedGoService.removeHostBinary "/usr/libexec/lite-nas/$name" || return 1
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/$user.service" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1

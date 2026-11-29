@@ -259,28 +259,33 @@ assert_cmd "Services Manager legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-services-manager"
 assert_cmd "Watchdog legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-service-watchdog"
-assert_cmd "systemd unit-file control socket packaged" \
-	assert_file "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control.socket"
-assert_cmd "systemd unit-file control service packaged" \
-	assert_file "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control@.service"
-assert_cmd "systemd unit-file control AppArmor profile packaged" \
-	assert_file "$packaged_config_root/apparmor.d/lite-nas-systemd-unit-file-control"
-assert_cmd "systemd unit-file helper source packaged" \
-	assert_file usr/libexec/lite-nas/scripts/helpers/systemd-unit-file-control.py
+assert_cmd "Watchdog policy packaged" \
+	assert_file "$packaged_config_root/lite-nas/service-watchdog-policy.conf"
+assert_cmd "legacy unit-file control socket omitted" \
+	assert_file_absent "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control.socket"
+assert_cmd "legacy unit-file control service omitted" \
+	assert_file_absent "$packaged_config_root/systemd/system/lite-nas-systemd-unit-file-control@.service"
+assert_cmd "legacy unit-file control profile omitted" \
+	assert_file_absent "$packaged_config_root/apparmor.d/lite-nas-systemd-unit-file-control"
+assert_cmd "legacy unit-file helper source omitted" \
+	assert_file_absent usr/libexec/lite-nas/scripts/helpers/systemd-unit-file-control.py
+assert_cmd "Services Manager writes the dedicated Watchdog policy mount" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-services-manager.service" \
+	"/etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:rw"
+assert_cmd "Watchdog reads its policy mount read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-service-watchdog.service" \
+	"/etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:ro"
 assert_cmd "systemd Polkit policy packaged" \
 	assert_file "$packaged_config_root/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
-assert_cmd "manager deploy installs host unit-file helper" \
+assert_cmd "manager deploy initializes the dedicated Watchdog policy" \
 	assert_file_contains usr/libexec/lite-nas/scripts/deploy/systemd-management-services.sh \
-	"0755 \"\$helper_source\" /usr/libexec/lite-nas/systemd-unit-file-control.py"
+	"deploy.systemdManagementServices.initializeWatchdogPolicy"
 assert_cmd "manager deploy installs packaged Polkit policy" \
 	assert_file_contains usr/libexec/lite-nas/scripts/deploy/systemd-management-services.sh \
 	"/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules"
-assert_cmd "manager unit requires helper socket" \
-	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-services-manager.service" \
-	"lite-nas-systemd-unit-file-control.socket"
-assert_cmd "Services Manager backup covers helper socket unit" \
-	assert_file_contains "$packaged_config_root/lite-nas/backup.d/services-manager.conf" \
-	"path=/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
+assert_cmd "Watchdog backup covers mutable policy" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/service-watchdog.conf" \
+	"path=/etc/lite-nas/service-watchdog-policy/targets.conf"
 assert_cmd "privilege backup covers installed Polkit rules" \
 	assert_file_contains "$packaged_config_root/lite-nas/backup.d/privilege-policy.conf" \
 	"path=/etc/polkit-1/rules.d"

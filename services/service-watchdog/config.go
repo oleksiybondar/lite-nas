@@ -34,9 +34,20 @@ type watchdogConfig struct {
 	Units        map[string]protectedUnit
 }
 
-// loadWatchdogConfig validates every unit and policy before the service can
-// inspect or start any configured service.
-func loadWatchdogConfig(reader fileio.Reader) (watchdogConfig, error) {
+// loadWatchdogConfig validates runtime settings and the separate mutable policy before service actions begin.
+func loadWatchdogConfig(reader, policyReader fileio.Reader) (watchdogConfig, error) {
+	policy, err := sharedconfig.LoadINI(policyReader)
+	if err != nil {
+		return watchdogConfig{}, err
+	}
+	policySection, err := policy.GetSection("watchdog")
+	if err != nil {
+		return watchdogConfig{}, fmt.Errorf("Watchdog policy has no [watchdog] section")
+	}
+	units, err := loadWatchdogUnits(policy, policySection)
+	if err != nil {
+		return watchdogConfig{}, err
+	}
 	return sharedconfig.LoadConfigWithSharedSections(reader, func(file *ini.File, shared sharedconfig.SharedConfig) (watchdogConfig, error) {
 		section := file.Section("watchdog")
 		poll, err := time.ParseDuration(section.Key("poll_interval").MustString("10s"))
@@ -54,46 +65,52 @@ func loadWatchdogConfig(reader fileio.Reader) (watchdogConfig, error) {
 		if shared.Auth.ServiceLogin == "" {
 			return watchdogConfig{}, fmt.Errorf("watchdog auth service_login is required")
 		}
-		units := make(map[string]protectedUnit)
-		unitNames := strings.TrimSpace(section.Key("units").String())
-		if unitNames != "" {
-			for _, value := range strings.Split(unitNames, ",") {
-				name := strings.TrimSpace(value)
-				if !systemd.ValidUnitName(name) || units[name].Name != "" {
-					return watchdogConfig{}, fmt.Errorf("invalid or duplicate protected unit %q", name)
-				}
-				unitSection, err := file.GetSection("unit." + name)
-				if err != nil {
-					return watchdogConfig{}, fmt.Errorf("missing policy section for %s", name)
-				}
-				expectedState := strings.TrimSpace(unitSection.Key("expected_state").MustString("running"))
-				if expectedState != "running" && expectedState != "stopped" {
-					return watchdogConfig{}, fmt.Errorf("invalid expected state for %s", name)
-				}
-				enablement := strings.TrimSpace(unitSection.Key("expected_enablement").String())
-				if enablement != "" && !systemd.ValidEnablementState(enablement) {
-					return watchdogConfig{}, fmt.Errorf("invalid expected enablement for %s", name)
-				}
-				recoverEnabled, err := strconv.ParseBool(unitSection.Key("recover").String())
-				if err != nil {
-					return watchdogConfig{}, fmt.Errorf("invalid recover policy for %s", name)
-				}
-				critical, err := strconv.ParseBool(unitSection.Key("critical").String())
-				if err != nil {
-					return watchdogConfig{}, fmt.Errorf("invalid critical policy for %s", name)
-				}
-				units[name] = protectedUnit{
-					Name: name, ExpectedState: expectedState, ExpectedEnablement: enablement,
-					Recover: recoverEnabled, Critical: critical,
-				}
-				if len(units) > 32 {
-					return watchdogConfig{}, fmt.Errorf("too many protected units")
-				}
-			}
-		}
 		return watchdogConfig{
 			Messaging: shared.Messaging, Auth: shared.Auth, Logging: shared.Logging,
 			PollInterval: poll, Backoff: backoff, MaxAttempts: maxAttempts, Units: units,
 		}, nil
 	})
+}
+
+// loadWatchdogUnits validates the target list and each target's runtime, enablement, and alert policy.
+func loadWatchdogUnits(file *ini.File, section *ini.Section) (map[string]protectedUnit, error) {
+	units := make(map[string]protectedUnit)
+	unitNames := strings.TrimSpace(section.Key("units").String())
+	if unitNames == "" {
+		return units, nil
+	}
+	for _, value := range strings.Split(unitNames, ",") {
+		name := strings.TrimSpace(value)
+		if !systemd.ValidUnitName(name) || units[name].Name != "" {
+			return nil, fmt.Errorf("invalid or duplicate protected unit %q", name)
+		}
+		unitSection, err := file.GetSection("unit." + name)
+		if err != nil {
+			return nil, fmt.Errorf("missing policy section for %s", name)
+		}
+		expectedState := strings.TrimSpace(unitSection.Key("expected_state").MustString("running"))
+		if expectedState != "running" && expectedState != "stopped" {
+			return nil, fmt.Errorf("invalid expected state for %s", name)
+		}
+		enablement := strings.TrimSpace(unitSection.Key("expected_enablement").String())
+		if enablement != "" && !systemd.ValidEnablementState(enablement) {
+			return nil, fmt.Errorf("invalid expected enablement for %s", name)
+		}
+		recoverEnabled, err := strconv.ParseBool(unitSection.Key("recover").String())
+		if err != nil {
+			return nil, fmt.Errorf("invalid recover policy for %s", name)
+		}
+		critical, err := strconv.ParseBool(unitSection.Key("critical").String())
+		if err != nil {
+			return nil, fmt.Errorf("invalid critical policy for %s", name)
+		}
+		units[name] = protectedUnit{
+			Name: name, ExpectedState: expectedState, ExpectedEnablement: enablement,
+			Recover: recoverEnabled, Critical: critical,
+		}
+		if len(units) > 32 {
+			return nil, fmt.Errorf("too many protected units")
+		}
+	}
+	return units, nil
 }

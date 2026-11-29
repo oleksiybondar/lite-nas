@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"testing"
 
@@ -20,44 +21,39 @@ type warningCaptureLogger struct {
 	warnings []string
 }
 
-// recordingUnitFileController captures host helper requests for command tests.
-type recordingUnitFileController struct {
-	action  string
-	unit    string
-	targets []contract.WatchdogTarget
-	updated []contract.WatchdogTarget
-	err     error
+// serviceInventoryRunner returns an installed service and records systemctl operations.
+type serviceInventoryRunner struct {
+	calls      []recordedCommand
+	restartErr error
 }
 
-// Control records one operation requested through the host unit-file helper.
-func (c *recordingUnitFileController) Control(_ context.Context, action, unit string) error {
-	c.action = action
-	c.unit = unit
-	return c.err
+// recordedCommand captures one service-manager command invocation.
+type recordedCommand struct {
+	name string
+	args []string
 }
 
-// WatchdogTargets returns the configured test policy.
-func (c *recordingUnitFileController) WatchdogTargets(context.Context) ([]contract.WatchdogTarget, error) {
-	return c.targets, c.err
-}
-
-// UpdateWatchdogTargets records one full policy replacement.
-func (c *recordingUnitFileController) UpdateWatchdogTargets(_ context.Context, targets []contract.WatchdogTarget) error {
-	c.updated = targets
-	return c.err
-}
-
-type serviceInventoryRunner struct{}
-
-// Output returns one valid service row for each inventory query.
-func (serviceInventoryRunner) Output(_ context.Context, _ string, args ...string) ([]byte, error) {
+// Output returns service rows and records each command.
+func (r *serviceInventoryRunner) Output(_ context.Context, name string, args ...string) ([]byte, error) {
+	r.calls = append(r.calls, recordedCommand{name: name, args: append([]string(nil), args...)})
 	if len(args) > 1 && args[1] == "list-units" {
 		return []byte("ssh.service loaded active running OpenSSH server\n"), nil
 	}
 	if len(args) > 1 && args[1] == "list-unit-files" {
 		return []byte("ssh.service enabled enabled\n"), nil
 	}
+	if len(args) > 1 && args[1] == "restart" {
+		return nil, r.restartErr
+	}
 	return nil, nil
+}
+
+// Requirements: services-manager/FR-003.
+func TestPackagedWatchdogPolicyLoads(t *testing.T) {
+	policy, err := loadWatchdogPolicy("../../configs/etc/lite-nas/service-watchdog-policy.conf")
+	if err != nil || len(policy) != 23 {
+		t.Fatalf("packaged Watchdog policy has %d targets, error=%v", len(policy), err)
+	}
 }
 
 // Warn records a warning message without formatting it through the no-op logger.
@@ -69,12 +65,45 @@ func (l *warningCaptureLogger) Warn(message string, _ ...any) {
 func newTestManager(t *testing.T, roles []string) (*manager, string) {
 	t.Helper()
 	verifier, token := authtokentest.MustIssueAccessToken(t, roles)
+	policyPath := t.TempDir() + "/targets.conf"
+	if err := os.WriteFile(policyPath, []byte("[watchdog]\nunits=\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return &manager{
 		verifier: verifier, client: &messagingtest.RecordingClient{AuthUsername: "tester"},
 		validator: validator.New(validator.WithRequiredStructEnabled()), runner: &hostcommandtest.RecordingRunner{},
-		unitFiles: &recordingUnitFileController{},
-		logger:    &warningCaptureLogger{Logger: sharedlogger.NewNop()}, jobs: make(chan commandJob, 1), ctx: context.Background(),
+		policyPath: policyPath,
+		logger:     &warningCaptureLogger{Logger: sharedlogger.NewNop()}, jobs: make(chan commandJob, 1), ctx: context.Background(),
 	}, token
+}
+
+// mustWatchdogUpdate executes one successful policy update through the worker.
+func mustWatchdogUpdate(t *testing.T) (*manager, *serviceInventoryRunner, contract.WatchdogTarget) {
+	t.Helper()
+	m, token := newTestManager(t, []string{"admin"})
+	runner := &serviceInventoryRunner{}
+	m.runner = runner
+	if err := os.WriteFile(m.policyPath, []byte("[watchdog]\nunits=ssh.service\n\n[unit.ssh.service]\nexpected_state=running\nrecover=true\ncritical=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ctx = ctx
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.work(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	target := contract.WatchdogTarget{Unit: "ssh.service", DesiredState: "stopped", ExpectedEnablement: "enabled"}
+	response, err := m.watchdogUpdate(ctx,
+		messagingtest.MustEnvelope(t, contract.WatchdogUpdateRequest{AccessToken: token, Targets: []contract.WatchdogTarget{target}}))
+	if err != nil || !response.(contract.ActionResponse).Completed {
+		t.Fatalf("Watchdog update = %#v, %v", response, err)
+	}
+	return m, runner, target
 }
 
 // Requirements: services-manager/SR-001.
@@ -141,20 +170,23 @@ func TestExecuteUsesDirectSystemctlCommand(t *testing.T) {
 }
 
 // Requirements: services-manager/FR-002, services-manager/IR-001.
-func TestExecuteUsesHostHelperForEnable(t *testing.T) {
+func TestExecuteUsesSystemctlForEnable(t *testing.T) {
 	m, _ := newTestManager(t, []string{"admin"})
-	controller := m.unitFiles.(*recordingUnitFileController)
 	m.execute(commandJob{ctx: context.Background(), action: "enable", unit: "ssh.service"})
-	if controller.action != "enable" || controller.unit != "ssh.service" {
-		t.Fatalf("helper request = %q %q", controller.action, controller.unit)
+	runner := m.runner.(*hostcommandtest.RecordingRunner)
+	want := []string{"--system", "enable", "--", "ssh.service"}
+	if runner.Name != "/usr/bin/systemctl" || !reflect.DeepEqual(runner.Args, want) {
+		t.Fatalf("command = %q %v", runner.Name, runner.Args)
 	}
 }
 
 // Requirements: services-manager/FR-003.
-func TestWatchdogTargetGetUsesHostHelper(t *testing.T) {
+func TestWatchdogTargetGetReadsPersistedPolicy(t *testing.T) {
 	m, token := newTestManager(t, []string{"admin"})
 	want := []contract.WatchdogTarget{{Unit: "ssh.service", DesiredState: "running", Recover: true}}
-	m.unitFiles.(*recordingUnitFileController).targets = want
+	if err := os.WriteFile(m.policyPath, []byte("[watchdog]\nunits=ssh.service\n\n[unit.ssh.service]\nexpected_state=running\nrecover=true\ncritical=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m.ctx = ctx
@@ -167,19 +199,56 @@ func TestWatchdogTargetGetUsesHostHelper(t *testing.T) {
 }
 
 // Requirements: services-manager/FR-003, services-manager/SR-002.
-func TestWatchdogTargetUpdateValidatesInventoryAndRestartsThroughHelper(t *testing.T) {
+func TestWatchdogTargetUpdatePersistsValidatedTargets(t *testing.T) {
+	m, _, want := mustWatchdogUpdate(t)
+	persisted, err := readWatchdogTargets(m.policyPath)
+	if err != nil || !reflect.DeepEqual(persisted, []contract.WatchdogTarget{want}) {
+		t.Fatalf("persisted policy = %#v, error=%v", persisted, err)
+	}
+}
+
+// Requirements: services-manager/FR-003.
+func TestWatchdogTargetUpdateRestartsWatchdogThroughWorker(t *testing.T) {
+	_, runner, _ := mustWatchdogUpdate(t)
+	if !reflect.DeepEqual(runner.calls[len(runner.calls)-1].args,
+		[]string{"--system", "restart", "--", watchdogUnit}) {
+		t.Fatalf("Watchdog restart command = %#v", runner.calls[len(runner.calls)-1])
+	}
+}
+
+// Requirements: services-manager/FR-003.
+func TestWatchdogTargetUpdatePreservesInternalCriticality(t *testing.T) {
+	m, _, _ := mustWatchdogUpdate(t)
+	policy, err := loadWatchdogPolicy(m.policyPath)
+	if err != nil || len(policy) != 1 || !policy[0].Critical {
+		t.Fatalf("critical policy = %#v, error=%v", policy, err)
+	}
+}
+
+// Requirements: services-manager/FR-003.
+func TestWatchdogTargetUpdateRollsBackWhenRestartFails(t *testing.T) {
 	m, token := newTestManager(t, []string{"admin"})
-	m.runner = serviceInventoryRunner{}
+	original := "[watchdog]\nunits=ssh.service\n\n[unit.ssh.service]\nexpected_state=running\nrecover=true\ncritical=true\n"
+	if err := os.WriteFile(m.policyPath, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &serviceInventoryRunner{restartErr: context.DeadlineExceeded}
+	m.runner = runner
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m.ctx = ctx
 	go m.work(ctx)
-	want := []contract.WatchdogTarget{{Unit: "ssh.service", DesiredState: "stopped", ExpectedEnablement: "enabled"}}
-	response, err := m.watchdogUpdate(ctx,
-		messagingtest.MustEnvelope(t, contract.WatchdogUpdateRequest{AccessToken: token, Targets: want}))
-	if err != nil || !response.(contract.ActionResponse).Completed ||
-		!reflect.DeepEqual(m.unitFiles.(*recordingUnitFileController).updated, want) {
-		t.Fatalf("response=%#v update=%#v error=%v", response, m.unitFiles.(*recordingUnitFileController).updated, err)
+	_, err := m.watchdogUpdate(ctx,
+		messagingtest.MustEnvelope(t, contract.WatchdogUpdateRequest{
+			AccessToken: token,
+			Targets:     []contract.WatchdogTarget{{Unit: "ssh.service", DesiredState: "stopped", Recover: false}},
+		}))
+	if err == nil {
+		t.Fatal("restart failure was reported as success")
+	}
+	persisted, readErr := os.ReadFile(m.policyPath)
+	if readErr != nil || string(persisted) != original {
+		t.Fatalf("policy after rollback = %q, read error=%v", persisted, readErr)
 	}
 }
 

@@ -12,7 +12,7 @@ documentation is organized.
 
 ## Scope
 
-LiteNAS hardening is split into three layers:
+LiteNAS hardening work is split into three areas:
 
 1. Preinstalled and preconfigured hardening shipped by the LiteNAS Debian
    package.
@@ -71,13 +71,48 @@ container image. LiteNAS does not configure BitLocker or LUKS as part of its
 container deployment. An operator must assess and configure encryption for
 the actual host and storage if required.
 
+## Defense-in-Depth and Authorization
+
+LiteNAS uses multiple controls with different responsibilities. They are
+complementary layers: a failure or misconfiguration in one should not
+automatically remove the others.
+
+1. **Container isolation** uses namespaces, mounts, capabilities, and resource
+   controls to constrain a service. Containers share the host kernel; this is
+   software isolation, not physical isolation.
+2. **Systemd** controls service lifecycle, resource limits, and unit-level
+   sandboxing. Verify which controls reach a Docker-launched process; do not
+   assume the Docker client's unit sandbox automatically confines the
+   container.
+3. **AppArmor** restricts the files, capabilities, signals, and other mediated
+   operations available to a process, including a container where a profile is
+   applied.
+4. **Polkit** authorizes specific privileged operations requested through
+   system services such as systemd. It is an authorization mechanism, not a
+   process sandbox or a replacement for Unix file permissions.
+
+Application RBAC and Unix permissions are separate, cumulative checks. RBAC
+approval does not grant access to host files, devices, or sockets that the
+executing process's UID, groups, and ACLs do not permit. The operating system
+checks the identity that actually performs the operation; a service does not
+automatically act with the logged-in caller's Unix identity. Any privileged
+delegation must be explicit, narrowly scoped, and auditable.
+
+Security and operational automation provide an additional response and
+mitigation layer. Their actions must also be constrained, authorized, and
+logged; automation does not replace preventive controls. Current automation
+capabilities are evolving, so operators must rely only on actions documented
+and implemented for the deployed version.
+
 ## Runtime Hardening Model
 
 After installation, operators review the host's security posture, use OpenSCAP
 with suitable benchmark content and a selected profile for compliance
 assessment, and apply host-specific changes after reviewing the results.
-LiteNAS focuses on secure platform configuration and runtime monitoring. It
-does not plan a separate security assessment or remediation tool.
+LiteNAS does not provide generic automatic remediation of benchmark findings.
+Service-specific security and operational automation may perform scoped
+mitigation actions, but these are a distinct response capability and do not
+replace operator review or the preventive controls described above.
 
 ## Policy Exception Model
 

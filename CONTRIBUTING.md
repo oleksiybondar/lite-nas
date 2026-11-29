@@ -12,6 +12,44 @@ readability, maintenance, and consistent review quality.
 - Keep changes focused. Avoid mixing unrelated cleanup with feature work unless
   the cleanup is necessary to make the change correct and maintainable.
 
+## Language and Configuration Boundaries
+
+- Treat implementation language as an architectural signal so a reader can
+  recognize a component's role from its language and project structure.
+- Use Go for LiteNAS services and runtime control logic. Use Python for
+  top-level HyperionTF system tests and local AI/model implementations. Keep
+  unit and contract tests in the implementation's native test tooling.
+- Use Bash for local build/deployment orchestration and Debian post-install
+  orchestration; keep application behavior out of deployment scripts.
+- Other production-language exceptions require explicit design approval and
+  documentation. Existing exceptions are not precedent for new ones.
+- Prefer INI for conventional sectioned application configuration and JSON for
+  nested, rule-oriented, or otherwise structured configuration. Preserve
+  established formats at existing boundaries and validate parsed values
+  against the owning component's contract.
+
+## Authorization and Defense in Depth
+
+- Application RBAC and Unix authorization are separate, cumulative checks.
+  RBAC approval does not grant access to host files, devices, or sockets that
+  the process's effective Unix identity lacks.
+- Unix evaluates the UID, primary and supplementary groups, and ACLs of the
+  process performing the operation. A service does not automatically inherit
+  the logged-in caller's Unix permissions; any delegation must be explicit and
+  narrowly scoped.
+- Apply controls according to their distinct purposes: container namespaces,
+  mounts, capabilities, and resource controls; systemd service confinement and
+  limits; AppArmor mandatory access control; and Polkit authorization for
+  specific privileged system-bus operations. These are complementary layers,
+  not a strict ranking. Containers share the host kernel and are not physical
+  isolation.
+- Verify which systemd restrictions apply to Docker-launched processes rather
+  than assuming the Docker client's unit sandbox automatically confines the
+  container.
+- Treat security and operational automation as a response/mitigation layer,
+  not a substitute for preventive controls. Keep automated actions
+  constrained, authorized, observable, and auditable.
+
 ## Docker Service Identity
 
 - Keep host service accounts, groups, and filesystem ACLs as the authority for

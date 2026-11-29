@@ -15,13 +15,24 @@ class SystemdPolkitRulesTest(unittest.TestCase):
         """Load the packaged rule without executing it."""
         self.rule = POLKIT_RULE.read_text(encoding="utf-8")
 
-    def test_manager_policy_allows_only_start_stop_and_restart(self) -> None:
-        """Manager authorization lists only the supported unit control verbs."""
+    def test_manager_runtime_policy_allows_start_stop_and_restart(self) -> None:
+        """Manager runtime authorization lists the supported unit control verbs."""
         self.assertIn('["start", "stop", "restart"]', self.rule)
 
-    def test_manager_policy_excludes_unit_file_operations(self) -> None:
-        """Manager authorization does not grant unit-file changes."""
-        self.assertNotIn("manage-unit-files", self.rule)
+    def test_manager_has_explicit_unit_file_management_grant(self) -> None:
+        """The broad systemd unit-file action is granted only to the manager account."""
+        expected = (
+            'if (subject.user === "lite-nas-services-manager" &&\n'
+            '        action.id === "org.freedesktop.systemd1.manage-unit-files") {\n'
+            "        return polkit.Result.YES;\n"
+            "    }"
+        )
+        self.assertIn(expected, self.rule)
+
+    def test_watchdog_does_not_receive_unit_file_management_grant(self) -> None:
+        """Watchdog retains only its separately scoped runtime unit permission."""
+        watchdog_rule = self.rule.split('subject.user === "lite-nas-service-watchdog"', 1)[1]
+        self.assertNotIn("manage-unit-files", watchdog_rule)
 
     def test_manager_policy_restricts_unit_names_to_service_units(self) -> None:
         """Manager authorization validates service-unit names."""
@@ -31,10 +42,10 @@ class SystemdPolkitRulesTest(unittest.TestCase):
         """Production Watchdog config can add recoverable units without rule edits."""
         self.assertNotIn("recoverableUnits", self.rule)
 
-    def test_watchdog_policy_limits_authorized_verb_to_start(self) -> None:
-        """Watchdog authorization applies only to systemd start operations."""
+    def test_watchdog_policy_limits_authorized_verbs(self) -> None:
+        """Watchdog authorization applies only to systemd start and stop operations."""
         watchdog_rule = self.rule.split('subject.user === "lite-nas-service-watchdog"', 1)[1]
-        self.assertIn('action.lookup("verb") === "start"', watchdog_rule)
+        self.assertIn('["start", "stop"].indexOf(action.lookup("verb")) !== -1', watchdog_rule)
 
     def test_watchdog_policy_checks_service_unit_names(self) -> None:
         """Watchdog authorization requires a syntactically valid service unit."""

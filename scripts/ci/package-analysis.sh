@@ -81,8 +81,6 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-system-service-monitor.service "$systemd_root/etc/systemd/system/lite-nas-system-service-monitor.service"
 	cp configs/etc/systemd/system/lite-nas-service-watchdog.service "$systemd_root/etc/systemd/system/lite-nas-service-watchdog.service"
 	cp configs/etc/systemd/system/lite-nas-services-manager.service "$systemd_root/etc/systemd/system/lite-nas-services-manager.service"
-	cp configs/etc/systemd/system/lite-nas-systemd-unit-file-control@.service "$systemd_root/etc/systemd/system/lite-nas-systemd-unit-file-control@.service"
-	cp configs/etc/systemd/system/lite-nas-systemd-unit-file-control.socket "$systemd_root/etc/systemd/system/lite-nas-systemd-unit-file-control.socket"
 	cp configs/etc/systemd/system/lite-nas-session-manager.service "$systemd_root/etc/systemd/system/lite-nas-session-manager.service"
 	cp configs/etc/systemd/system/lite-nas-journal-manager.service "$systemd_root/etc/systemd/system/lite-nas-journal-manager.service"
 	cp configs/etc/systemd/system/lite-nas-usb-manager.service "$systemd_root/etc/systemd/system/lite-nas-usb-manager.service"
@@ -91,7 +89,7 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation systemd-unit-file-control.py; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -134,7 +132,7 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 	done
 	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
 		lite-nas-system-service-monitor-container lite-nas-service-watchdog-container \
-		lite-nas-services-manager-container lite-nas-systemd-unit-file-control; do
+		lite-nas-services-manager-container; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/$profile"
@@ -153,7 +151,7 @@ log.pushTask "Validating Network Security AppArmor profile"
 log.popTask
 
 log.pushTask "Validating Watchdog recovery and shutdown policy"
-watchdog_config="configs/etc/lite-nas/service-watchdog.conf"
+watchdog_config="configs/etc/lite-nas/service-watchdog-policy.conf"
 watchdog_unit="configs/etc/systemd/system/lite-nas-service-watchdog.service"
 IFS=, read -r -a protected_units <<<"$(sed -n 's/^units=//p' "$watchdog_config")"
 if [ "${#protected_units[@]}" -eq 0 ]; then
@@ -174,10 +172,8 @@ done
 		exit 1
 	fi
 	grep -Fq '["start", "stop", "restart"]' "$polkit_policy"
-	if grep -Fq 'manage-unit-files' "$polkit_policy"; then
-		log.error "Polkit policy grants the broader manage-unit-files action"
-		exit 1
-	fi
+	grep -Fq 'subject.user === "lite-nas-services-manager"' "$polkit_policy"
+	grep -Fq 'org.freedesktop.systemd1.manage-unit-files' "$polkit_policy"
 	python3 scripts/deploy/test_systemd_polkit_rules.py
 )
 if grep -q 'sudo' docker/services-manager/Dockerfile docker/service-watchdog/Dockerfile; then
@@ -247,8 +243,6 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 		lite-nas-system-service-monitor.service \
 		lite-nas-service-watchdog.service \
 		lite-nas-services-manager.service \
-		lite-nas-systemd-unit-file-control@.service \
-		lite-nas-systemd-unit-file-control.socket \
 		lite-nas-session-manager.service \
 		lite-nas-journal-manager.service \
 		lite-nas-usb-manager.service \

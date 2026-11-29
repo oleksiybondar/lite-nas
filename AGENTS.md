@@ -43,6 +43,47 @@ repository working style after explicit user instructions.
   silence a failing check unless the user explicitly asks for that. Fix the
   underlying code or configuration issue instead.
 
+## Language and Configuration Boundaries
+
+- Treat implementation language as an architectural signal: contributors,
+  reviewers, and maintainers should be able to recognize a component's role
+  from the language and project structure.
+- Use Go for LiteNAS services and runtime control logic. Use Python for
+  top-level HyperionTF system tests and local AI/model implementations. Keep
+  unit and contract tests in the implementation's native test tooling, such as
+  Go tests for Go modules and TypeScript tests for TypeScript apps.
+- Use Bash for local build/deployment orchestration and Debian post-install
+  orchestration. Keep application behavior out of deployment scripts.
+- Do not add other production-language exceptions without explicit design
+  approval and documentation; an existing exception is not precedent for a
+  new one.
+- Prefer INI for conventional sectioned application configuration and JSON for
+  nested, rule-oriented, or otherwise structured configuration. Preserve
+  established formats at existing boundaries and validate parsed values
+  against the owning component's contract.
+
+## Authorization and Defense in Depth
+
+- Treat application RBAC and Unix authorization as separate, cumulative
+  checks. RBAC approval does not grant filesystem, device, or socket access
+  that the process's effective Unix identity lacks.
+- Unix checks use the UID, primary and supplementary groups, and ACLs of the
+  process actually performing the operation. Do not assume a service process
+  inherits the logged-in caller's Unix permissions; make any delegation
+  explicit and narrowly scoped.
+- Use independent controls for their distinct purposes: container namespaces,
+  mounts, capabilities, and resource controls; systemd service confinement and
+  limits; AppArmor mandatory access control; and Polkit authorization for
+  specific privileged system-bus operations. These controls are complementary
+  layers, not a strict ranking. Containers share the host kernel and are not
+  physical isolation.
+- Verify which systemd restrictions apply to a Docker-launched process rather
+  than assuming the Docker client's unit sandbox automatically confines the
+  container.
+- Treat security and operational automation as a response/mitigation layer,
+  not a replacement for preventive controls. Constrain, authorize, and log
+  automated actions.
+
 ## Containerized Service Identity
 
 - Preserve dedicated host service accounts and host ACLs when containerizing a

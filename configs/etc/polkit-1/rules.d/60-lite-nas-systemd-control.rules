@@ -13,6 +13,12 @@ polkit.addRule(function(action, subject) {
         }
     }
 
+    // systemd provides no operation or unit details for this action.
+    if (subject.user === "lite-nas-services-manager" &&
+        action.id === "org.freedesktop.systemd1.manage-unit-files") {
+        return polkit.Result.YES;
+    }
+
     if (subject.user === "lite-nas-service-watchdog" &&
         action.id === actionId &&
         ["start", "stop"].indexOf(action.lookup("verb")) !== -1) {

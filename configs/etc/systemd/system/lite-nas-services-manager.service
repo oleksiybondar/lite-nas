@@ -1,8 +1,8 @@
 [Unit]
 Description=LiteNAS system services manager
 AssertSecurity=apparmor
-Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-systemd-unit-file-control.socket
-After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-systemd-unit-file-control.socket
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
 
 [Service]
@@ -24,6 +24,7 @@ ExecStart=/usr/bin/docker run \
     --user=0:0 \
     --entrypoint=/usr/bin/setpriv \
     --volume /etc/lite-nas/services-manager.conf:/etc/lite-nas/services-manager.conf:ro \
+    --volume /etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:rw \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-services-manager:/etc/lite-nas/certificates/transport/lite-nas-services-manager:ro \
     --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
@@ -31,7 +32,6 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/group:/etc/group:ro \
     --volume /run/systemd/system:/run/systemd/system:ro \
     --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:rw \
-    --volume /run/lite-nas-systemd-unit-file-control.sock:/run/lite-nas-systemd-unit-file-control.sock:rw \
     --volume /var/log/lite-nas/services-manager.log:/var/log/services-manager.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
     ${SERVICES_MANAGER_IMAGE} \

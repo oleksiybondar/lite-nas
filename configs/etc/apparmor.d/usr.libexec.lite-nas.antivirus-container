@@ -12,6 +12,8 @@ profile lite-nas-antivirus-container flags=(attach_disconnected,mediate_deleted)
   capability setgid,
   capability setuid,
 
+  signal (receive) set=(term,kill) peer=runc,
+
   /usr/libexec/lite-nas/antivirus ix,
   /usr/bin/clamscan ix,
   /usr/bin/setpriv ix,

@@ -11,9 +11,8 @@ log.pushTask "Testing Docker image AIDE rule generation"
 python3 scripts/ci/test_refresh_docker_aide_rules.py
 log.popTask
 
-log.pushTask "Testing systemd unit-file control helpers"
+log.pushTask "Testing systemd Polkit rules"
 python3 scripts/deploy/test_systemd_polkit_rules.py
-python3 scripts/deploy/test_systemd_unit_file_control.py
 log.popTask
 
 log.pushTask "Running Moments caption worker unit tests"

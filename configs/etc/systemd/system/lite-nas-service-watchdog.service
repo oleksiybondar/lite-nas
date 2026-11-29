@@ -24,6 +24,7 @@ ExecStart=/usr/bin/docker run \
     --user=0:0 \
     --entrypoint=/usr/bin/setpriv \
     --volume /etc/lite-nas/service-watchdog.conf:/etc/lite-nas/service-watchdog.conf:ro \
+    --volume /etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-service-watchdog:/etc/lite-nas/certificates/transport/lite-nas-service-watchdog:ro \
     --volume /etc/lite-nas/certificates/identities/root-ca.crt:/etc/lite-nas/certificates/identities/root-ca.crt:ro \

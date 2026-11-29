@@ -28,7 +28,10 @@ import (
 	"lite-nas/shared/workers"
 )
 
-const packagedConfigPath = "/etc/lite-nas/services-manager.conf"
+const (
+	packagedConfigPath         = "/etc/lite-nas/services-manager.conf"
+	packagedWatchdogPolicyPath = "/etc/lite-nas/service-watchdog-policy/targets.conf"
+)
 
 var serviceUnitPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@:\\-]*\.service$`)
 
@@ -50,14 +53,6 @@ func (execRunner) Output(ctx context.Context, name string, args ...string) ([]by
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-// unitFileController executes the two unit-file operations that systemd's
-// Polkit API cannot distinguish from broader unit-file management actions.
-type unitFileController interface {
-	Control(context.Context, string, string) error
-	WatchdogTargets(context.Context) ([]contract.WatchdogTarget, error)
-	UpdateWatchdogTargets(context.Context, []contract.WatchdogTarget) error
-}
-
 // commandJob joins one RPC callback to the single command worker.
 type commandJob struct {
 	ctx     context.Context
@@ -77,14 +72,14 @@ type commandResult struct {
 // RPC callbacks produce into jobs (capacity 32); the single worker consumes.
 // Jobs is never closed because callbacks can still run during NATS drain.
 type manager struct {
-	verifier  authtoken.Verifier
-	client    messaging.Client
-	validator *validator.Validate
-	runner    commandRunner
-	unitFiles unitFileController
-	logger    sharedlogger.Logger
-	jobs      chan commandJob
-	ctx       context.Context
+	verifier   authtoken.Verifier
+	client     messaging.Client
+	validator  *validator.Validate
+	runner     commandRunner
+	policyPath string
+	logger     sharedlogger.Logger
+	jobs       chan commandJob
+	ctx        context.Context
 }
 
 // run builds the service dependencies and serves RPCs until cancellation.
@@ -126,7 +121,7 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 	defer infra.Close()
 	service := &manager{
 		verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()),
-		runner: runner, unitFiles: socketUnitFileController{}, logger: infra.Logger,
+		runner: runner, policyPath: packagedWatchdogPolicyPath, logger: infra.Logger,
 		jobs: make(chan commandJob, 32), ctx: ctx,
 	}
 	if err := service.register(infra.Server); err != nil {
@@ -317,7 +312,7 @@ func (m *manager) submit(ctx context.Context, action, unit string) ([]byte, erro
 	return m.submitJob(ctx, commandJob{action: action, unit: unit})
 }
 
-// submitWatchdog serializes one host-helper request with all other systemd actions.
+// submitWatchdog serializes policy file operations with all other systemd actions.
 func (m *manager) submitWatchdog(ctx context.Context, action string, targets []contract.WatchdogTarget) ([]byte, error) {
 	targetCopy := make([]contract.WatchdogTarget, len(targets))
 	copy(targetCopy, targets)
@@ -384,32 +379,21 @@ func (m *manager) execute(job commandJob) commandResult {
 		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", "list-units", "--all", "--type=service", "--no-legend", "--plain", "--no-pager")
 	case "list-unit-files":
 		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", "list-unit-files", "--all", "--type=service", "--no-legend", "--plain", "--no-pager")
-	case "enable", "disable":
-		if m.unitFiles == nil {
-			return commandResult{err: fmt.Errorf("systemd unit-file control is unavailable")}
-		}
-		err = m.unitFiles.Control(ctx, job.action, job.unit)
+	case "enable", "disable", "start", "stop", "restart":
+		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", job.action, "--", job.unit)
 	case "watchdog-get":
-		if m.unitFiles == nil {
-			return commandResult{err: fmt.Errorf("host service-management control is unavailable")}
-		}
 		var targets []contract.WatchdogTarget
-		targets, err = m.unitFiles.WatchdogTargets(ctx)
+		targets, err = readWatchdogTargets(m.policyPath)
 		if err == nil {
 			output, err = json.Marshal(contract.WatchdogTargetsResponse{Targets: targets})
 		}
 	case "watchdog-update":
-		if m.unitFiles == nil {
-			return commandResult{err: fmt.Errorf("host service-management control is unavailable")}
-		}
-		err = m.unitFiles.UpdateWatchdogTargets(ctx, job.targets)
-	case "start", "stop", "restart":
-		output, err = m.runner.Output(ctx, systemd.SystemctlBinary, "--system", job.action, "--", job.unit)
+		err = m.updateWatchdogTargets(ctx, job.targets)
 	default:
 		return commandResult{err: fmt.Errorf("unsupported systemd action")}
 	}
 	if err != nil {
-		return commandResult{err: fmt.Errorf("systemctl %s failed: %w", job.action, err)}
+		return commandResult{err: fmt.Errorf("%s failed: %w", job.action, err)}
 	}
 	if len(output) > 1024*1024 {
 		return commandResult{err: fmt.Errorf("systemctl output too large")}

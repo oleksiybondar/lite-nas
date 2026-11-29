@@ -399,15 +399,15 @@ sending updater output to the systemd journal. Its AppArmor profile allows the
 logger to lock `/dev/null` during initialization.
 The packaged profile is installed and reloaded during deployment.
 
-The Services Manager runs start/stop/restart requests as its mapped non-root user over the host system bus.
-Enable/disable and Watchdog-policy requests use a socket-activated host helper, which accepts only the Services
-Manager UID. It validates service names and fixed operations, atomically updates only
-`/etc/lite-nas/service-watchdog.conf`, and restarts Watchdog when a changed policy is applied. The helper is
-protected by its own AppArmor profile and a hardened systemd template unit. It does not expose
-`/run/systemd/private` to the manager container. Polkit grants Services Manager only start/stop/restart and grants
-Watchdog start/stop for syntactically valid `.service` units. Watchdog's own configuration still determines
-which services it normally attempts to correct; its broader Polkit permission is a compromise-impact tradeoff
-that avoids deployment-time policy generation when adding services.
+The Services Manager runs systemd CLI operations from its bounded Go worker as its mapped non-root identity over
+the host system bus. It uses Polkit for start/stop/restart and enable/disable. Systemd's `manage-unit-files` Polkit
+check carries no operation or unit details, so the manager account receives the broad unit-file management action.
+Systemd's policy also implies related unit-management and daemon-reload authorizations, so this permits operations
+beyond the manager RPC surface and is a documented compromise-impact tradeoff.
+Watchdog-policy updates atomically replace `/etc/lite-nas/service-watchdog-policy/targets.conf` through a
+dedicated directory mount and restart Watchdog; Watchdog sees that directory read-only. The policy is backed up
+with Watchdog configuration. Neither container receives `/run/systemd/private`. Watchdog's own policy limits its
+normal recovery targets, while its Polkit start/stop permission remains a separate compromise-impact tradeoff.
 
 Change other service settings under `/etc/lite-nas/`, then restart that unit. Watchdog target changes can be made
 through the admin page; the Polkit rule does not need regeneration.

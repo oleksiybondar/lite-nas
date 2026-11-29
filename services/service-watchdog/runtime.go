@@ -29,6 +29,7 @@ import (
 
 const (
 	packagedWatchdogConfig    = "/etc/lite-nas/service-watchdog.conf"
+	packagedWatchdogPolicy    = "/etc/lite-nas/service-watchdog-policy/targets.conf"
 	maxServiceEventBytes      = 8 * 1024
 	normalizationStablePeriod = 30 * time.Second
 )
@@ -81,7 +82,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadWatchdogConfig(reader)
+	policyReader, err := fileio.NewFileReader(packagedWatchdogPolicy)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadWatchdogConfig(reader, policyReader)
 	if err != nil {
 		return err
 	}
