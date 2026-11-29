@@ -5,11 +5,10 @@ import { SensorMetricProvider } from "@providers/SensorMetricProvider";
 import { ServiceMetricProvider } from "@providers/ServiceMetricProvider";
 import { SystemMetricProvider } from "@providers/SystemMetricProvider";
 import { ZFSMetricProvider } from "@providers/ZFSMetricProvider";
-import type { dashboardSchema } from "@schemas/profile/admin-settings";
+import type { DashboardWidget } from "@schemas/profile/dashboard";
 import type { ComponentType, PropsWithChildren, ReactElement } from "react";
-import type { z } from "zod";
 
-type WidgetKind = z.infer<typeof dashboardSchema>["widgets"][number]["kind"];
+type WidgetKind = DashboardWidget["kind"];
 type MetricSource =
   | "system-metrics"
   | "zfs-metrics"

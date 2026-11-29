@@ -1,34 +1,23 @@
+import { createDashboardWidget, placeDashboardWidget } from "@helpers/dashboard-layout";
 import { collectAdminSettings } from "@helpers/profile-settings";
 import { useApi } from "@hooks/useApi";
-import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
 import { DashboardEditor } from "@pages/DashboardPage/DashboardEditor";
+import { DashboardGrid } from "@pages/DashboardPage/DashboardGrid";
 import { DashboardHeader } from "@pages/DashboardPage/DashboardHeader";
-import { DashboardWidgetTile } from "@pages/DashboardPage/DashboardWidgetTile";
 import { MonitoringPollingSettingsProvider } from "@providers/MonitoringPollingSettingsProvider";
 import { NetworkMetricProvider } from "@providers/NetworkMetricProvider";
+import { adminSettingsSchema } from "@schemas/profile/admin-settings";
 import {
-  adminSettingsSchema,
+  type DashboardLayout,
+  type DashboardWidget,
   dashboardNetworkInterfaceSchema,
   dashboardSchema,
-} from "@schemas/profile/admin-settings";
+  dashboardWidgetKindSchema,
+} from "@schemas/profile/dashboard";
 import { type ReactElement, useEffect, useState } from "react";
-import { z } from "zod";
 
-const widgetKindSchema = z.enum([
-  "cpu",
-  "cpu-cores",
-  "ram",
-  "zfs-io",
-  "zfs-errors",
-  "network",
-  "disk",
-  "processes",
-  "services",
-  "sensor",
-]);
-type Widget = z.infer<typeof dashboardSchema>["widgets"][number];
-const defaults: z.infer<typeof dashboardSchema> = {
+const defaults = dashboardSchema.parse({
   version: 2,
   widgets: [
     { id: "cpu", kind: "cpu", width: 3, height: 1 },
@@ -36,10 +25,10 @@ const defaults: z.infer<typeof dashboardSchema> = {
     { id: "zfs-io", kind: "zfs-io", width: 3, height: 1 },
     { id: "zfs-errors", kind: "zfs-errors", width: 3, height: 1 },
   ],
-};
+});
 
 /** Keeps one tile per metric, sensor, or network interface in saved layouts. */
-const uniqueWidgets = (widgets: Widget[]): Widget[] =>
+const uniqueWidgets = (widgets: DashboardWidget[]): DashboardWidget[] =>
   widgets.filter(
     (widget, index) =>
       widgets.findIndex(
@@ -58,8 +47,11 @@ const requestedSensor = (sensor: string | null): string | null => {
 };
 
 /** Parses the tile kind and its optional target from a telemetry link. */
-const readRequestedWidget = (kind: Widget["kind"], params: URLSearchParams): Widget | undefined => {
-  const widget = { id: crypto.randomUUID(), kind, width: 3, height: 1 as const };
+const readRequestedWidget = (
+  kind: DashboardWidget["kind"],
+  params: URLSearchParams,
+): DashboardWidget | undefined => {
+  const widget = createDashboardWidget(kind);
   switch (kind) {
     case "sensor": {
       const sensor = requestedSensor(params.get("sensor"));
@@ -78,44 +70,45 @@ const readRequestedWidget = (kind: Widget["kind"], params: URLSearchParams): Wid
 
 /** Applies a validated add request from telemetry navigation to the loaded layout. */
 const addRequestedWidget = (
-  current: Widget[],
+  current: DashboardLayout,
   setEditing: (editing: boolean) => void,
-): Widget[] => {
-  if (current.length >= 16) return current;
+): DashboardLayout => {
   const params = new URLSearchParams(window.location.search);
-  const requested = widgetKindSchema.safeParse(params.get("add"));
+  const requested = dashboardWidgetKindSchema.safeParse(params.get("add"));
   if (!requested.success) return current;
 
   const widget = readRequestedWidget(requested.data, params);
   if (!widget) return current;
 
-  const next = uniqueWidgets([...current, widget]);
-  if (next.length === current.length) return current;
+  const unique = uniqueWidgets([...current.widgets, widget]);
+  if (unique.length === current.widgets.length) return current;
+  const next = placeDashboardWidget(current, widget);
+  if (next === current) return current;
   window.history.replaceState(window.history.state, "", window.location.pathname);
   setEditing(true);
   return next;
 };
 
 /** Reads the saved dashboard, falling back to defaults for missing or invalid profiles. */
-const readDashboard = async (get: ReturnType<typeof useApi>["get"]): Promise<Widget[]> => {
+const readDashboard = async (get: ReturnType<typeof useApi>["get"]): Promise<DashboardLayout> => {
   const response = await get("/f/profile/admin-panel").execute();
-  if (!response.ok) return defaults.widgets;
+  if (!response.ok) return defaults;
   const parsed = adminSettingsSchema.safeParse(await response.json());
-  if (!parsed.success || !parsed.data.dashboard) return defaults.widgets;
+  if (!parsed.success || !parsed.data.dashboard) return defaults;
   window.localStorage.setItem(
     "lite-nas.admin-panel.dashboard",
     JSON.stringify(parsed.data.dashboard),
   );
-  return uniqueWidgets(parsed.data.dashboard.widgets);
+  return { ...parsed.data.dashboard, widgets: uniqueWidgets(parsed.data.dashboard.widgets) };
 };
 
 /** Saves the dashboard while preserving the rest of the current profile document. */
 const persistDashboard = async (
   get: ReturnType<typeof useApi>["get"],
   put: ReturnType<typeof useApi>["put"],
-  widgets: Widget[],
+  layout: DashboardLayout,
 ): Promise<void> => {
-  const dashboard = dashboardSchema.parse({ version: 2, widgets });
+  const dashboard = dashboardSchema.parse(layout);
   const response = await get("/f/profile/admin-panel").execute();
   const current = response.ok ? adminSettingsSchema.safeParse(await response.json()) : null;
   if (current && !current.success) throw new Error("Invalid profile document");
@@ -129,8 +122,8 @@ const persistDashboard = async (
 };
 
 /** Downloads the validated dashboard layout as JSON. */
-const downloadDashboard = (widgets: Widget[]): void => {
-  const blob = new Blob([JSON.stringify(dashboardSchema.parse({ version: 2, widgets }), null, 2)], {
+const downloadDashboard = (layout: DashboardLayout): void => {
+  const blob = new Blob([JSON.stringify(dashboardSchema.parse(layout), null, 2)], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
@@ -144,35 +137,35 @@ const downloadDashboard = (widgets: Widget[]): void => {
 /** Loads the saved layout and applies any tile request from telemetry navigation. */
 const useLoadedDashboard = (
   get: ReturnType<typeof useApi>["get"],
-  setWidgets: (widgets: Widget[]) => void,
+  setLayout: (layout: DashboardLayout) => void,
   setEditing: (editing: boolean) => void,
 ): void => {
   useEffect(() => {
     let active = true;
     void readDashboard(get)
       .then((loaded) => {
-        if (active) setWidgets(addRequestedWidget(loaded, setEditing));
+        if (active) setLayout(addRequestedWidget(loaded, setEditing));
       })
       .catch(() => {
-        if (active) setWidgets(addRequestedWidget(defaults.widgets, setEditing));
+        if (active) setLayout(addRequestedWidget(defaults, setEditing));
       });
     return () => {
       active = false;
     };
-  }, [get, setEditing, setWidgets]);
+  }, [get, setEditing, setLayout]);
 };
 
 /** Saves the current layout and tracks the result shown in the dashboard editor. */
 const useDashboardSave = (
   get: ReturnType<typeof useApi>["get"],
   put: ReturnType<typeof useApi>["put"],
-  widgets: Widget[],
+  layout: DashboardLayout,
 ) => {
   const [saved, setSaved] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const save = async (): Promise<void> => {
     try {
-      await persistDashboard(get, put, widgets);
+      await persistDashboard(get, put, layout);
       setSaved(true);
       setSaveFailed(false);
     } catch {
@@ -183,13 +176,13 @@ const useDashboardSave = (
   return { save, saved, saveFailed, setSaved };
 };
 
-/** Renders a configurable six-column telemetry dashboard and persists its JSON profile. */
+/** Renders a positioned telemetry dashboard and persists its JSON profile. */
 export const DashboardPage = (): ReactElement => {
   const { get, put } = useApi();
-  const [widgets, setWidgets] = useState<Widget[]>(defaults.widgets);
+  const [layout, setLayout] = useState(defaults);
   const [editing, setEditing] = useState(false);
-  const { save, saved, saveFailed, setSaved } = useDashboardSave(get, put, widgets);
-  useLoadedDashboard(get, setWidgets, setEditing);
+  const { save, saved, saveFailed, setSaved } = useDashboardSave(get, put, layout);
+  useLoadedDashboard(get, setLayout, setEditing);
   return (
     <Stack data-testid="dashboard-page" spacing={3}>
       <DashboardHeader
@@ -198,35 +191,22 @@ export const DashboardPage = (): ReactElement => {
           setEditing(!editing);
           setSaved(false);
         }}
-        onDownload={() => downloadDashboard(widgets)}
+        onDownload={() => downloadDashboard(layout)}
       />
       <MonitoringPollingSettingsProvider storageKey="network-metrics">
-        <NetworkMetricProvider enabled={editing || widgets.some(({ kind }) => kind === "network")}>
+        <NetworkMetricProvider
+          enabled={editing || layout.widgets.some(({ kind }) => kind === "network")}
+        >
           {editing && (
             <DashboardEditor
-              widgets={widgets}
-              setWidgets={setWidgets}
+              layout={layout}
+              setLayout={setLayout}
               save={save}
               saved={saved}
               saveFailed={saveFailed}
             />
           )}
-          <Grid
-            columns={{ xs: 1, md: 6 }}
-            container
-            data-testid="dashboard-widget-grid"
-            spacing={2}
-          >
-            {widgets.map((widget) => (
-              <DashboardWidgetTile
-                editing={editing}
-                key={widget.id}
-                setWidgets={setWidgets}
-                widget={widget}
-                widgets={widgets}
-              />
-            ))}
-          </Grid>
+          <DashboardGrid editing={editing} layout={layout} setLayout={setLayout} />
         </NetworkMetricProvider>
       </MonitoringPollingSettingsProvider>
     </Stack>

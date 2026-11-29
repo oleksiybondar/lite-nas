@@ -15,7 +15,6 @@ import { PreferencesProfilePage } from "@pages/PreferencesProfilePage";
 import { PreferencesThemeSettingsPage } from "@pages/PreferencesThemeSettingsPage";
 import { SystemLandingPage } from "@pages/SystemLandingPage";
 import { SystemPerformanceLandingPage } from "@pages/SystemPerformanceLandingPage";
-import { SystemProcessesLandingPage } from "@pages/SystemProcessesLandingPage";
 import { AppProviders } from "@providers/AppProviders";
 import { AppThemeProvider } from "@providers/AppThemeProvider";
 import { QueryProvider } from "@providers/QueryProvider";
@@ -74,14 +73,6 @@ const categoryLandingPageCases = [
   {
     cardName: "ZFS",
     page: <SystemPerformanceLandingPage />,
-  },
-  {
-    cardName: "Processes",
-    page: <SystemProcessesLandingPage />,
-  },
-  {
-    cardName: "Services",
-    page: <SystemProcessesLandingPage />,
   },
   {
     cardName: "User profile",

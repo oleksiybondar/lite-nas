@@ -6,11 +6,8 @@ import { SensorDashboardWidget } from "@pages/SensorDashboardWidget";
 import { ServicesDashboardWidget } from "@pages/ServicesDashboardWidget";
 import { SystemDashboardWidget } from "@pages/SystemDashboardWidget";
 import { ZFSDashboardWidget } from "@pages/ZFSDashboardWidget";
-import type { dashboardSchema } from "@schemas/profile/admin-settings";
+import type { DashboardWidget } from "@schemas/profile/dashboard";
 import type { ReactElement } from "react";
-import type { z } from "zod";
-
-type Widget = z.infer<typeof dashboardSchema>["widgets"][number];
 
 /** Renders the chart for one dashboard metric through its existing source context. */
 export const DashboardWidgetMetric = ({
@@ -18,7 +15,7 @@ export const DashboardWidgetMetric = ({
   networkInterface,
   sensor,
 }: {
-  kind: Widget["kind"];
+  kind: DashboardWidget["kind"];
   networkInterface?: string | undefined;
   sensor?: string | undefined;
 }): ReactElement => {
