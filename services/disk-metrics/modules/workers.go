@@ -38,6 +38,7 @@ func NewWorkersModule(
 			paths.ProcDiskStats,
 			paths.ProcSelfMountInfo,
 			paths.ProcMounts,
+			cfg.HostPrefix,
 			pollTicks,
 			channels.DiskSnapshots,
 			channels.PollErrors,

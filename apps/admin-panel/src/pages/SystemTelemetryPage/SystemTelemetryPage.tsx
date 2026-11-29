@@ -25,7 +25,6 @@ const telemetryStateByType = {
 const dashboardKindsByRoute: Record<string, readonly string[]> = {
   "system-metric": ["cpu", "cpu-cores", "ram"],
   "zfs-metric": ["zfs-io", "zfs-errors"],
-  "network-metric": ["network"],
   "disk-metric": ["disk"],
   "process-metric": ["processes"],
   "service-metric": ["services"],
@@ -38,12 +37,25 @@ const isDirectTelemetryStateType = (
 };
 
 /**
+ * Configuration for a telemetry page whose category is fixed by its route.
+ */
+type SystemTelemetryPageProps = {
+  /**
+   * Optional category selected by a route with a fixed URL rather than a path parameter.
+   */
+  category?: string;
+};
+
+/**
  * Telemetry page host for system performance and process routes.
  */
-export const SystemTelemetryPage = (): ReactElement => {
+export const SystemTelemetryPage = ({
+  category: fixedCategory,
+}: SystemTelemetryPageProps = {}): ReactElement => {
   const { getLabel } = useLanguage();
   const { pathname } = useLocation();
-  const { category = "system" } = useParams();
+  const { category: pathCategory } = useParams();
+  const category = fixedCategory ?? pathCategory ?? "system";
   const route = resolveTelemetryRoute(pathname, category);
 
   return (

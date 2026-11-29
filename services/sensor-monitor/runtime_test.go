@@ -29,7 +29,7 @@ func TestSnapshotRPCReportsLatest(t *testing.T) {
 	store := NewHistoryStore(0)
 	store.Add(emptySnapshot())
 	server := &metricsruntimetest.RecordingServer{}
-	if err := registerRPCHandlers(server, store); err != nil {
+	if err := registerRPCHandlers(server, store, &metricsruntimetest.RecordingLogger{}); err != nil {
 		t.Fatalf("registerRPCHandlers(): %v", err)
 	}
 	response := metricsruntimetest.MustInvokeRPCHandler[sensorcontract.GetSnapshotResponse](
@@ -44,7 +44,8 @@ func TestSnapshotRPCReportsLatest(t *testing.T) {
 // boundary rejects unrecognized fields before consulting the store.
 func TestRPCRejectsUnexpectedPayload(t *testing.T) {
 	server := &metricsruntimetest.RecordingServer{}
-	if err := registerRPCHandlers(server, NewHistoryStore(1)); err != nil {
+	log := &metricsruntimetest.RecordingLogger{}
+	if err := registerRPCHandlers(server, NewHistoryStore(1), log); err != nil {
 		t.Fatalf("registerRPCHandlers(): %v", err)
 	}
 	_, err := server.RPCHandlers[sensorcontract.HistoryRPCSubject](
@@ -52,5 +53,8 @@ func TestRPCRejectsUnexpectedPayload(t *testing.T) {
 	)
 	if err == nil {
 		t.Fatal("history RPC accepted unexpected payload")
+	}
+	if len(log.Warns) != 1 || log.Warns[0] != "security_audit event=invalid_rpc_payload" {
+		t.Fatalf("Warns = %v, want one invalid-payload security audit", log.Warns)
 	}
 }

@@ -80,6 +80,9 @@ export LITE_NAS_SYSTEM_LOGGING_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-loggi
 export LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/security-logging-manager-image.tar"
 export LITE_NAS_SYSTEM_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-metrics-image.tar"
 export LITE_NAS_NETWORK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/network-metrics-image.tar"
+export LITE_NAS_PROCESS_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/process-metrics-image.tar"
+export LITE_NAS_DISK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/disk-metrics-image.tar"
+export LITE_NAS_SENSOR_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/sensor-monitor-image.tar"
 export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar"
 export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
 export LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="$PACKAGE_ROOT/litenas-integrity-image.tar"
@@ -132,9 +135,9 @@ deploy_runtime_files_without_start() {
 	deploy.systemEmailNotifier.deploy "$PACKAGE_ROOT/system-email-notifier" 0
 	deploy.securityEmailNotifier.deploy "$PACKAGE_ROOT/security-email-notifier" 0
 	deploy.networkMetrics.deploy "$PACKAGE_ROOT/network-metrics" 0
-	deploy.sensorMonitor.deploy "$PACKAGE_ROOT/sensor-monitor" 0
-	deploy.processMetrics.deploy "$PACKAGE_ROOT/process-metrics" 0
-	deploy.diskMetrics.deploy "$PACKAGE_ROOT/disk-metrics" 0
+	deploy.sensorMonitor.deploy "" 0 "$PACKAGE_ROOT/sensor-monitor-image.tar"
+	deploy.processMetrics.deploy "" 0 "$PACKAGE_ROOT/process-metrics-image.tar"
+	deploy.diskMetrics.deploy "" 0 "$PACKAGE_ROOT/disk-metrics-image.tar"
 	deploy.serviceMetrics.deploy "$PACKAGE_ROOT/service-metrics" 0
 	deploy.systemMetrics.deploy "$PACKAGE_ROOT/system-metrics" 0
 	deploy.zfsMetrics.deploy "$PACKAGE_ROOT/zfs-metrics" 0 "$PACKAGE_ROOT/zfs-metrics-image.tar"

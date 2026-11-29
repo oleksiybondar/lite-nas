@@ -349,7 +349,7 @@ const buildSystemNavigationItem = (
   return {
     children: [
       buildPerformanceNavigationItem(),
-      buildProcessesNavigationItem(),
+      ...buildProcessesNavigationItems(),
       buildSensorsNavigationItem(),
       ...(isAdmin?.()
         ? [
@@ -415,27 +415,20 @@ const buildSensorsNavigationItem = (): AppNavigationItem => ({
 });
 
 /**
- * Builds the system processes navigation branch.
+ * Builds direct navigation items for process and service telemetry pages.
  */
-const buildProcessesNavigationItem = (): AppNavigationItem => {
-  return {
-    children: [
-      {
-        icon: <TerminalIcon />,
-        path: "/system/processes/processes",
-        title: "Processes",
-      },
-      {
-        icon: <MiscellaneousServicesIcon />,
-        path: "/system/processes/services",
-        title: "Services",
-      },
-    ],
+const buildProcessesNavigationItems = (): AppNavigationItem[] => [
+  {
     icon: <TerminalIcon />,
     path: "/system/processes",
     title: "Processes",
-  };
-};
+  },
+  {
+    icon: <MiscellaneousServicesIcon />,
+    path: "/system/services",
+    title: "Services",
+  },
+];
 
 /**
  * Default admin navigation used in static selection logic and tests.

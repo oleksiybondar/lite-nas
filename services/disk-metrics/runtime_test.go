@@ -7,6 +7,7 @@ import (
 
 	diskstate "lite-nas/services/disk-metrics/state"
 	diskmetricscontract "lite-nas/shared/contracts/diskmetrics"
+	"lite-nas/shared/messaging"
 	"lite-nas/shared/metrics"
 	"lite-nas/shared/testutil/metricsruntimetest"
 )
@@ -51,6 +52,24 @@ func TestHandleShutdownReturnsContextError(t *testing.T) {
 	}
 }
 
+func TestRPCRejectsUnexpectedPayloadAndAuditsIt(t *testing.T) {
+	server := &metricsruntimetest.RecordingServer{}
+	log := &metricsruntimetest.RecordingLogger{}
+	if err := registerRPCHandlers(server, diskstate.NewHistoryStore(1), log); err != nil {
+		t.Fatalf("registerRPCHandlers() error = %v", err)
+	}
+
+	_, err := server.RPCHandlers[diskmetricscontract.HistoryRPCSubject](
+		context.Background(), messaging.Envelope{Payload: []byte(`{"limit":100}`)},
+	)
+	if err == nil {
+		t.Fatal("history RPC accepted unexpected payload")
+	}
+	if len(log.Warns) != 1 || log.Warns[0] != "security_audit event=invalid_rpc_payload" {
+		t.Fatalf("Warns = %v, want one invalid-payload security audit", log.Warns)
+	}
+}
+
 func TestServeSnapshots(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +103,7 @@ func runRegisterRPCHandlersErrorCase(t *testing.T) {
 		t.Parallel()
 
 		server := &metricsruntimetest.RecordingServer{RegisterErr: errors.New("register failed")}
-		if err := registerRPCHandlers(server, diskstate.NewHistoryStore(1)); !errors.Is(err, server.RegisterErr) {
+		if err := registerRPCHandlers(server, diskstate.NewHistoryStore(1), &metricsruntimetest.RecordingLogger{}); !errors.Is(err, server.RegisterErr) {
 			t.Fatalf("registerRPCHandlers() error = %v, want %v", err, server.RegisterErr)
 		}
 	})
@@ -246,7 +265,7 @@ func mustRegisterTestHandlers(t *testing.T, store *diskstate.HistoryStore) *metr
 	t.Helper()
 
 	server := &metricsruntimetest.RecordingServer{}
-	if err := registerRPCHandlers(server, store); err != nil {
+	if err := registerRPCHandlers(server, store, &metricsruntimetest.RecordingLogger{}); err != nil {
 		t.Fatalf("registerRPCHandlers() error = %v", err)
 	}
 

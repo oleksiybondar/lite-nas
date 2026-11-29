@@ -1,4 +1,3 @@
-import { SystemProcessesLandingPage } from "@pages/SystemProcessesLandingPage";
 import { SystemTelemetryPage } from "@pages/SystemTelemetryPage/SystemTelemetryPage";
 import { Navigate, type RouteObject } from "react-router-dom";
 
@@ -7,15 +6,23 @@ import { Navigate, type RouteObject } from "react-router-dom";
  */
 export const processesRoutes: RouteObject[] = [
   {
-    element: <SystemProcessesLandingPage />,
+    element: <SystemTelemetryPage category="processes" />,
     path: "/system/processes",
+  },
+  {
+    element: <SystemTelemetryPage category="services" />,
+    path: "/system/services",
   },
   {
     element: <Navigate replace to="/security/sessions" />,
     path: "/system/processes/sessions",
   },
   {
-    element: <SystemTelemetryPage />,
-    path: "/system/processes/:category",
+    element: <Navigate replace to="/system/processes" />,
+    path: "/system/processes/processes",
+  },
+  {
+    element: <Navigate replace to="/system/services" />,
+    path: "/system/processes/services",
   },
 ];

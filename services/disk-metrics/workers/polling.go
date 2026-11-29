@@ -16,6 +16,7 @@ type PollingWorker struct {
 	procDiskStatsPath string
 	procSelfMountInfo string
 	procMountsPath    string
+	hostPrefix        string
 	ticks             <-chan struct{}
 	output            chan<- metrics.DiskMetricsSnapshot
 	errors            chan<- error
@@ -29,6 +30,7 @@ func NewPollingWorker(
 	procDiskStatsPath string,
 	procSelfMountInfo string,
 	procMountsPath string,
+	hostPrefix string,
 	ticks <-chan struct{},
 	output chan<- metrics.DiskMetricsSnapshot,
 	errors chan<- error,
@@ -38,6 +40,7 @@ func NewPollingWorker(
 		procDiskStatsPath,
 		procSelfMountInfo,
 		procMountsPath,
+		hostPrefix,
 		ticks,
 		output,
 		errors,
@@ -52,6 +55,7 @@ func newPollingWorkerWithDependencies(
 	procDiskStatsPath string,
 	procSelfMountInfo string,
 	procMountsPath string,
+	hostPrefix string,
 	ticks <-chan struct{},
 	output chan<- metrics.DiskMetricsSnapshot,
 	errors chan<- error,
@@ -62,6 +66,7 @@ func newPollingWorkerWithDependencies(
 		procDiskStatsPath: procDiskStatsPath,
 		procSelfMountInfo: procSelfMountInfo,
 		procMountsPath:    procMountsPath,
+		hostPrefix:        hostPrefix,
 		ticks:             ticks,
 		output:            output,
 		errors:            errors,
@@ -111,7 +116,7 @@ func (w PollingWorker) poll() (metrics.DiskMetricsSnapshot, error) {
 		return metrics.DiskMetricsSnapshot{}, err
 	}
 
-	mounts, filesystems := buildMountSnapshots(mountEntries, w.statFS)
+	mounts, filesystems := buildMountSnapshots(mountEntries, w.statFS, w.hostPrefix)
 	linkMountsToDevices(deviceCollection, mountEntries)
 
 	return metrics.DiskMetricsSnapshot{
@@ -231,6 +236,7 @@ func rebuildDeviceIndex(devices []metrics.DiskDeviceSnapshot) map[string]int {
 func buildMountSnapshots(
 	entries []mountEntry,
 	statFS statFSFunc,
+	hostPrefix string,
 ) (map[string]metrics.DiskMountSnapshot, map[string]metrics.DiskFilesystemSummary) {
 	mounts := make(map[string]metrics.DiskMountSnapshot, len(entries))
 	filesystems := make(map[string]metrics.DiskFilesystemSummary)
@@ -240,13 +246,13 @@ func buildMountSnapshots(
 			Mountpoint:   entry.MountPoint,
 			Source:       entry.Source,
 			Filesystem:   entry.Filesystem,
-			Device:       resolveSourceDeviceNode(entry.Source),
+			Device:       resolveSourceDeviceNodeUnder(entry.Source, hostPrefix),
 			ReadOnly:     entry.ReadOnly,
 			Remote:       isRemoteFilesystem(entry.Filesystem),
 			MemoryBacked: isMemoryFilesystem(entry.Filesystem),
 		}
 
-		if usage, err := statFS(entry.MountPoint); err == nil {
+		if usage, err := statFS(hostPath(hostPrefix, entry.MountPoint)); err == nil {
 			snapshot.TotalBytes = uint64Pointer(usage.TotalBytes)
 			snapshot.UsedBytes = uint64Pointer(usage.UsedBytes)
 			snapshot.FreeBytes = uint64Pointer(usage.FreeBytes)

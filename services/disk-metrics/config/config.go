@@ -20,6 +20,7 @@ type Config struct {
 type MetricsConfig struct {
 	PollInterval time.Duration
 	HistorySize  int
+	HostPrefix   string
 }
 
 // LoadConfig reads and parses service configuration from the provided reader.
@@ -49,9 +50,14 @@ func loadMetricsConfig(cfgFile *ini.File) (MetricsConfig, error) {
 	if err != nil {
 		return MetricsConfig{}, err
 	}
+	hostPrefix, err := sharedconfig.HostPrefix(section)
+	if err != nil {
+		return MetricsConfig{}, err
+	}
 
 	return MetricsConfig{
 		PollInterval: pollInterval,
 		HistorySize:  section.Key("history_size").MustInt(120),
+		HostPrefix:   hostPrefix,
 	}, nil
 }

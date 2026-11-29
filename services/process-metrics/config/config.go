@@ -20,6 +20,7 @@ type Config struct {
 type ProcessMetricsConfig struct {
 	Enabled      bool
 	PollInterval time.Duration
+	HostPrefix   string
 }
 
 // LoadConfig reads and parses service configuration from the provided reader.
@@ -51,8 +52,14 @@ func loadProcessMetricsConfig(cfgFile *ini.File) (ProcessMetricsConfig, error) {
 		return ProcessMetricsConfig{}, err
 	}
 
+	hostPrefix, err := sharedconfig.HostPrefix(section)
+	if err != nil {
+		return ProcessMetricsConfig{}, err
+	}
+
 	return ProcessMetricsConfig{
 		Enabled:      section.Key("enabled").MustBool(true),
 		PollInterval: pollInterval,
+		HostPrefix:   hostPrefix,
 	}, nil
 }

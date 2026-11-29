@@ -25,11 +25,16 @@ export type NetworkInterfacePanelItem = {
  */
 export const buildNetworkInterfacePanelItems = (
   items: NetworkMetricSnapshotDTO[],
+  interfaceName?: string,
 ): NetworkInterfacePanelItem[] => {
   const latestItem = items.at(-1) ?? null;
   const latestInterfaces = latestItem?.interfaces ?? [];
 
-  return latestInterfaces.map((item) => {
+  const selectedInterfaces =
+    interfaceName === undefined
+      ? latestInterfaces
+      : latestInterfaces.filter(({ name }) => name === interfaceName);
+  return selectedInterfaces.map((item) => {
     return buildNetworkInterfacePanelItem(items, item);
   });
 };

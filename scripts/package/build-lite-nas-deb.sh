@@ -884,6 +884,9 @@ for containerized_service in \
 	security-logging-manager \
 	system-metrics \
 	network-metrics \
+	process-metrics \
+	disk-metrics \
+	sensor-monitor \
 	log-analysis \
 	system-service-monitor \
 	service-watchdog \
@@ -977,15 +980,11 @@ install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.s
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-auth-token-certificates.sh"
 install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-user-password.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-user-password.sh"
+install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/runtime/sensor-monitor-container.sh" \
+	"$package_root/usr/libexec/lite-nas/sensor-monitor-container"
 install -D -m 0644 -- "$auth_service_image_archive_path" "$package_root/usr/libexec/lite-nas/auth-service-image.tar"
 install -D -m 0755 "$rbac_service_binary_path" \
 	"$package_root/usr/libexec/lite-nas/rbac-service"
-install -D -m 0755 "$sensor_monitor_binary_path" \
-	"$package_root/usr/libexec/lite-nas/sensor-monitor"
-install -D -m 0755 "$process_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/process-metrics"
-install -D -m 0755 "$disk_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/disk-metrics"
 install -D -m 0755 "$service_metrics_binary_path" \
 	"$package_root/usr/libexec/lite-nas/service-metrics"
 install -D -m 0755 "$system_logging_manager_cli_binary_path" \
@@ -1063,6 +1062,9 @@ for containerized_service in \
 	security-logging-manager \
 	system-metrics \
 	network-metrics \
+	process-metrics \
+	disk-metrics \
+	sensor-monitor \
 	log-analysis \
 	system-service-monitor \
 	service-watchdog \
@@ -1112,9 +1114,6 @@ find "$package_root/usr" -type f -exec chmod 0644 {} +
 # Keep executable mode on real binaries and scripts only; the usr/bin entries are symlinks.
 chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/rbac-service" \
-	"$package_root/usr/libexec/lite-nas/sensor-monitor" \
-	"$package_root/usr/libexec/lite-nas/process-metrics" \
-	"$package_root/usr/libexec/lite-nas/disk-metrics" \
 	"$package_root/usr/libexec/lite-nas/service-metrics" \
 	"$package_root/usr/libexec/lite-nas/resources-monitor" \
 	"$package_root/usr/libexec/lite-nas/mount-monitor" \
@@ -1137,6 +1136,7 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/web-gateway" \
 	"$package_root/usr/libexec/lite-nas/backup-restore" \
 	"$package_root/usr/libexec/lite-nas/backup-restore-cli" \
+	"$package_root/usr/libexec/lite-nas/sensor-monitor-container" \
 	"$package_root/usr/libexec/lite-nas/scripts/deploy-configs.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/install-runtime-dependencies.sh" \

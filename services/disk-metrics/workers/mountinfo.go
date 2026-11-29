@@ -3,6 +3,7 @@ package workers
 import (
 	"bufio"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -181,14 +182,23 @@ func readMountUsage(path string) (mountUsage, error) {
 // resolveSourceDeviceNode resolves one mount source to a local kernel node when
 // the source points directly at or resolves to /dev/<node>.
 func resolveSourceDeviceNode(source string) *string {
+	return resolveSourceDeviceNodeUnder(source, "")
+}
+
+// resolveSourceDeviceNodeUnder resolves device symlinks beneath the host root
+// while keeping the returned node name independent of the configured prefix.
+func resolveSourceDeviceNodeUnder(source, hostPrefix string) *string {
 	if !strings.HasPrefix(source, "/dev/") {
 		return nil
 	}
 
-	resolved, err := filepath.EvalSymlinks(source)
-	if err == nil && strings.HasPrefix(resolved, "/dev/") {
-		node := filepath.Base(resolved)
-		return &node
+	resolved, err := resolveHostSymlinks(hostPrefix, source)
+	if err == nil {
+		relative, relErr := filepath.Rel(hostPath(hostPrefix, "/dev"), resolved)
+		if relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			node := filepath.Base(resolved)
+			return &node
+		}
 	}
 
 	trimmed := strings.TrimPrefix(source, "/dev/")
@@ -198,6 +208,66 @@ func resolveSourceDeviceNode(source string) *string {
 	}
 
 	return nil
+}
+
+// resolveHostSymlinks resolves links under a mounted host root, remapping
+// absolute link targets beneath the same prefix instead of the container root.
+func resolveHostSymlinks(prefix, path string) (string, error) {
+	root := filepath.Clean(prefix)
+	if root == "." || root == "" {
+		root = string(filepath.Separator)
+	}
+	current := hostPath(root, path)
+
+	for depth := 0; depth < 40; depth++ {
+		relative, err := filepath.Rel(root, current)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("resolve host path %q outside root %q", current, root)
+		}
+		components := strings.Split(relative, string(filepath.Separator))
+		candidate := root
+		followed := false
+		for index, component := range components {
+			if component == "." || component == "" {
+				continue
+			}
+			candidate = filepath.Join(candidate, component)
+			info, err := os.Lstat(candidate)
+			if err != nil {
+				return "", err
+			}
+			if info.Mode()&os.ModeSymlink == 0 {
+				continue
+			}
+			target, err := os.Readlink(candidate)
+			if err != nil {
+				return "", err
+			}
+			if filepath.IsAbs(target) {
+				candidate = hostPath(root, target)
+			} else {
+				candidate = filepath.Join(filepath.Dir(candidate), target)
+			}
+			if remaining := components[index+1:]; len(remaining) > 0 {
+				candidate = filepath.Join(candidate, filepath.Join(remaining...))
+			}
+			current = filepath.Clean(candidate)
+			followed = true
+			break
+		}
+		if !followed {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("too many symlinks resolving host path %q", path)
+}
+
+// hostPath joins an absolute host path beneath a configured root.
+func hostPath(prefix, path string) string {
+	if prefix == "" {
+		return path
+	}
+	return filepath.Join(prefix, strings.TrimLeft(path, string(filepath.Separator)))
 }
 
 // parseDevNumbers parses one "<major>:<minor>" string.

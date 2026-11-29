@@ -55,7 +55,7 @@ func TestBuildMountSnapshotsSeparatesMountKinds(t *testing.T) {
 		{MountPoint: "/mnt/share", Source: "server:/share", Filesystem: "nfs4", ReadOnly: true},
 	}
 
-	mounts, filesystems := buildMountSnapshots(entries, fixtureMountUsage)
+	mounts, filesystems := buildMountSnapshots(entries, fixtureMountUsage, "/")
 	assertLocalBlockMount(t, mounts["/"])
 	assertMemoryMount(t, mounts["/run"])
 	assertRemoteReadonlyMount(t, mounts["/mnt/share"])
@@ -131,6 +131,7 @@ func TestPollingWorkerPollBuildsSnapshot(t *testing.T) {
 		fixture.procDiskStatsPath,
 		fixture.procMountInfoPath,
 		fixture.procMountsPath,
+		"/",
 		nil,
 		nil,
 		nil,
@@ -238,6 +239,7 @@ func TestPollingWorkerControlFlow(t *testing.T) {
 		fixture.procDiskStatsPath,
 		fixture.procMountInfoPath,
 		fixture.procMountsPath,
+		"/",
 		ticks,
 		output,
 		errorsCh,

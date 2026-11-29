@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 
 	"lite-nas/services/disk-metrics/modules"
 	"lite-nas/services/disk-metrics/state"
+	sharedconfig "lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
 	diskmetricscontract "lite-nas/shared/contracts/diskmetrics"
 	sharedlogger "lite-nas/shared/logger"
@@ -18,7 +21,7 @@ const (
 	serviceName           = sharedcontracts.ServiceDiskMetrics
 	sysBlockPath          = "/sys/block"
 	procDiskStatsPath     = "/proc/diskstats"
-	procSelfMountInfoPath = "/proc/self/mountinfo"
+	procSelfMountInfoPath = "/proc/1/mountinfo"
 	procMountsPath        = "/proc/mounts"
 )
 
@@ -34,16 +37,16 @@ func run(ctx context.Context) error {
 	store := state.NewHistoryStore(infra.Config.Metrics.HistorySize)
 	channels := modules.NewChannelsModule(1)
 	workerModule, err := modules.NewWorkersModule(infra.Config.Metrics, channels, modules.SourcePaths{
-		SysBlock:          sysBlockPath,
-		ProcDiskStats:     procDiskStatsPath,
-		ProcSelfMountInfo: procSelfMountInfoPath,
-		ProcMounts:        procMountsPath,
+		SysBlock:          sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, sysBlockPath),
+		ProcDiskStats:     sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procDiskStatsPath),
+		ProcSelfMountInfo: sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procSelfMountInfoPath),
+		ProcMounts:        sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procMountsPath),
 	})
 	if err != nil {
 		return err
 	}
 
-	if err := registerRPCHandlers(infra.Server, store); err != nil {
+	if err := registerRPCHandlers(infra.Server, store, infra.Logger); err != nil {
 		return err
 	}
 
@@ -59,8 +62,12 @@ func run(ctx context.Context) error {
 
 // registerRPCHandlers registers snapshot read RPC handlers on the messaging
 // server.
-func registerRPCHandlers(server messaging.Server, store *state.HistoryStore) error {
-	if err := server.RegisterRPC(diskmetricscontract.SnapshotRPCSubject, func(_ context.Context, _ messaging.Envelope) (any, error) {
+func registerRPCHandlers(server messaging.Server, store *state.HistoryStore, log sharedlogger.Logger) error {
+	if err := server.RegisterRPC(diskmetricscontract.SnapshotRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		if err := validateEmptyRequest(envelope); err != nil {
+			log.Warn("security_audit event=invalid_rpc_payload", "subject", diskmetricscontract.SnapshotRPCSubject)
+			return nil, err
+		}
 		snapshot, ok := store.Latest()
 		if !ok {
 			return diskmetricscontract.GetSnapshotResponse{Available: false}, nil
@@ -74,13 +81,26 @@ func registerRPCHandlers(server messaging.Server, store *state.HistoryStore) err
 		return err
 	}
 
-	if err := server.RegisterRPC(diskmetricscontract.HistoryRPCSubject, func(_ context.Context, _ messaging.Envelope) (any, error) {
+	if err := server.RegisterRPC(diskmetricscontract.HistoryRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		if err := validateEmptyRequest(envelope); err != nil {
+			log.Warn("security_audit event=invalid_rpc_payload", "subject", diskmetricscontract.HistoryRPCSubject)
+			return nil, err
+		}
 		return diskmetricscontract.GetHistoryResponse{Items: store.List()}, nil
 	}); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// validateEmptyRequest rejects unexpected RPC payloads before reading state.
+func validateEmptyRequest(envelope messaging.Envelope) error {
+	payload := bytes.TrimSpace(envelope.Payload)
+	if len(payload) == 0 || bytes.Equal(payload, []byte("{}")) {
+		return nil
+	}
+	return fmt.Errorf("disk metrics RPC request must be an empty object")
 }
 
 // serveSnapshots processes worker outputs and publishes snapshot events.

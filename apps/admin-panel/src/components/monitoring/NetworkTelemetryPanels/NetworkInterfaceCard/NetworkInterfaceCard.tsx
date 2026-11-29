@@ -6,12 +6,14 @@ import { ValueLineChart } from "@components/monitoring/ValueLineChart";
 import { formatMetricBytesPerSecond, formatMetricValue } from "@helpers/metric-display";
 import type { MetricChartLabel, MetricMultiChartSeries } from "@helpers/system-metric-chart";
 import { useLanguage } from "@lite-nas/language";
+import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import type { NetworkInterfaceCardProps } from "./types";
 
 const networkInterfaceChartSectionSx = {
@@ -37,6 +39,15 @@ export const NetworkInterfaceCard = ({
     >
       <Stack spacing={1}>
         {renderInterfaceHeader(networkInterface.name, networkInterface.status, getLabel)}
+        <Button
+          component={RouterLink}
+          data-test-class="network-interface-add-dashboard"
+          data-test-name={networkInterface.name}
+          sx={{ alignSelf: "flex-start" }}
+          to={`/?add=network&interface=${encodeURIComponent(networkInterface.name)}`}
+        >
+          {getLabel("admin.dashboard.addToDashboard")}: {networkInterface.name}
+        </Button>
         {renderBodyText(
           "network-interface-adapter",
           networkInterface.name,

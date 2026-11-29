@@ -35,14 +35,14 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load sensor names: %w", err)
 	}
-	collectors := []Collector{NewLinuxCollector(names)}
+	collectors := []Collector{NewLinuxCollector(cfg.Sensors.HostPrefix, names)}
 	if cfg.Sensors.FirmwareEnabled {
-		if firmware := NewRaspberryPiCollector(names); firmware != nil {
+		if firmware := NewRaspberryPiCollector(cfg.Sensors.HostPrefix, names); firmware != nil {
 			collectors = append(collectors, firmware)
 		}
 	}
 	store := NewHistoryStore(cfg.Sensors.HistorySize)
-	if err := registerRPCHandlers(infra.Server, store); err != nil {
+	if err := registerRPCHandlers(infra.Server, store, infra.Logger); err != nil {
 		return err
 	}
 	timer, ticks, err := workers.NewPollingTimerWorker(cfg.Sensors.PollInterval, 1)
@@ -142,9 +142,10 @@ func keepStates(readings []metrics.SensorStateReading, keys []string) []metrics.
 }
 
 // registerRPCHandlers exposes the latest and retained snapshot contracts.
-func registerRPCHandlers(server messaging.Server, store *HistoryStore) error {
+func registerRPCHandlers(server messaging.Server, store *HistoryStore, log sharedlogger.Logger) error {
 	if err := server.RegisterRPC(sensorcontract.SnapshotRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
 		if err := validateEmptyRequest(envelope); err != nil {
+			log.Warn("security_audit event=invalid_rpc_payload", "subject", sensorcontract.SnapshotRPCSubject)
 			return nil, err
 		}
 		snapshot, ok := store.Latest()
@@ -154,6 +155,7 @@ func registerRPCHandlers(server messaging.Server, store *HistoryStore) error {
 	}
 	return server.RegisterRPC(sensorcontract.HistoryRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
 		if err := validateEmptyRequest(envelope); err != nil {
+			log.Warn("security_audit event=invalid_rpc_payload", "subject", sensorcontract.HistoryRPCSubject)
 			return nil, err
 		}
 		return sensorcontract.GetHistoryResponse{Items: store.List()}, nil

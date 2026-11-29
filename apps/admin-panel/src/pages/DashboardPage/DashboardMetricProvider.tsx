@@ -1,6 +1,5 @@
 import { DiskMetricProvider } from "@providers/DiskMetricProvider";
 import { MonitoringPollingSettingsProvider } from "@providers/MonitoringPollingSettingsProvider";
-import { NetworkMetricProvider } from "@providers/NetworkMetricProvider";
 import { ProcessMetricProvider } from "@providers/ProcessMetricProvider";
 import { SensorMetricProvider } from "@providers/SensorMetricProvider";
 import { ServiceMetricProvider } from "@providers/ServiceMetricProvider";
@@ -14,19 +13,17 @@ type WidgetKind = z.infer<typeof dashboardSchema>["widgets"][number]["kind"];
 type MetricSource =
   | "system-metrics"
   | "zfs-metrics"
-  | "network-metrics"
   | "disk-metrics"
   | "process-metrics"
   | "service-metrics"
   | "sensor-monitor";
 
-const sourceByKind: Record<WidgetKind, MetricSource> = {
+const sourceByKind: Record<Exclude<WidgetKind, "network">, MetricSource> = {
   cpu: "system-metrics",
   "cpu-cores": "system-metrics",
   ram: "system-metrics",
   "zfs-io": "zfs-metrics",
   "zfs-errors": "zfs-metrics",
-  network: "network-metrics",
   disk: "disk-metrics",
   processes: "process-metrics",
   services: "service-metrics",
@@ -36,18 +33,17 @@ const sourceByKind: Record<WidgetKind, MetricSource> = {
 const providerBySource: Record<MetricSource, ComponentType<PropsWithChildren>> = {
   "system-metrics": SystemMetricProvider,
   "zfs-metrics": ZFSMetricProvider,
-  "network-metrics": NetworkMetricProvider,
   "disk-metrics": DiskMetricProvider,
   "process-metrics": ProcessMetricProvider,
   "service-metrics": ServiceMetricProvider,
   "sensor-monitor": SensorMetricProvider,
 };
 
-/** Mounts the existing source context and polling settings around any dashboard tile. */
+/** Mounts the existing source context and polling settings around a dashboard tile with its own metric source. */
 export const DashboardMetricProvider = ({
   children,
   kind,
-}: PropsWithChildren<{ kind: WidgetKind }>): ReactElement => {
+}: PropsWithChildren<{ kind: Exclude<WidgetKind, "network"> }>): ReactElement => {
   const source = sourceByKind[kind];
   const Provider = providerBySource[source];
   return (

@@ -17,6 +17,8 @@ type MetricProviderProps<TItem> = PropsWithChildren<{
    * Stable source identifier reused by monitoring polling settings.
    */
   storageKey: string;
+  /** Whether this source should fetch history and poll. */
+  enabled?: boolean;
   /**
    * History endpoint used for initial bootstrap and history polling mode.
    */
@@ -44,6 +46,7 @@ type MetricProviderProps<TItem> = PropsWithChildren<{
  */
 export const MetricProvider = <TItem,>({
   children,
+  enabled = true,
   getTimestamp,
   historyPath,
   parseHistoryResponse,
@@ -55,13 +58,14 @@ export const MetricProvider = <TItem,>({
     useMonitoringPollingSettings();
   const sessionId = useMetricSessionId(mode);
   const bootstrapQuery = useMetricQuery<TItem[]>({
+    enabled,
     errorMessage: `Failed to load ${storageKey} history metrics.`,
     parser: parseHistoryResponse,
     path: historyPath,
     queryKey: ["metric", storageKey, "bootstrap", sessionId],
   });
   const activeQuery = useMetricQuery<TItem[] | TItem>({
-    enabled: bootstrapQuery.isSuccess,
+    enabled: enabled && bootstrapQuery.isSuccess,
     errorMessage: `Failed to load ${storageKey} ${mode} metrics.`,
     parser: mode === "history" ? parseHistoryResponse : parseSnapshotResponse,
     path: mode === "history" ? historyPath : snapshotPath,

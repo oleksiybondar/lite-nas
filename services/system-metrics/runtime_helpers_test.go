@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"lite-nas/services/system-metrics/modules"
+	sharedconfig "lite-nas/shared/config"
 	systemmetricscontract "lite-nas/shared/contracts/systemmetrics"
 	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
@@ -25,8 +26,8 @@ func TestHostPathMapsHostProcFilesIntoPrefix(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			if got := hostPath(testCase.prefix, testCase.path); got != testCase.want {
-				t.Fatalf("hostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
+			if got := sharedconfig.HostPath(testCase.prefix, testCase.path); got != testCase.want {
+				t.Fatalf("HostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
 			}
 		})
 	}

@@ -1,15 +1,37 @@
 [Unit]
 Description=LiteNAS process metrics service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-process-metrics
-Group=lite-nas-process-metrics
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/process-metrics
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/process-metrics.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-process-metrics \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-process-metrics \
+    --user=${PROCESS_METRICS_UID}:${PROCESS_METRICS_GID} \
+    --group-add=${PROCESS_METRICS_LITE_NAS_GID} \
+    --volume /etc/lite-nas/process-metrics.conf:/etc/lite-nas/process-metrics.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-process-metrics:/etc/lite-nas/certificates/transport/lite-nas-process-metrics:ro \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /proc:/mnt/host/proc:ro \
+    --volume /var/log/lite-nas/process-metrics.log:/var/log/process-metrics.log:rw \
+    ${PROCESS_METRICS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-process-metrics
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-process-metrics
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -36,9 +58,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /proc
-ReadWritePaths=/var/log/lite-nas/process-metrics.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

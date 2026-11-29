@@ -53,3 +53,11 @@ func TestHostPrefixRejectsUncleanPath(t *testing.T) {
 		t.Fatal("HostPrefix() accepted a path with parent traversal")
 	}
 }
+
+func TestHostPathKeepsAbsoluteSourceUnderPrefix(t *testing.T) {
+	t.Parallel()
+
+	if got := config.HostPath("/mnt/host", "/sys/block"); got != "/mnt/host/sys/block" {
+		t.Fatalf("HostPath() = %q, want /mnt/host/sys/block", got)
+	}
+}

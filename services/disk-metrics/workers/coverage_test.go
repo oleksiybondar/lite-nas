@@ -139,6 +139,7 @@ func TestNewPollingWorkerUsesReadMountUsage(t *testing.T) {
 		"diskstats",
 		"mountinfo",
 		"mounts",
+		"/",
 		make(chan struct{}),
 		make(chan metrics.DiskMetricsSnapshot, 1),
 		make(chan error, 1),
@@ -148,11 +149,38 @@ func TestNewPollingWorkerUsesReadMountUsage(t *testing.T) {
 	}
 }
 
+// TestResolveSourceDeviceNodeRemapsAbsoluteHostLinks verifies host /dev
+// symlinks resolve inside the configured root rather than container /dev.
+func TestResolveSourceDeviceNodeRemapsAbsoluteHostLinks(t *testing.T) {
+	t.Parallel()
+
+	hostRoot := t.TempDir()
+	devicePath := filepath.Join(hostRoot, "dev", "sda")
+	linkPath := filepath.Join(hostRoot, "dev", "disk", "by-id", "disk")
+	if err := os.MkdirAll(filepath.Dir(devicePath), 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.WriteFile(devicePath, nil, 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	if err := os.Symlink("/dev/sda", linkPath); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	got := resolveSourceDeviceNodeUnder("/dev/disk/by-id/disk", hostRoot)
+	if got == nil || *got != "sda" {
+		t.Fatalf("resolveSourceDeviceNodeUnder() = %v, want sda", got)
+	}
+}
+
 func TestEmitErrorForwardsError(t *testing.T) {
 	t.Parallel()
 
 	errorCh := make(chan error, 1)
-	worker := newPollingWorkerWithDependencies("", "", "", "", nil, nil, errorCh, nil)
+	worker := newPollingWorkerWithDependencies("", "", "", "", "", nil, nil, errorCh, nil)
 	worker.emitError(context.Background(), errors.New("boom"))
 
 	select {
@@ -176,6 +204,7 @@ func TestPollAndSendReturnsOnCanceledContext(t *testing.T) {
 		"missing-diskstats",
 		"missing-mountinfo",
 		"missing-mounts",
+		"",
 		nil,
 		make(chan metrics.DiskMetricsSnapshot, 1),
 		make(chan error, 1),

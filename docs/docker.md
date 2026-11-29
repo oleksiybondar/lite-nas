@@ -34,6 +34,9 @@ rule list, while acceptance of a changed AIDE baseline remains an operator
 decision. This protects stored image bytes. It does not verify which image tag
 a unit starts or independently hash containerd's unpacked snapshots; those
 require a separate runtime image identity and filesystem check.
+Services using recursive read-only binds require Docker Engine 25 or newer and
+Linux kernel 5.12 or newer; deployment fails rather than falling back to
+writable nested mounts.
 
 The shared Ubuntu base installs a host-independent APT policy with 30-second
 HTTP/HTTPS transport timeouts and three fetch retries. Every APT update and
@@ -126,17 +129,26 @@ still carries a host copy as image-build input, while its service executes the
 copy installed in its final image.
 
 System and security email notifiers, system and security logging managers,
-System Metrics, Network Metrics, and Log Analysis now have direct Stage 0 to
-final images. Their Debian package contains the final image archives rather
-than duplicate host executables; the local deploy path builds those images
-from temporary binary inputs. Their dedicated host environment files supply
-the numeric UID/GID and required supplementary groups to systemd, and the
-backup targets include those files and persistent manager databases. The
-managers write only to their own database and log directories; both notifiers
-reach the loopback SMTP listener and NATS over the host network. These Go
-services handle SIGTERM directly as PID 1; they do not need a separate Docker
-init executable.
+Process Metrics, System Metrics, Network Metrics, and Log Analysis now have
+direct Stage 0 to final images. Their Debian package contains the final image
+archives rather than duplicate host executables; the local deploy path builds
+those images from temporary binary inputs. Their dedicated host environment
+files supply the numeric UID/GID and required supplementary groups to systemd,
+and the backup targets include those files and persistent manager databases.
+The managers write only to their own database and log directories; both
+notifiers reach the loopback SMTP listener and NATS over the host network.
+These Go services handle SIGTERM directly as PID 1; they do not need a
+separate Docker init executable.
 
+Process Metrics, System Metrics, and Network Metrics read host `/proc` through
+read-only binds under `/mnt/host/proc`; their deployment changes the shared
+`host_prefix` from `/` to `/mnt/host`. Process Metrics also reads the host
+`/etc/passwd` read-only to resolve process UIDs. It inspects host process
+command lines, executable and working-directory links, and file-descriptor
+counts, subject to the service account's Unix permissions and the host's
+procfs restrictions. It receives no extra capabilities or host device access.
+Its host-network access is required for loopback NATS; systemd IP restrictions
+on the Docker client do not constrain the daemon-created container.
 System Metrics reads host `/proc` at `/mnt/host/proc`, and Network Metrics
 reads host `/proc` and `/sys` at `/mnt/host/proc` and `/mnt/host/sys`. Both use
 `host_prefix=/mnt/host` in deployed container configuration; their source
@@ -148,7 +160,21 @@ disabled. The socket remains group-writable to `adm`, and read-only host
 account files preserve kernel-sender UID validation. Host rsyslog continues
 to queue and retry forwarded messages while the container restarts. The new
 per-service Log Analysis rule drop-ins match explicit structured security
-audit events, not ordinary application errors.
+audit events, not ordinary application errors. Process Metrics currently emits
+no security-audit events, so its drop-in registers the log source without
+adding an incident rule.
+
+Disk Metrics and Sensor Monitor use the shared `host_prefix` setting. Their
+packaged source configuration uses `/` for native execution; deployment
+migrates it to `/mnt/host` for the container. Both bind the host root
+recursively read-only with `rslave` propagation so host mount points remain
+visible. This intentionally exposes host filesystem names and metadata to Disk
+Metrics, which must call `statfs` for each host mount. Sensor Monitor reads
+only the required sysfs and firmware paths. Its small host-side Bash launcher
+execs attached `docker run` and conditionally supplies existing Raspberry Pi
+device nodes and the numeric `video` GID; the container itself runs the Go
+application directly as the mapped non-root identity. No `vcgencmd` or
+application executable is mounted from the host.
 
 The System Service Monitor, Service Watchdog, and Services Manager each have a
 separate Stage 0-based image, systemd unit, host environment file, and
@@ -295,7 +321,10 @@ application files daily and retains seven days of archives.
 | System/security email notifiers | Config, service transport identity, read-only templates, individual container log directories; host network | Run as mapped non-root identities; send to local SMTP and NATS without a host binary or writable config. |
 | System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories; host network | Run as mapped non-root identities; only their own state and log directory mounts are writable. |
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
+| Process Metrics | Config, transport identity/trust, host `/proc` mounted read-only at `/mnt/host/proc`, host `/etc/passwd` read-only, dedicated container log file; host network | Collects host process metadata through `host_prefix`; its numeric host identity and `lite-nas` supplementary GID preserve procfs and config access. It receives no extra capabilities, host PID namespace, or host devices. |
 | Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
+| Disk Metrics | Config, transport identity/trust, host `/` mounted recursively read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; host network | Reads host disk statistics, sysfs block topology, device symlink metadata, and filesystem usage. It uses host PID 1's mount table and calls `statfs` beneath `host_prefix`; visibility of host-mounted filesystems is intentionally broad, but no host file is writable. |
+| Sensor Monitor | Config, sensor-name mappings, transport identity/trust, host `/` mounted recursively read-only at `/mnt/host`, dedicated container log file; optional `/dev/vcio` and `/dev/vcio_gencmd` devices plus host `video` GID; host network | Reads host sysfs and firmware model data. The image includes `vcgencmd` on ARM64 only; the host launcher passes only device nodes that exist and the corresponding numeric GID. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
 | System Service Monitor | Config, transport/auth identities, host `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; host network and user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
 | Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `service-watchdog.log`; host network and user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Host Polkit permits `systemctl start` and `stop` for any syntactically valid `.service` unit; Watchdog's config limits its normal recovery targets. A compromised Watchdog identity could start or stop other services. |
@@ -329,10 +358,10 @@ image-local sudoers rules invoke the required privileged tools.
 
 Service Watchdog and Services Manager use the same short-lived root
 `setpriv` entrypoint and UID/GID transition capabilities, then execute their
-Go applications as their dedicated host identities. The systemd unit-file
-control helper is not a container: systemd starts it on demand for one socket
-request, verifies the connecting UID, and confines the two permitted
-unit-file verbs to validated `.service` names.
+Go applications as their dedicated host identities. Watchdog's bounded worker
+uses the systemd CLI for recovery actions. Services Manager's background
+worker runs allowed systemd CLI operations and manages its Watchdog policy;
+there is no separate unit-file control socket helper.
 
 ## Host identity and access
 
@@ -391,7 +420,10 @@ from an older installation may have the wrong owner.
 | System logging manager | `lite-nas-sys-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
 | Security logging manager | `lite-nas-sec-log-mgr` | Primary service group; additional `lite-nas` and `lite-nas-security` |
 | System Metrics | `lite-nas-system-metrics` | Primary service group; additional `lite-nas` |
+| Process Metrics | `lite-nas-process-metrics` | Primary service group; additional `lite-nas` and `lite-nas-operator` on the host; only `lite-nas` is passed to the container |
 | Network Metrics | `lite-nas-network-metrics` | Primary service group; additional `lite-nas` |
+| Disk Metrics | `lite-nas-disk-metrics` | Primary service group; additional `lite-nas` |
+| Sensor Monitor | `lite-nas-sensor-monitor` | Primary service group; additional `lite-nas`; `video` is passed as a supplementary container GID only when a Pi device node is present |
 | Log Analysis | `lite-nas-log-analysis` | Primary service group; additional `lite-nas` and `adm` for its socket; read ACL on the auth-identity root CA |
 | Integrity | `lite-nas-integrity` | Primary service group; additional `lite-nas` and `lite-nas-security` |
 | USB Manager | `lite-nas-usb-manager` | Primary service group; additional `lite-nas` |

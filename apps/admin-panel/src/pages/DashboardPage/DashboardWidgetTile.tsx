@@ -28,6 +28,7 @@ export const DashboardWidgetTile = ({
     <Grid
       data-test-class="dashboard-widget"
       data-test-name={widget.kind}
+      data-test-interface={widget.networkInterface}
       key={widget.id}
       size={{ xs: 1, md: widget.width }}
     >
@@ -40,9 +41,13 @@ export const DashboardWidgetTile = ({
             <Typography variant="h2">
               {widget.kind === "sensor"
                 ? (widget.sensor?.split(":").at(-1) ?? getLabel("admin.dashboard.sensor"))
-                : getLabel(`admin.dashboard.${widget.kind}`)}
+                : (widget.networkInterface ?? getLabel(`admin.dashboard.${widget.kind}`))}
             </Typography>
-            <DashboardWidgetMetric kind={widget.kind} sensor={widget.sensor} />
+            <DashboardWidgetMetric
+              kind={widget.kind}
+              networkInterface={widget.networkInterface}
+              sensor={widget.sensor}
+            />
           </Stack>
         </Paper>
       </Stack>

@@ -9,9 +9,13 @@ import type { PropsWithChildren, ReactElement } from "react";
 /**
  * Metrics provider configured for gateway-backed network telemetry.
  */
-export const NetworkMetricProvider = ({ children }: PropsWithChildren): ReactElement => {
+export const NetworkMetricProvider = ({
+  children,
+  enabled = true,
+}: PropsWithChildren<{ enabled?: boolean }>): ReactElement => {
   return (
     <MetricProvider<NetworkMetricSnapshotDTO>
+      enabled={enabled}
       getTimestamp={(item) => item.timestamp}
       historyPath="/api/network-metrics/history"
       parseHistoryResponse={parseNetworkMetricHistoryResponse}

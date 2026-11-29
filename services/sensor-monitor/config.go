@@ -25,6 +25,7 @@ type Config struct {
 type SensorConfig struct {
 	PollInterval    time.Duration
 	HistorySize     int
+	HostPrefix      string
 	NamesFile       string
 	FirmwareEnabled bool
 	TemperatureKeys []string
@@ -46,6 +47,10 @@ func LoadConfig(reader fileio.Reader) (Config, error) {
 		if err != nil || historySize < 0 || historySize > 100000 {
 			return Config{}, fmt.Errorf("invalid sensors.history_size")
 		}
+		hostPrefix, err := sharedconfig.HostPrefix(section)
+		if err != nil {
+			return Config{}, err
+		}
 		firmware := true
 		if section.HasKey("firmware_enabled") {
 			firmware, err = section.Key("firmware_enabled").Bool()
@@ -60,7 +65,7 @@ func LoadConfig(reader fileio.Reader) (Config, error) {
 		return Config{
 			Sensors: SensorConfig{
 				PollInterval: interval, HistorySize: historySize,
-				NamesFile: namesFile, FirmwareEnabled: firmware,
+				HostPrefix: hostPrefix, NamesFile: namesFile, FirmwareEnabled: firmware,
 				TemperatureKeys: splitKeys(section.Key("temperature_keys").String()),
 				VoltageKeys:     splitKeys(section.Key("voltage_keys").String()),
 				FanKeys:         splitKeys(section.Key("fan_keys").String()),

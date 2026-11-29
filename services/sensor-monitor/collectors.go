@@ -23,6 +23,7 @@ type Collector interface {
 
 // LinuxCollector reads standard hwmon, thermal, and CPU frequency interfaces.
 type LinuxCollector struct {
+	hostPrefix  string
 	hwmonRoot   string
 	thermalRoot string
 	clockRoot   string
@@ -30,10 +31,13 @@ type LinuxCollector struct {
 }
 
 // NewLinuxCollector binds standard Linux source roots and a readable-name catalog.
-func NewLinuxCollector(names NameCatalog) LinuxCollector {
+func NewLinuxCollector(hostPrefix string, names NameCatalog) LinuxCollector {
 	return LinuxCollector{
-		hwmonRoot: "/sys/class/hwmon", thermalRoot: "/sys/class/thermal",
-		clockRoot: "/sys/devices/system/cpu/cpufreq", names: names,
+		hostPrefix:  hostPrefix,
+		hwmonRoot:   filepath.Join(hostPrefix, "sys/class/hwmon"),
+		thermalRoot: filepath.Join(hostPrefix, "sys/class/thermal"),
+		clockRoot:   filepath.Join(hostPrefix, "sys/devices/system/cpu/cpufreq"),
+		names:       names,
 	}
 }
 
@@ -70,7 +74,7 @@ func (collector LinuxCollector) collectHwmon(snapshot *metrics.SensorSnapshot) e
 		if chipName == "" {
 			chipName = "hwmon"
 		}
-		deviceKey := hwmonDeviceKey(chipPath, chipName)
+		deviceKey := hwmonDeviceKey(chipPath, chipName, collector.hostPrefix)
 		entries, readErr := os.ReadDir(chipPath)
 		if readErr != nil {
 			failures = append(failures, fmt.Errorf("read hwmon chip %s: %w", chipName, readErr))
@@ -106,16 +110,42 @@ func (collector LinuxCollector) collectHwmon(snapshot *metrics.SensorSnapshot) e
 }
 
 // hwmonDeviceKey excludes volatile hwmonN indexes when deriving source identity.
-func hwmonDeviceKey(chipPath, chipName string) string {
-	devicePath, err := filepath.EvalSymlinks(filepath.Join(chipPath, "device"))
+func hwmonDeviceKey(chipPath, chipName, hostPrefix string) string {
+	devicePath, err := hostSymlinkTarget(filepath.Join(chipPath, "device"), hostPrefix)
 	if err == nil {
 		return strings.TrimPrefix(devicePath, "/sys/devices/")
 	}
-	resolved, err := filepath.EvalSymlinks(chipPath)
+	resolved, err := hostSymlinkTarget(chipPath, hostPrefix)
 	if err == nil && filepath.Base(filepath.Dir(resolved)) == "hwmon" {
 		return strings.TrimPrefix(filepath.Dir(filepath.Dir(resolved)), "/sys/devices/")
 	}
 	return chipName
+}
+
+// hostSymlinkTarget resolves a single symlink lexically without following an
+// absolute host target into the container's own filesystem namespace.
+func hostSymlinkTarget(path, hostPrefix string) (string, error) {
+	target, err := os.Readlink(path)
+	if err != nil {
+		return "", err
+	}
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target), nil
+	}
+	return hostRelativePath(hostPrefix, filepath.Join(filepath.Dir(path), target)), nil
+}
+
+// hostRelativePath converts a mounted host path back to its original absolute
+// path so stable sensor keys do not depend on the container mount prefix.
+func hostRelativePath(hostPrefix, path string) string {
+	if hostPrefix == "" {
+		return path
+	}
+	relative, err := filepath.Rel(hostPrefix, path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(string(filepath.Separator), relative)
 }
 
 // hwmonAttribute recognizes read-only sensor inputs and their conversion units.
@@ -222,7 +252,7 @@ type RaspberryPiCollector struct {
 
 // NewRaspberryPiCollector enables the fixed, read-only firmware operations when
 // vcgencmd and its device are available to the service account.
-func NewRaspberryPiCollector(names NameCatalog) *RaspberryPiCollector {
+func NewRaspberryPiCollector(hostPrefix string, names NameCatalog) *RaspberryPiCollector {
 	const command = "/usr/bin/vcgencmd"
 	info, err := os.Stat(command)
 	if err != nil || info.Mode()&0o111 == 0 {
@@ -233,7 +263,7 @@ func NewRaspberryPiCollector(names NameCatalog) *RaspberryPiCollector {
 			return nil
 		}
 	}
-	model := readOptionalText("/sys/firmware/devicetree/base/model")
+	model := readOptionalText(filepath.Join(hostPrefix, "sys/firmware/devicetree/base/model"))
 	return &RaspberryPiCollector{
 		command: command, names: names,
 		pmicAvailable: strings.Contains(model, "Raspberry Pi 5") || strings.Contains(model, "Compute Module 5"),

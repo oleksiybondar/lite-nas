@@ -87,7 +87,11 @@ export const resolveTelemetryRoute = (
  * Resolves the telemetry subsection from the current browser pathname.
  */
 const resolveTelemetryRouteGroup = (pathname: string): SupportedTelemetryRoute["group"] => {
-  if (pathname.startsWith("/system/processes/")) {
+  if (
+    pathname === "/system/processes" ||
+    pathname.startsWith("/system/processes/") ||
+    pathname === "/system/services"
+  ) {
     return "processes";
   }
 

@@ -148,7 +148,7 @@ assert_cmd "rbac-service binary packaged" assert_executable usr/libexec/lite-nas
 for containerized_service in \
 	system-email-notifier security-email-notifier \
 	system-logging-manager security-logging-manager \
-	system-metrics network-metrics log-analysis; do
+	system-metrics network-metrics process-metrics disk-metrics sensor-monitor log-analysis; do
 	assert_cmd "$containerized_service image packaged" \
 		assert_file "usr/libexec/lite-nas/$containerized_service-image.tar"
 	assert_cmd "$containerized_service host binary omitted" \
@@ -188,8 +188,10 @@ assert_cmd "antivirus updater identity backup target packaged" \
 assert_cmd "antivirus updater timer enabled after package deployment" \
 	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
 	'deploy.enableAndRefreshService "lite-nas-antivirus-updater.timer"'
-assert_cmd "process-metrics binary packaged" assert_executable usr/libexec/lite-nas/process-metrics
-assert_cmd "disk-metrics binary packaged" assert_executable usr/libexec/lite-nas/disk-metrics
+assert_cmd "process-metrics image packaged" assert_file usr/libexec/lite-nas/process-metrics-image.tar
+assert_cmd "process-metrics host binary omitted" assert_file_absent usr/libexec/lite-nas/process-metrics
+assert_cmd "disk-metrics image packaged" assert_file usr/libexec/lite-nas/disk-metrics-image.tar
+assert_cmd "disk-metrics host binary omitted" assert_file_absent usr/libexec/lite-nas/disk-metrics
 assert_cmd "service-metrics binary packaged" assert_executable usr/libexec/lite-nas/service-metrics
 assert_cmd "resources-monitor binary packaged" assert_executable usr/libexec/lite-nas/resources-monitor
 assert_cmd "litenas-integrity image packaged" assert_file usr/libexec/lite-nas/litenas-integrity-image.tar
@@ -515,7 +517,8 @@ assert_cmd "disk metrics rule packaged" assert_file "$packaged_config_root/lite-
 assert_cmd "zfs metrics rule packaged" assert_file "$packaged_config_root/lite-nas/resources-monitor/rules/zfs-metrics.json"
 assert_cmd "service metrics rule packaged" assert_file "$packaged_config_root/lite-nas/resources-monitor/rules/service-metrics.json"
 assert_cmd "sensor monitor rule packaged" assert_file "$packaged_config_root/lite-nas/resources-monitor/rules/sensor-monitor.json"
-assert_cmd "sensor monitor binary packaged" assert_executable usr/libexec/lite-nas/sensor-monitor
+assert_cmd "sensor monitor image packaged" assert_file usr/libexec/lite-nas/sensor-monitor-image.tar
+assert_cmd "sensor monitor host binary omitted" assert_file_absent usr/libexec/lite-nas/sensor-monitor
 assert_cmd "sensor monitor config packaged" assert_file "$packaged_config_root/lite-nas/sensor-monitor.conf"
 assert_cmd "sensor monitor uses dedicated NATS certificate" assert_file_contains "$packaged_config_root/lite-nas/sensor-monitor.conf" 'lite-nas-sensor-monitor/client.crt'
 assert_cmd "sensor names packaged" assert_file "$packaged_config_root/lite-nas/sensor-names.json"
@@ -523,8 +526,9 @@ assert_cmd "sensor monitor unit packaged" assert_file "$packaged_config_root/sys
 assert_cmd "sensor monitor AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.sensor-monitor"
 assert_cmd "sensor monitor vcio udev rule packaged" assert_file "$packaged_config_root/udev/rules.d/99-lite-nas-vcio.rules"
 assert_cmd "sensor monitor NATS identity authorized" assert_file_contains "$packaged_config_root/nats-server/authorization.conf" 'user: "lite-nas-sensor-monitor"'
-assert_cmd "sensor monitor package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.sensorMonitor.deploy \"\$PACKAGE_ROOT/sensor-monitor\" 0"
+assert_cmd "sensor monitor package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.sensorMonitor.deploy \"\" 0 \"\$PACKAGE_ROOT/sensor-monitor-image.tar\""
 assert_cmd "sensor monitor package start wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.sensorMonitor.enableAndStart'
+assert_cmd "sensor monitor dynamic device launcher packaged" assert_executable usr/libexec/lite-nas/sensor-monitor-container
 assert_cmd "sensor monitor NATS certificate creation wired" assert_file_contains usr/libexec/lite-nas/scripts/deploy/sensor-monitor.sh 'rotate-nats-certificates.sh'
 assert_cmd "sensor monitor backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/sensor-monitor.conf"
 assert_cmd "operational safety config packaged" assert_file "$packaged_config_root/lite-nas/operational-safety-automation.conf"
@@ -579,6 +583,12 @@ assert_cmd "rbac unit can inspect home ACLs read-only" assert_file_contains "$pa
 assert_cmd "rbac unit joins storage read group" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" 'SupplementaryGroups=lite-nas lite-nas-fs-rd'
 assert_cmd "network-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-network-metrics.service"
 assert_cmd "disk-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service"
+assert_cmd "disk metrics container mounts host root recursively read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service" \
+	'bind-recursive=readonly'
+assert_cmd "sensor monitor container mounts host root recursively read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-sensor-monitor.service" \
+	'bind-recursive=readonly'
 assert_cmd "service-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-service-metrics.service"
 assert_cmd "process-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-process-metrics.service"
 assert_cmd "zfs-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-zfs-metrics.service"
@@ -680,6 +690,25 @@ assert_cmd "system-email-notifier AppArmor profile packaged" assert_file "$packa
 assert_cmd "security-email-notifier AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.security-email-notifier"
 assert_cmd "network-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.network-metrics"
 assert_cmd "process-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.process-metrics"
+assert_cmd "process-metrics container profile selected" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-process-metrics.service" \
+	'apparmor=lite-nas-process-metrics'
+assert_cmd "process-metrics host proc mounted read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-process-metrics.service" \
+	'/proc:/mnt/host/proc:ro'
+assert_cmd "process-metrics host passwd mounted read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-process-metrics.service" \
+	'/etc/passwd:/etc/passwd:ro'
+assert_cmd "process-metrics host prefix defaults to native root" \
+	assert_file_contains "$packaged_config_root/lite-nas/process-metrics.conf" 'host_prefix=/'
+assert_cmd "process-metrics package deployment loads its image" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	"deploy.processMetrics.deploy \"\" 0 \"\$PACKAGE_ROOT/process-metrics-image.tar\""
+assert_cmd "process-metrics container identity backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/process-metrics.conf" \
+	'path=/etc/lite-nas/process-metrics.env'
+assert_cmd "process-metrics Log Analysis source packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/process-metrics.json"
 assert_cmd "disk-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.disk-metrics"
 assert_cmd "service-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.service-metrics"
 assert_cmd "web-gateway AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.web-gateway"

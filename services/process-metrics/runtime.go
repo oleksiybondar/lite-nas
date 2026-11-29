@@ -5,6 +5,7 @@ import (
 
 	"lite-nas/services/process-metrics/modules"
 	processstate "lite-nas/services/process-metrics/state"
+	sharedconfig "lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
 	processmetricscontract "lite-nas/shared/contracts/processmetrics"
 	sharedlogger "lite-nas/shared/logger"
@@ -44,7 +45,7 @@ func run(ctx context.Context) error {
 	workerModule, err := modules.NewWorkersModule(
 		infra.Config.ProcessMetrics,
 		channels,
-		modules.SourcePaths{ProcRoot: procRootPath},
+		modules.SourcePaths{ProcRoot: sharedconfig.HostPath(infra.Config.ProcessMetrics.HostPrefix, procRootPath)},
 	)
 	if err != nil {
 		return err

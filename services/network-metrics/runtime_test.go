@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	networkstate "lite-nas/services/network-metrics/state"
+	sharedconfig "lite-nas/shared/config"
 	networkmetricscontract "lite-nas/shared/contracts/networkmetrics"
 	"lite-nas/shared/metrics"
 	"lite-nas/shared/testutil/metricsruntimetest"
@@ -26,8 +27,8 @@ func TestHostPathMapsHostSourcesIntoPrefix(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
-			if got := hostPath(testCase.prefix, testCase.path); got != testCase.want {
-				t.Fatalf("hostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
+			if got := sharedconfig.HostPath(testCase.prefix, testCase.path); got != testCase.want {
+				t.Fatalf("HostPath(%q, %q) = %q, want %q", testCase.prefix, testCase.path, got, testCase.want)
 			}
 		})
 	}

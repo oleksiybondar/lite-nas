@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/ini.v1"
 )
@@ -17,4 +18,9 @@ func HostPrefix(section *ini.Section) (string, error) {
 		return "", fmt.Errorf("%s host_prefix must be an absolute clean path", section.Name())
 	}
 	return prefix, nil
+}
+
+// HostPath joins a fixed absolute host path beneath its configured root.
+func HostPath(prefix, path string) string {
+	return filepath.Join(prefix, strings.TrimLeft(path, string(filepath.Separator)))
 }

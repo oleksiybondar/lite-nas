@@ -16,8 +16,18 @@ const migrateWidget = (widget: {
   let width = 6;
   if (widget.width === 3) width = 2;
   if (widget.width === 6) width = 3;
-  return { id: widget.id, kind, sensor: undefined, width, height: widget.height };
+  return {
+    id: widget.id,
+    kind,
+    networkInterface: undefined,
+    sensor: undefined,
+    width,
+    height: widget.height,
+  };
 };
+
+/** Interface name stored with a network dashboard tile. */
+export const dashboardNetworkInterfaceSchema = z.string().min(1).max(256);
 
 /** Six-column dashboard document, including migration from saved four-column layouts. */
 export const dashboardSchema = z
@@ -40,6 +50,7 @@ export const dashboardSchema = z
               "services",
               "sensor",
             ]),
+            networkInterface: dashboardNetworkInterfaceSchema.optional(),
             sensor: z.string().max(300).optional(),
             width: z.number().int().min(1).max(6),
             height: z.union([z.literal(1), z.literal(2)]).default(1),

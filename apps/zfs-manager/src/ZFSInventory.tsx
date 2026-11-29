@@ -1,5 +1,14 @@
 import { useLanguage } from "@lite-nas/language";
-import { Box, Button, Card, CardActions, CardContent, Stack, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Card,
+  CardActions,
+  CardContent,
+  LinearProgress,
+  Stack,
+  Typography,
+} from "@mui/material";
 import type { ReactElement } from "react";
 import { deleteItem } from "./api";
 import type { ZFSItem } from "./schemas";
@@ -26,15 +35,19 @@ const getItemStats = (
   getLabel: (key: string) => string,
 ): Array<{ label: string; value: string }> => {
   const optionalStats: Record<ZFSItem["kind"], Array<{ label: string; value: string }>> = {
-    pool:
-      item.available === "-"
-        ? []
-        : [{ label: getLabel("zfs.available"), value: formatZFSSize(item.available) }],
+    pool: [
+      { label: getLabel("zfs.available"), value: formatZFSSize(item.available) },
+      { label: getLabel("zfs.size"), value: formatZFSSize(item.size) },
+    ],
     dataset: [],
-    volume:
-      item.volsize === "-"
+    volume: [
+      ...(item.volsize === "-"
         ? []
-        : [{ label: getLabel("zfs.size"), value: formatZFSSize(item.volsize) }],
+        : [{ label: getLabel("zfs.size"), value: formatZFSSize(item.volsize) }]),
+      ...(item.properties.volblocksize && item.properties.volblocksize !== "-"
+        ? [{ label: getLabel("zfs.blockSize"), value: formatZFSSize(item.properties.volblocksize) }]
+        : []),
+    ],
     snapshot:
       item.referenced === "-"
         ? []
@@ -82,6 +95,29 @@ const ItemMetadata = ({ item }: { item: ZFSItem }): ReactElement => {
   );
 };
 
+/** Shows pool allocation against its total capacity. */
+const PoolUsageBar = ({ item }: { item: ZFSItem }): ReactElement | null => {
+  const { getLabel } = useLanguage();
+  const total = Number(item.size);
+  const used = Number(item.used);
+  const available = Number(item.available);
+  if (![total, used, available].every(Number.isFinite) || total <= 0) return null;
+  const percent = Math.min(100, Math.max(0, (used / total) * 100));
+  return (
+    <Stack spacing={0.5} sx={{ flex: "1 1 220px", minWidth: 0 }}>
+      <LinearProgress
+        variant="determinate"
+        value={percent}
+        aria-label={`${getLabel("zfs.used")}: ${formatZFSSize(item.used)}, ${getLabel("zfs.available")}: ${formatZFSSize(item.available)}`}
+      />
+      <Typography variant="caption">
+        {getLabel("zfs.used")}: {formatZFSSize(item.used)} / {formatZFSSize(item.size)} ·{" "}
+        {getLabel("zfs.available")}: {formatZFSSize(item.available)}
+      </Typography>
+    </Stack>
+  );
+};
+
 /** Renders one ZFS object with its details and available actions. */
 const InventoryCard = ({
   item,
@@ -115,6 +151,7 @@ const InventoryCard = ({
         }}
       >
         <ItemMetadata item={item} />
+        {item.kind === "pool" && <PoolUsageBar item={item} />}
         <ItemStats item={item} />
         {(item.kind === "dataset" || item.kind === "volume") && <ZFSUsageChart item={item} />}
       </CardContent>

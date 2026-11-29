@@ -2,10 +2,9 @@ package main
 
 import (
 	"context"
-	"path/filepath"
-	"strings"
 
 	"lite-nas/services/system-metrics/modules"
+	sharedconfig "lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
 	systemmetricscontract "lite-nas/shared/contracts/systemmetrics"
 	sharedlogger "lite-nas/shared/logger"
@@ -36,8 +35,8 @@ func run(ctx context.Context) error {
 
 	channels := modules.NewChannelsModule(infra.Config.Metrics.HistorySize)
 	ioModule, err := modules.NewIOModule(
-		hostPath(infra.Config.Metrics.HostPrefix, procStatPath),
-		hostPath(infra.Config.Metrics.HostPrefix, procMemInfoPath),
+		sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procStatPath),
+		sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procMemInfoPath),
 	)
 	if err != nil {
 		return err
@@ -71,10 +70,6 @@ func run(ctx context.Context) error {
 		)
 	}).Start(ctx)
 	return <-publisherDone
-}
-
-func hostPath(prefix string, path string) string {
-	return filepath.Join(prefix, strings.TrimLeft(path, string(filepath.Separator)))
 }
 
 // startWorkers starts the polling and processing workers for the service

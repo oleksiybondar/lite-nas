@@ -15,9 +15,11 @@ type Widget = z.infer<typeof dashboardSchema>["widgets"][number];
 /** Renders the chart for one dashboard metric through its existing source context. */
 export const DashboardWidgetMetric = ({
   kind,
+  networkInterface,
   sensor,
 }: {
   kind: Widget["kind"];
+  networkInterface?: string | undefined;
   sensor?: string | undefined;
 }): ReactElement => {
   let content: ReactElement;
@@ -32,8 +34,7 @@ export const DashboardWidgetMetric = ({
       content = <ZFSDashboardWidget kind={kind} />;
       break;
     case "network":
-      content = <NetworkDashboardWidget />;
-      break;
+      return <NetworkDashboardWidget networkInterface={networkInterface} />;
     case "disk":
       content = <DiskDashboardWidget />;
       break;

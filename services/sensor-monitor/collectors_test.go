@@ -16,6 +16,7 @@ func TestLinuxCollectorPublishesAvailableReadings(t *testing.T) {
 	mustWriteSensorFile(t, filepath.Join(chip, "temp1_input"), "42000\n")
 	mustWriteSensorFile(t, filepath.Join(chip, "in0_input"), "invalid\n")
 	collector := LinuxCollector{
+		hostPrefix:  root,
 		hwmonRoot:   filepath.Join(root, "hwmon"),
 		thermalRoot: filepath.Join(root, "thermal"),
 		clockRoot:   filepath.Join(root, "cpufreq"),
@@ -70,6 +71,23 @@ func TestHistoryStoreKeepsLatestWithoutRetention(t *testing.T) {
 func TestNameCatalogFallsBackToRawKey(t *testing.T) {
 	if got := (NameCatalog{}).Resolve("voltage", "rail-x", ""); got != "rail-x" {
 		t.Fatalf("Resolve() = %q, want rail-x", got)
+	}
+}
+
+// TestHwmonDeviceKeyMapsAbsoluteHostSymlinks verifies absolute sysfs symlinks
+// produce host-stable keys without resolving against the container's /sys.
+func TestHwmonDeviceKeyMapsAbsoluteHostSymlinks(t *testing.T) {
+	root := t.TempDir()
+	chip := filepath.Join(root, "sys", "class", "hwmon", "hwmon0")
+	if err := os.MkdirAll(chip, 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.Symlink("/sys/devices/platform/example/hwmon/hwmon0", filepath.Join(chip, "device")); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+
+	if got := hwmonDeviceKey(chip, "testchip", root); got != "platform/example/hwmon/hwmon0" {
+		t.Fatalf("hwmonDeviceKey() = %q, want platform/example/hwmon/hwmon0", got)
 	}
 }
 

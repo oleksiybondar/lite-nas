@@ -1,21 +1,21 @@
 [Unit]
 Description=LiteNAS sensor monitor service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-sensor-monitor
-Group=lite-nas-sensor-monitor
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/sensor-monitor
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/sensor-monitor.env
+ExecStart=/usr/libexec/lite-nas/sensor-monitor-container
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-sensor-monitor
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-sensor-monitor
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
 NoNewPrivileges=yes
-# Firmware-only Pi readings need /dev/vcio; access remains restricted by
-# device permissions and the dedicated AppArmor profile.
 PrivateDevices=no
 PrivateTmp=yes
 ProtectClock=yes
@@ -39,9 +39,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /sys/class/hwmon /sys/class/thermal /sys/devices
-ReadWritePaths=/var/log/lite-nas/sensor-monitor.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]
