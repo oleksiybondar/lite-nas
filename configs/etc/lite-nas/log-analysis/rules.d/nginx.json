@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "container_nginx",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-nginx"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "nginx_denial",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secnginx"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_nginx_access_denied",
+      "enabled": true,
+      "source": "container_nginx",
+      "category": "container_security_rejection",
+      "pattern": "^\\S+ \\[[^]]+\\] [^ ]+ [^ ]+ (?:401|403) ",
+      "instance": "nginx_denial",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Nginx access denied",
+      "explanation": "Nginx returned an explicit 401 or 403 response.",
+      "possible_reactions": [
+        "Review the Nginx access log and the corresponding service request.",
+        "Investigate repeated denials from an unexpected address."
+      ]
+    }
+  ]
+}

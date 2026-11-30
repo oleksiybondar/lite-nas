@@ -15,59 +15,45 @@ import (
 
 func TestCanReadUsesOwnerPermission(t *testing.T) {
 	t.Parallel()
-
-	runCanAccessTest(t, func(ctx context.Context, runner Runner) (bool, error) {
-		return CanRead(ctx, runner, "1002", "/input/path")
-	}, append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{
-			name:   "getfacl",
-			args:   []string{"-p", "/resolved/path"},
-			output: "# file: /resolved/path\n# owner: testuser\n# group: lite-nas\nuser::rwx\ngroup::--x\nother::---\n",
-		},
-	), true)
+	path := mustTestFile(t)
+	runner := pathFixtureRunner{leaf: path, leafACL: "# owner: testuser\n# group: lite-nas\nuser::rwx\ngroup::--x\nother::---\n"}
+	allowed, err := CanRead(t.Context(), runner, "1002", path)
+	if err != nil || !allowed {
+		t.Fatalf("CanRead() = %v, %v; want allow", allowed, err)
+	}
 }
 
 func TestCanWriteUsesGroupPermissionMaskedByMask(t *testing.T) {
 	t.Parallel()
 
-	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "ops", "ops lite-nas"),
-		scriptedCall{
-			name:   "getfacl",
-			args:   []string{"-p", "/resolved/path"},
-			output: "# owner: root\n# group: lite-nas\nuser::rwx\ngroup::rwx\nmask::r-x\nother::---\n",
-		},
-	))
-
-	withResolvedPath(t, "/resolved/path", func() {
-		allowed, err := CanWrite(t.Context(), runner, "1002", "/input/path")
-		if err != nil {
-			t.Fatalf("CanWrite() error = %v", err)
-		}
-		if allowed {
-			t.Fatalf("CanWrite() = true, want false because mask removes write")
-		}
-	})
+	path := mustTestFile(t)
+	runner := pathFixtureRunner{leaf: path, leafACL: "# owner: root\n# group: testgroup\nuser::rwx\ngroup::rwx\nmask::r-x\nother::---\n"}
+	allowed, err := CanWrite(t.Context(), runner, "1002", path)
+	if err != nil || allowed {
+		t.Fatalf("CanWrite() = %v, %v; want deny", allowed, err)
+	}
 }
 
 func TestCanExecUsesOtherPermissionWhenNoOwnerOrGroupMatch(t *testing.T) {
 	t.Parallel()
 
-	runCanAccessTest(t, func(ctx context.Context, runner Runner) (bool, error) {
-		return CanExec(ctx, runner, "1002", "/input/path")
-	}, append(identityCalls("1002", "testuser", "testgroup", "testgroup"),
-		scriptedCall{
-			name:   "getfacl",
-			args:   []string{"-p", "/resolved/path"},
-			output: "# owner: root\n# group: lite-nas\nuser::rwx\ngroup::--x\nother::--x\n",
-		},
-	), true)
+	path := mustTestFile(t)
+	runner := pathFixtureRunner{leaf: path, leafACL: "# owner: root\n# group: lite-nas\nuser::rwx\ngroup::--x\nother::--x\n"}
+	allowed, err := CanExec(t.Context(), runner, "1002", path)
+	if err != nil || !allowed {
+		t.Fatalf("CanExec() = %v, %v; want allow", allowed, err)
+	}
 }
 
 func TestCanSudoExecReturnsTrueOnSuccess(t *testing.T) {
 	t.Parallel()
 
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "/usr/bin/zfs"}},
+		scriptedCall{
+			name:   "sudo",
+			args:   []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"},
+			output: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/usr/bin/zfs\n",
+		},
 	))
 
 	assertCanSudoExecAllowed(t, runner, true)
@@ -77,7 +63,7 @@ func TestCanSudoExecReturnsFalseOnExitError(t *testing.T) {
 	t.Parallel()
 
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "/usr/bin/zfs"}, err: &exec.ExitError{}},
+		scriptedCall{name: "sudo", args: []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"}, err: &exec.ExitError{}},
 	))
 
 	assertCanSudoExecAllowed(t, runner, false)
@@ -88,10 +74,83 @@ func TestCanSudoExecReturnsErrorOnRunnerFailure(t *testing.T) {
 
 	wantErr := errors.New("runner unavailable")
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "/usr/bin/zfs"}, err: wantErr},
+		scriptedCall{name: "sudo", args: []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"}, err: wantErr},
 	))
 
 	assertCanSudoExecFails(t, runner)
+}
+
+func TestSudoListingAllowsExactRootCommandPath(t *testing.T) {
+	t.Parallel()
+
+	listing := `User alice may run the following commands:
+
+Sudoers entry: /etc/sudoers
+    RunAsUsers: root
+    Options: !authenticate
+    Commands:
+	/usr/bin/zfs
+	/usr/bin/chown
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || !allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want allow", allowed, err)
+	}
+}
+
+func TestSudoListingRejectsUnsupportedCommandForms(t *testing.T) {
+	t.Parallel()
+
+	unsupportedEntries := []string{
+		"ALL",
+		"!/usr/bin/zfs",
+		"/usr/bin/*",
+		"/usr/bin/zfs --help",
+		"sha256:0123456789abcdef /usr/bin/zfs",
+	}
+	for _, entry := range unsupportedEntries {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+
+			listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: root
+    Commands:
+	/usr/bin/zfs
+	` + entry + "\n"
+			allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+			if err != nil || allowed {
+				t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+			}
+		})
+	}
+}
+
+func TestSudoListingRejectsCommandWithNonRootRunAs(t *testing.T) {
+	t.Parallel()
+
+	listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: alice
+    Commands:
+	/usr/bin/zfs
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+	}
+}
+
+func TestSudoListingRejectsNegatedRootRunAs(t *testing.T) {
+	t.Parallel()
+
+	listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: ALL, !root
+    Commands:
+	/usr/bin/zfs
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+	}
 }
 
 func TestSharedParseACLDataParsesNamedEntriesAndMask(t *testing.T) {
@@ -128,26 +187,12 @@ func TestParseIdentityParsesAllFields(t *testing.T) {
 	assertIdentityGroups(t, identity, []string{"testgroup", "wheel"})
 }
 
-func withResolvedPath(t *testing.T, resolvedPath string, run func()) {
-	t.Helper()
-
-	original := evalSymlinks
-	evalSymlinks = func(string) (string, error) {
-		return resolvedPath, nil
-	}
-	defer func() {
-		evalSymlinks = original
-	}()
-
-	run()
-}
-
 func identityCalls(uid string, username string, primaryGroup string, groups string) []scriptedCall {
 	groupEntries := groupsWithIDs(groups)
 	return []scriptedCall{
 		{
 			name: "id",
-			args: []string{uid},
+			args: []string{"--", uid},
 			output: "uid=" + uid + "(" + username + ") " +
 				"gid=" + uid + "(" + primaryGroup + ") " +
 				"groups=" + groupEntries + "\n",
@@ -177,26 +222,6 @@ func assertCanSudoExecAllowed(t *testing.T, runner Runner, wantAllowed bool) {
 	if allowed != wantAllowed {
 		t.Fatalf("CanSudoExec() = %v, want %v", allowed, wantAllowed)
 	}
-}
-
-func runCanAccessTest(
-	t *testing.T,
-	check func(ctx context.Context, runner Runner) (bool, error),
-	calls []scriptedCall,
-	wantAllowed bool,
-) {
-	t.Helper()
-
-	runner := newScriptedRunner(calls)
-	withResolvedPath(t, "/resolved/path", func() {
-		allowed, err := check(t.Context(), runner)
-		if err != nil {
-			t.Fatalf("check() error = %v", err)
-		}
-		if allowed != wantAllowed {
-			t.Fatalf("check() = %v, want %v", allowed, wantAllowed)
-		}
-	})
 }
 
 func assertACLHasOwnerGroup(t *testing.T, acl getfaclparser.Document, owner string, group string) {

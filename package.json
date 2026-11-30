@@ -2,6 +2,28 @@
   "name": "lite-nas",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "apps/admin-panel",
+    "apps/file-explorer",
+    "apps/docker-manager",
+    "apps/zfs-manager",
+    "apps/users-manager",
+    "apps/security-tasks",
+    "apps/usbguard",
+    "apps/backup-restore",
+    "apps/automation",
+    "apps/moments",
+    "shared/ts/theme",
+    "shared/ts/profile",
+    "shared/ts/settings",
+    "shared/ts/file-upload",
+    "shared/ts/formatting",
+    "shared/ts/file-browser",
+    "shared/ts/dialogs",
+    "shared/ts/background-task",
+    "shared/ts/language",
+    "shared/ts/authentication"
+  ],
   "scripts": {
     "ci:analysis": "scripts/run-ci-analysis.sh",
     "ci:build": "scripts/run-ci-build.sh",
@@ -20,7 +42,7 @@
     "prepare": "lefthook install"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.2.0",
+    "@biomejs/biome": "2.6.4",
     "jscpd": "^4.0.5",
     "lefthook": "^1.8.2",
     "markdownlint-cli2": "^0.18.1"

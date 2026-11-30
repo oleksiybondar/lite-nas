@@ -1,0 +1,13 @@
+{
+  "sources": [
+    {
+      "id": "container_rbac_service",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-rbac"]
+    }
+  ],
+  "instances": [],
+  "rules": []
+}

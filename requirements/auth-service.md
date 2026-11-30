@@ -24,6 +24,14 @@ It establishes identity and session credibility for the current machine and
 publishes enough auth state for other components to enforce their own
 boundaries.
 
+Users Manager owns listing, creating, changing, and removing local host users
+and groups. Auth Service does not perform those account lifecycle operations.
+Its password change flows and Users Manager's password setup both import the
+shared Go PAM module, with the host PAM policy mounted into their containers.
+Auth Service runs in a dedicated Docker image with its session state on a host
+mount. Its root runtime and host user namespace are required for host PAM and
+shadow access and are bounded by a dedicated AppArmor profile.
+
 This document follows the requirement classification defined in
 `requirement-types.md`.
 
@@ -254,6 +262,25 @@ service-to-service communication between LiteNAS internal services.
 - Service-token continuity is held in server-managed in-memory state
 - Rotation fails closed when the current refresh token does not match the
   active stored service-token state
+
+---
+
+### FR-009 Issue scoped caption job grants
+
+#### FR-009 Description
+
+The Auth Service MUST issue a seven-day opaque grant only for an authenticated
+Moments caption job. The grant is valid only for File Service reads of the fixed
+gallery file list and survives Auth Service restart.
+
+#### FR-009 Acceptance Criteria
+
+- Issuance requires a valid user access token and a bounded list of file hashes
+- File Service validates each requested path online before applying the user's
+  current RBAC and filesystem permissions
+- The grant cannot authenticate other LiteNAS APIs or mutate files
+- Logout does not revoke an active job grant; job completion or cancellation does
+- The secret is stored only as a hash in Auth Service durable state
 
 ---
 

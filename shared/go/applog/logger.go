@@ -16,6 +16,8 @@ import (
 
 var allowedLogDir = "/var/log/lite-nas"
 
+const containerLogDir = "/var/log"
+
 // NewAppLogger creates a project-standard application logger from the shared
 // logging configuration.
 func NewAppLogger(serviceName string, cfg sharedconfig.LoggingConfig) (sharedlogger.Logger, func(), error) {
@@ -77,6 +79,7 @@ func buildLogWriter(cfg sharedconfig.LoggingConfig) (io.Writer, func(), error) {
 	}
 }
 
+// validateLogFilePath confines file output to names covered by the LiteNAS logrotate rule.
 func validateLogFilePath(path string) error {
 	if path == "" {
 		return fmt.Errorf("log file path is required")
@@ -87,16 +90,23 @@ func validateLogFilePath(path string) error {
 		return fmt.Errorf("log file path must be absolute")
 	}
 
-	relPath, err := filepath.Rel(filepath.Clean(allowedLogDir), cleanPath)
-	if err != nil {
-		return err
+	for _, directory := range []string{allowedLogDir, containerLogDir} {
+		relPath, err := filepath.Rel(filepath.Clean(directory), cleanPath)
+		if err != nil {
+			return err
+		}
+
+		if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if relPath == "." || strings.ContainsRune(relPath, filepath.Separator) || strings.HasPrefix(relPath, ".") || !strings.HasSuffix(relPath, ".log") {
+			return fmt.Errorf("log file path must be a direct .log file in %s", directory)
+		}
+
+		return nil
 	}
 
-	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("log file path must be within %s", allowedLogDir)
-	}
-
-	return nil
+	return fmt.Errorf("log file path must be within %s or %s", allowedLogDir, containerLogDir)
 }
 
 func mapLogLevel(level string) slog.Level {

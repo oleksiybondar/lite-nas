@@ -1,0 +1,55 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-zfs-manager flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+
+  capability sys_admin,
+  capability sys_chroot,
+  capability sys_ptrace,
+
+  # Reading the host init process's namespace and root links requires this check.
+  ptrace (read) peer=unconfined,
+
+  /usr/libexec/lite-nas/zfs-manager ix,
+  /usr/bin/nsenter ix,
+  /usr/sbin/zfs ix,
+  /usr/sbin/zpool ix,
+  /usr/bin/zfs ix,
+  /usr/bin/zpool ix,
+  /sbin/zfs ix,
+  /sbin/zpool ix,
+  /usr/lib/** mr,
+  /lib/** mr,
+
+  /etc/lite-nas/zfs-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-zfs-manager/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/lite-nas/zfs-manager.log rw,
+  /etc/hostid r,
+  /etc/zfs/ rw,
+  /etc/zfs/** rwk,
+  # nsenter opens the host root while applying --root=/proc/1/root.
+  / r,
+  /proc/1/ns/mnt r,
+  /proc/1/root r,
+  /proc/** r,
+  /sys/** r,
+  /run/udev/data/** r,
+  /dev/zfs rw,
+  /dev/disk/** r,
+  /dev/** rw,
+  /mnt/ rwk,
+  /mnt/** rwk,
+  mount fstype=zfs,
+  umount fstype=zfs,
+  network inet stream,
+  network inet6 stream,
+
+  include if exists <local/usr.libexec.lite-nas.zfs-manager-container>
+}

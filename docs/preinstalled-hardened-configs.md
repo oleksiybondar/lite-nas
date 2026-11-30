@@ -1,110 +1,65 @@
 # Preinstalled Hardened Configs
 
-## Purpose
+LiteNAS's single Debian package installs the service baseline and depends on
+AIDE, ClamAV, USBGuard, rsyslog, AppArmor, UFW, and other runtime packages listed
+in `packaging/debian/lite-nas/DEBIAN/control.in`. OpenSCAP is not a package
+dependency; operators install and use it separately for compliance assessment.
 
-This document records the security baseline that LiteNAS installs and configures
-as part of the Debian package. It should describe controls that are expected to
-be present immediately after installation without requiring separate manual
-setup by the operator.
+## Service and Host Baseline
 
-## Installed Security Packages
+The package deploys dedicated service identities, systemd units, AppArmor
+profiles, NATS permissions, and repository-managed configuration. Log Analysis
+receives selected rsyslog records through a socket-activated Unix datagram
+socket. Network Security evaluates UFW blocked TCP attempt events. The current
+SIEM path and its limits are described in [Security
+Monitoring](./security-monitoring.md).
 
-The LiteNAS package baseline is expected to include selected security tools and
-supporting runtime dependencies.
+## Docker Service Boundary
 
-Current planned baseline areas:
+The shipped service images contain the application and its dependencies, and
+their systemd units use a read-only container root filesystem. Explicit host
+mounts still provide writable logs or state where required. AIDE and rsyslog
+run on the host: AIDE checks covered stored image content, and rsyslog reads
+each container's host application audit file for Log Analysis. Neither tool is
+installed inside every image. Host disk encryption is a separate operator
+decision; this package does not provision BitLocker or LUKS. See [Security
+Hardening](./security-hardening.md) for the control boundary and its limits.
 
-- integrity monitoring
-- malware scanning
-- USB device control
-- log retention management
-- firewall baseline
+## Log Retention
 
-Planned preinstalled tools include:
+The packaged `/etc/logrotate.d/lite-nas` policy rotates direct
+`/var/log/lite-nas/*.log` files daily, retains seven rotations or seven days
+of archives, compresses old files, and uses `copytruncate` for loggers that
+keep their file open. Empty files rotate too, so archive age is checked daily.
+The host enables `logrotate.timer`.
 
-- `aide`
-- `clamav`
-- `usbguard`
-- `logrotate`
+The host journald drop-in limits persistent and runtime journal storage to
+50 MiB and rotates active journal files after one day. A LiteNAS timer runs
+`journalctl --rotate --vacuum-size=50M` daily, including after missed runs.
+The journal's age is not capped: its history lasts as long as the 50 MiB budget
+allows. Operators should check available storage and retention needs.
 
-This section should later record:
+## Integrity Monitoring
 
-- whether the tool is installed as a hard dependency or recommended dependency
-- what LiteNAS config files are deployed for it
-- whether the service or timer is enabled by default
+LiteNAS ships AIDE configuration drop-ins and runs LiteNAS Integrity for
+scheduled checks and authorized baseline regeneration. Installation does not
+initialize the AIDE database automatically. Operators establish and review a
+baseline on the target host. See [Integrity
+Requirements](../requirements/litenas-integrity.md).
+The host AIDE policy hashes containerd image blobs and, on classic Docker
+`overlay2`, the image layers selected after each LiteNAS image load or build.
+Docker writable layers, logs, and other mutable runtime state remain
+outside this image baseline. Approved image updates require reviewing AIDE
+changes and regenerating the baseline.
 
-## Preconfigured Service Baseline
+## Malware and USB Controls
 
-LiteNAS-managed services and apps should ship with repository-managed runtime
-configuration and service integration defaults that support a safer dedicated
-host profile.
+ClamAV is a package dependency. Antivirus scans eligible mounts and accepts
+authorized on-demand scans; the deployed updater service supports signature
+updates. Operators review scan results and scope. USBGuard is also a package
+dependency and the platform includes USB Manager. Operators must review device
+policy for required local storage and peripherals. These controls require
+host-specific decisions after installation.
 
-Examples of baseline areas to track here:
-
-- service users and groups
-- file ownership and permissions
-- systemd unit hardening directives
-- runtime directory ownership
-- default network exposure
-
-## Logging And Retention Baseline
-
-LiteNAS should ship managed log rotation defaults for LiteNAS-owned services
-and apps.
-
-Current intent:
-
-- ship preconfigured `logrotate` entries with the package
-- keep retention intentionally short to reduce write pressure on Raspberry Pi
-  SD-card-based environments
-- prefer a conservative default such as 7 days of rotation for LiteNAS-managed
-  logs unless a specific service requires a different policy
-
-This section should later list each shipped log target and its retention rule.
-
-## Integrity Monitoring Baseline
-
-LiteNAS installs the AIDE binary as a filesystem integrity monitoring
-dependency, but it does not initialize the distribution default AIDE database
-during package installation. LiteNAS-owned AIDE configuration and database
-initialization are deferred to a dedicated future service.
-
-This section should later define:
-
-- what `aide` configuration LiteNAS provides
-- what paths are included or excluded by default
-- when database initialization is expected to happen
-- what operator review remains necessary
-
-## Malware Scanning Baseline
-
-LiteNAS is expected to preinstall and preconfigure malware scanning components.
-
-This section should later define:
-
-- what `clamav` packages and services are installed
-- whether signatures are updated automatically
-- what scan defaults are enabled
-- what scan scheduling or review actions remain with the operator
-
-## USB Device Control Baseline
-
-LiteNAS is expected to preinstall and preconfigure USB device control suitable
-for a NAS appliance profile.
-
-This section should later define:
-
-- what `usbguard` baseline policy is shipped
-- what LiteNAS enables automatically
-- what operator review is required for local hardware and peripherals
-- how LiteNAS handles deployment scenarios that depend on USB-attached storage
-
-## Deferred Items
-
-Some hardening controls may be intentionally deferred to post-installation work
-when they depend on the physical environment, network model, administrator
-workflow, or attached hardware.
-
-Those items should be tracked in
-[Post-Installation Hardening](./post-installation-hardening.md) instead of
-being described here as if they were fully automated.
+See [Post-Installation Hardening](./post-installation-hardening.md) for the
+operator workflow and [Security Tooling](./security-tooling.md) for tool roles.

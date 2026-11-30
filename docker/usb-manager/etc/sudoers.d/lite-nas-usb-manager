@@ -1,0 +1,49 @@
+# Enumerate numeric ID lengths because sudoers regular expressions are not
+# supported by every sudo implementation used by LiteNAS images.
+Cmnd_Alias USBGUARD_LIST = /usr/bin/usbguard list-devices
+Cmnd_Alias USBGUARD_ALLOW = \
+    /usr/bin/usbguard allow-device [0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]
+Cmnd_Alias USBGUARD_ALLOW_PERMANENT = \
+    /usr/bin/usbguard allow-device --permanent [0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard allow-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]
+Cmnd_Alias USBGUARD_BLOCK = \
+    /usr/bin/usbguard block-device [0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]
+Cmnd_Alias USBGUARD_BLOCK_PERMANENT = \
+    /usr/bin/usbguard block-device --permanent [0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9], \
+    /usr/bin/usbguard block-device --permanent [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]
+
+lite-nas-usb-manager ALL=(root) NOPASSWD: USBGUARD_LIST, USBGUARD_ALLOW, USBGUARD_ALLOW_PERMANENT, USBGUARD_BLOCK, USBGUARD_BLOCK_PERMANENT

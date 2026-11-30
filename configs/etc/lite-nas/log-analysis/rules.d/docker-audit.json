@@ -1,0 +1,236 @@
+{
+  "sources": [
+    {
+      "id": "container_auth",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-auth"]
+    },
+    {
+      "id": "container_docker_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-docker-manager"]
+    },
+    {
+      "id": "container_moments",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-moments"]
+    },
+    {
+      "id": "container_moments_media_processor",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-moments-media-processor"]
+    },
+    {
+      "id": "container_moments_captions",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-moments-captions"]
+    },
+    {
+      "id": "container_moments_vectors",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-moments-vectors"]
+    },
+    {
+      "id": "container_moments_translate",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-moments-translate"]
+    },
+    {
+      "id": "container_zfs_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-zfs-manager"]
+    },
+    {
+      "id": "container_users_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-users-manager"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "container_rejection",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secdock"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_auth_security_rejection",
+      "enabled": true,
+      "source": "container_auth",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=account_session_revocation_rejected(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Auth session revocation rejected",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-auth container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_docker_manager_security_rejection",
+      "enabled": true,
+      "source": "container_docker_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Docker Manager authorization denied",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-docker-manager container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_moments_security_rejection",
+      "enabled": true,
+      "source": "container_moments",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=http_access_denied(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Moments HTTP access denied",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-moments container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_moments_media_processor_security_rejection",
+      "enabled": true,
+      "source": "container_moments_media_processor",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_media_request(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Moments media request rejected",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-moments-media-processor container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_moments_captions_security_rejection",
+      "enabled": true,
+      "source": "container_moments_captions",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=(?:caption_grant_rejected|invalid_caption_request)(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Moments caption request rejected",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-moments-captions container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_moments_vectors_security_rejection",
+      "enabled": true,
+      "source": "container_moments_vectors",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_vector_request(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Moments vector request rejected",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-moments-vectors container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_moments_translate_security_rejection",
+      "enabled": true,
+      "source": "container_moments_translate",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_translation_request(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Moments translation request rejected",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-moments-translate container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_zfs_manager_security_rejection",
+      "enabled": true,
+      "source": "container_zfs_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "ZFS Manager authorization denied",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-zfs-manager container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    },
+    {
+      "id": "container_users_manager_security_rejection",
+      "enabled": true,
+      "source": "container_users_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "container_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Users Manager authorization denied",
+      "explanation": "Records an explicit security-related request rejection from the lite-nas-users-manager container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    }
+  ]
+}

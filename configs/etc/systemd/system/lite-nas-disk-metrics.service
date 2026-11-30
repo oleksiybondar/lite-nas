@@ -1,0 +1,65 @@
+[Unit]
+Description=LiteNAS disk metrics service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/disk-metrics.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-disk-metrics \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-disk-metrics \
+    --user=${DISK_METRICS_UID}:${DISK_METRICS_GID} \
+    --group-add=${DISK_METRICS_LITE_NAS_GID} \
+    --mount type=bind,src=/etc/lite-nas/disk-metrics.conf,dst=/etc/lite-nas/disk-metrics.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-disk-metrics,dst=/etc/lite-nas/certificates/transport/lite-nas-disk-metrics,readonly \
+    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave \
+    --mount type=bind,src=/var/log/lite-nas/disk-metrics.log,dst=/var/log/disk-metrics.log \
+    ${DISK_METRICS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-disk-metrics
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-disk-metrics
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

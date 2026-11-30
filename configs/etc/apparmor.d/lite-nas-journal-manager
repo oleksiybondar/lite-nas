@@ -1,0 +1,54 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-journal-manager flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+
+  /usr/libexec/lite-nas/journal-manager mr,
+  /etc/lite-nas/journal-manager.conf r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /etc/machine-id r,
+  /var/log/journal-manager.log rw,
+
+  /usr/bin/journalctl ix,
+  /var/log/journal/ r,
+  /var/log/journal/** r,
+  /run/log/journal/ r,
+  /run/log/journal/** r,
+  /usr/bin/sudo Px -> lite-nas-journal-vacuum,
+  /usr/bin/sudo.ws Px -> lite-nas-journal-vacuum,
+
+  include if exists <local/lite-nas-journal-manager>
+}
+
+profile lite-nas-journal-vacuum flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/authentication>
+
+  capability setuid,
+  capability setgid,
+  network unix stream,
+
+  /usr/bin/sudo ix,
+  /usr/bin/sudo.ws ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /etc/shadow r,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/lite-nas-journal-manager r,
+  /run/sudo/ rw,
+  /run/sudo/** rwk,
+
+  /usr/libexec/lite-nas/journal-manager ix,
+  /usr/bin/journalctl ix,
+  /etc/machine-id r,
+  /var/log/journal/ rw,
+  /var/log/journal/** rwk,
+  /run/log/journal/ rw,
+  /run/log/journal/** rwk,
+  /run/systemd/journal/io.systemd.journal rw,
+}

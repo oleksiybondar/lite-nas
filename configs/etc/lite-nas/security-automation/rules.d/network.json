@@ -1,0 +1,104 @@
+{
+  "rules": [
+    {
+      "id": "network_reconnaissance",
+      "name": "Network reconnaissance",
+      "description": "Counts multiple network alerts from one source address within five minutes.",
+      "explanation": "Counts network alerts from one source address within five minutes. An operator can request a 30-minute direct HTTPS block on verified physical interfaces. Automatic blocking is not enrolled until ingress provenance is verified. Manual UFW, on each physical interface: apply `sudo ufw insert 1 deny in on IFACE proto tcp from SOURCE_IP to any port 443 comment 'manual-https-block'`; remove `sudo ufw delete deny in on IFACE proto tcp from SOURCE_IP to any port 443 comment 'manual-https-block'`. Replace IFACE and SOURCE_IP, and remove only the matching manual rule. These commands do not remove an automation-owned incident rule.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 2,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "requester_ip_address",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secnet",
+          "message": {
+            "regex": "from (?P<requester_ip_address>[0-9a-fA-F:.]+)"
+          }
+        }
+      ],
+      "action": {
+        "kind": "builtin",
+        "name": "block_source_ip",
+        "required_operands": ["requester_ip_address"]
+      }
+    },
+    {
+      "id": "network_scan_sequence",
+      "name": "Horizontal then vertical scan",
+      "description": "Horizontal and vertical blocked TCP scans from one source IP within ten minutes.",
+      "explanation": "After a horizontal scan and then a vertical port scan from the same IP, automatically deny all inbound traffic from that IP on verified physical interfaces for 30 minutes. Manual UFW, on each physical interface: apply `sudo ufw insert 1 deny in on IFACE from SOURCE_IP to any comment 'manual-scan-block'`; remove `sudo ufw delete deny in on IFACE from SOURCE_IP to any comment 'manual-scan-block'`. Replace IFACE and SOURCE_IP, and remove only the matching manual rule. These commands do not remove an automation-owned incident rule.",
+      "enabled": true,
+      "fsm": {
+        "type": "sequence",
+        "window": "10m",
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "requester_ip_address",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secnet",
+          "category": "horizontal_scan",
+          "source": "network-security",
+          "message": {
+            "regex": "^Blocked TCP horizontal scan from (?P<requester_ip_address>[0-9A-Fa-f:.]+) on port [0-9]+:"
+          }
+        },
+        {
+          "type": "security",
+          "id_prefix": "secnet",
+          "category": "port_scan",
+          "source": "network-security",
+          "message": {
+            "regex": "^Blocked TCP port scan from (?P<requester_ip_address>[0-9A-Fa-f:.]+) to [0-9A-Fa-f:.]+:"
+          }
+        }
+      ],
+      "action": {
+        "kind": "builtin",
+        "name": "block_scan_source_ip",
+        "required_operands": ["requester_ip_address"]
+      }
+    },
+    {
+      "id": "web_https_source_block",
+      "name": "Direct HTTPS password attack",
+      "description": "Three Web/API password failures for one account and direct HTTPS source within five minutes.",
+      "explanation": "A verified direct HTTPS source is blocked on physical interfaces for 30 minutes. Cloudflare Tunnel and Tailscale traffic are outside this UFW rule. Manual UFW, on each physical interface: apply `sudo ufw insert 1 deny in on IFACE proto tcp from SOURCE_IP to any port 443 comment 'manual-https-block'`; remove `sudo ufw delete deny in on IFACE proto tcp from SOURCE_IP to any port 443 comment 'manual-https-block'`. Replace IFACE and SOURCE_IP, and remove only the matching manual rule. These commands do not remove an automation-owned incident rule.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 1,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "requester_ip_address",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secweb",
+          "category": "password_guessing",
+          "source": "log-analysis",
+          "severity": "critical",
+          "message": {
+            "regex": "^Security rule triggered: pam_web_api_password_guessing via Web/API for account [A-Za-z0-9_][A-Za-z0-9_.-]{0,127} from (?P<requester_ip_address>[0-9A-Fa-f:.]+)$"
+          }
+        }
+      ],
+      "action": {
+        "kind": "builtin",
+        "name": "block_source_ip",
+        "required_operands": ["requester_ip_address"]
+      }
+    }
+  ]
+}

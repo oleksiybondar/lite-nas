@@ -1,0 +1,107 @@
+import { z } from "zod";
+
+/** Inventory views accepted from the standalone app's URL. */
+export const dockerViewSchema = z.enum(["containers", "images"]);
+
+/** Validated inventory view selected by the app URL. */
+export type DockerView = z.infer<typeof dockerViewSchema>;
+
+/** Full Docker container IDs accepted at the browser request boundary. */
+export const dockerContainerIDSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+/** Full sha256 image IDs accepted at the browser request boundary. */
+export const dockerImageIDSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+
+/** Docker container inventory returned by the gateway. */
+export const dockerContainersResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.array(
+    z.object({
+      id: dockerContainerIDSchema,
+      names: z.array(z.string()),
+      image: z.string(),
+      image_id: dockerImageIDSchema,
+      state: z.string(),
+      status: z.string(),
+      is_lite_nas: z.boolean(),
+    }),
+  ),
+});
+
+/** All-images inventory returned by the gateway. */
+export const dockerImagesResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.array(
+    z.object({
+      id: dockerImageIDSchema,
+      repo_tags: z.array(z.string()).nullable(),
+      size: z.number().nonnegative(),
+      in_use: z.boolean(),
+      is_lite_nas: z.boolean(),
+    }),
+  ),
+});
+
+/** Container item validated before rendering or reuse in an action. */
+export type DockerContainer = z.infer<typeof dockerContainersResponseSchema>["data"][number];
+
+/** Image item validated before rendering or reuse in an action. */
+export type DockerImage = z.infer<typeof dockerImagesResponseSchema>["data"][number];
+
+/** Validates run settings before they are sent to the gateway. */
+export const dockerCreatePayloadSchema = z.object({
+  image: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/)
+    .refine((value) => !value.includes("..")),
+  name: z
+    .string()
+    .max(128)
+    .regex(/^$|^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/),
+  command: z.array(z.string().min(1).max(1024)).max(32),
+  environment: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-zA-Z_][a-zA-Z0-9_]*=[^\r\n]*$/)
+        .max(4096),
+    )
+    .max(64),
+  ports: z
+    .array(
+      z.object({
+        host: z.number().int().min(1).max(65535),
+        container: z.number().int().min(1).max(65535),
+        protocol: z.enum(["tcp", "udp"]),
+      }),
+    )
+    .max(32),
+  mounts: z
+    .array(
+      z.object({
+        source: z
+          .string()
+          .min(1)
+          .max(255)
+          .refine(
+            (value) =>
+              !value.includes("..") &&
+              (value.startsWith("/") || /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(value)),
+          ),
+        target: z
+          .string()
+          .startsWith("/")
+          .max(255)
+          .refine((value) => !value.includes("..")),
+        read_only: z.boolean(),
+      }),
+    )
+    .max(32),
+  restart_policy: z.enum(["no", "always", "unless-stopped", "on-failure"]),
+  interactive: z.boolean(),
+});
+
+/** Browser payload for one new detached container. */
+export type DockerCreatePayload = z.infer<typeof dockerCreatePayloadSchema>;

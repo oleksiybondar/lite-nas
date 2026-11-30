@@ -17,7 +17,7 @@ type CategoryLandingPageProps = {
   /**
    * Small label rendered above the heading.
    */
-  overline: string;
+  overline?: string;
   /**
    * Introductory description for the category.
    */
@@ -36,9 +36,11 @@ export const CategoryLandingPage = ({
   return (
     <Stack data-testid="category-landing-page" data-test-name={title} spacing={4}>
       <Stack data-testid="category-landing-header" maxWidth="820px" spacing={1}>
-        <Typography color="primary" data-testid="category-landing-overline" variant="overline">
-          {overline}
-        </Typography>
+        {overline && (
+          <Typography color="primary" data-testid="category-landing-overline" variant="overline">
+            {overline}
+          </Typography>
+        )}
         <Typography data-testid="category-landing-title" variant="h1">
           {title}
         </Typography>

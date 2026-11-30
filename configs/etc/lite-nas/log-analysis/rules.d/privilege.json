@@ -1,0 +1,199 @@
+{
+  "instances": [
+    {
+      "id": "privilege_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secpriv"
+    },
+    {
+      "id": "sudo_policy_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1s",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secpriv"
+    },
+    {
+      "id": "account_change_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secacct"
+    },
+    {
+      "id": "sudo_policy_retry",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 3,
+      "window": "5m",
+      "cooldown": "30m",
+      "idle": "1h",
+      "key_by": "account",
+      "max_keys": 2048,
+      "event_id_prefix": "secpriv"
+    },
+    {
+      "id": "su_root_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secpriv"
+    },
+    {
+      "id": "account_password_change_event",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1h",
+      "idle": "2h",
+      "key_by": "account",
+      "max_keys": 2048,
+      "event_id_prefix": "secacct"
+    }
+  ],
+  "rules": [
+    {
+      "id": "sudo_policy_violation",
+      "enabled": true,
+      "source": "auth",
+      "category": "privilege_escalation",
+      "pattern": "^[a-z_][a-z0-9_.-]* : +(user NOT in sudoers|user NOT authorized on host|command not allowed) ;",
+      "instance": "sudo_policy_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Sudo policy violation",
+      "explanation": "Records one denied sudo command or unauthorized sudo policy attempt.",
+      "possible_reactions": [
+        "Review the user and attempted command.",
+        "Investigate unexpected privilege requests."
+      ]
+    },
+    {
+      "id": "privileged_group_membership",
+      "enabled": true,
+      "source": "auth",
+      "category": "privilege_escalation",
+      "pattern": "^(add '[^']+' to group '(sudo|admin|adm|root|wheel|shadow|disk|docker|lxd)'|user \\S+ added by \\S+ to group (sudo|admin|adm|root|wheel|shadow|disk|docker|lxd))$",
+      "instance": "privilege_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Privileged group membership changed",
+      "explanation": "Records an account added to a privileged system group.",
+      "possible_reactions": [
+        "Verify the group change against an approved administrator action.",
+        "Remove unauthorized membership and review the account."
+      ]
+    },
+    {
+      "id": "login_account_created",
+      "enabled": true,
+      "source": "auth",
+      "category": "account_change",
+      "pattern": "^new user: name=[^,]+, UID=[0-9]+, GID=[0-9]+, home=[^,]*, shell=/",
+      "exclude": ["shell=/(usr/)?s?bin/(nologin|false),"],
+      "instance": "account_change_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Login account created",
+      "explanation": "Records a newly created login capable account.",
+      "possible_reactions": [
+        "Confirm that the new account was approved.",
+        "Disable an unauthorized account and review its activity."
+      ]
+    },
+    {
+      "id": "root_password_changed",
+      "enabled": true,
+      "source": "auth",
+      "category": "account_change",
+      "pattern": "pam_unix\\([a-z-]+:chauthtok\\): password changed for root$",
+      "instance": "account_change_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Root password changed",
+      "explanation": "Records a root password change.",
+      "possible_reactions": [
+        "Confirm the change with the responsible administrator.",
+        "Rotate credentials and investigate if the change was unexpected."
+      ]
+    },
+    {
+      "id": "nonroot_password_changed",
+      "enabled": true,
+      "source": "auth",
+      "category": "account_change",
+      "pattern": "^pam_unix\\([a-z-]+:chauthtok\\): password changed for \\S+$",
+      "exclude": ["password changed for root$"],
+      "instance": "account_password_change_event",
+      "severity": "warning",
+      "lockdown": false,
+      "name": "User password changed",
+      "explanation": "Records a password change for an account other than root.",
+      "possible_reactions": [
+        "Confirm the account owner requested the change.",
+        "Investigate unexpected changes and reset the password if needed."
+      ],
+      "email": true
+    },
+    {
+      "id": "su_root_session",
+      "enabled": true,
+      "source": "auth",
+      "category": "privilege_escalation",
+      "pattern": "^pam_unix\\(su(-l)?:session\\): session opened for user root\\(",
+      "instance": "su_root_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Root su session opened",
+      "explanation": "Records a session opened as root through su.",
+      "possible_reactions": [
+        "Review the originating account and session activity.",
+        "Investigate an unapproved privilege escalation."
+      ]
+    },
+    {
+      "id": "repeated_sudo_policy_violation",
+      "enabled": true,
+      "source": "auth",
+      "category": "privilege_escalation",
+      "pattern": "^[a-z_][a-z0-9_.-]* : +(user NOT in sudoers|user NOT authorized on host|command not allowed) ;",
+      "instance": "sudo_policy_retry",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Repeated sudo denials",
+      "explanation": "Detects repeated denied sudo requests by one account within five minutes.",
+      "possible_reactions": [
+        "Review the account and attempted commands.",
+        "Restrict the account if privilege probing is confirmed."
+      ]
+    }
+  ]
+}

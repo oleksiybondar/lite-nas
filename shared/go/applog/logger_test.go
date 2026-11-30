@@ -129,6 +129,42 @@ func TestBuildLogWriterRejectsPathOutsideAllowedDirectory(t *testing.T) {
 	}
 }
 
+func TestValidateLogFilePathAcceptsContainerLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/log/system-metrics.log"); err != nil {
+		t.Fatalf("validateLogFilePath() error = %v", err)
+	}
+}
+
+func TestValidateLogFilePathAcceptsLiteNasLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/log/lite-nas/system-metrics.log"); err != nil {
+		t.Fatalf("validateLogFilePath() error = %v", err)
+	}
+}
+
+func TestValidateLogFilePathRejectsOldContainerLogRoot(t *testing.T) {
+	if err := validateLogFilePath("/var/logs/system-metrics.log"); err == nil {
+		t.Fatal("expected path validation error for old container log root")
+	}
+}
+
+func TestBuildLogWriterRequiresLogrotateCoveredPath(t *testing.T) {
+	baseDir := t.TempDir()
+	restoreAllowedLogDir := allowedLogDir
+	allowedLogDir = baseDir
+	defer func() { allowedLogDir = restoreAllowedLogDir }()
+	for _, relative := range []string{"nested/app.log", "app.txt", ".hidden.log"} {
+		t.Run(relative, func(t *testing.T) {
+			_, cleanup, err := buildLogWriter(sharedconfig.LoggingConfig{Output: "file", FilePath: filepath.Join(baseDir, relative)})
+			if cleanup != nil {
+				defer cleanup()
+			}
+			if err == nil {
+				t.Fatal("unrotated log path was accepted")
+			}
+		})
+	}
+}
+
 func TestNewAppLoggerCreatesLogger(t *testing.T) {
 	t.Parallel()
 

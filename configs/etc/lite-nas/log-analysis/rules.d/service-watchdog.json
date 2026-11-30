@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_service_watchdog",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-service-watchdog"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "service_watchdog_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "watchd"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_service_watchdog_invalid_notification",
+      "enabled": true,
+      "source": "container_service_watchdog",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_service_notification(?: |$)",
+      "instance": "service_watchdog_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Service watchdog rejected notification",
+      "explanation": "Records an invalid or malformed service-state notification rejected at the watchdog transport boundary.",
+      "possible_reactions": [
+        "Review the service-state publisher and verify the notification source."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-docker-manager flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+
+  /usr/libexec/lite-nas/docker-manager ix,
+  /etc/lite-nas/docker-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-docker-manager/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/lite-nas/docker-manager.log rw,
+  /run/docker.sock rw,
+  /var/run/docker.sock rw,
+  /proc/** r,
+  /sys/devices/system/cpu/** r,
+  /sys/fs/cgroup/cpu.max r,
+  /dev/null rw,
+  /dev/urandom r,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+
+  include if exists <local/usr.libexec.lite-nas.docker-manager-container>
+}

@@ -1,0 +1,45 @@
+{
+  "sources": [
+    {
+      "id": "container_stream_service",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-stream-service"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "stream_service_access_probing",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 51,
+      "window": "5m",
+      "cooldown": "30m",
+      "idle": "1h",
+      "key_by": "account",
+      "max_keys": 2048,
+      "event_id_prefix": "secstrm"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_stream_service_access_denied",
+      "enabled": true,
+      "source": "container_stream_service",
+      "category": "file_access_probing",
+      "pattern": "(?:^| )access_denied user=[^ ]+",
+      "account_pattern": "(?:^| )access_denied user=([^ ]+)",
+      "instance": "stream_service_access_probing",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Repeated Stream Service access denials",
+      "explanation": "Detects repeated denied Stream Service access by one account within five minutes.",
+      "possible_reactions": [
+        "Review the account and requested files for unauthorized probing.",
+        "Correct permissions only after confirming the access is legitimate."
+      ]
+    }
+  ]
+}

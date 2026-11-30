@@ -1,0 +1,16 @@
+{
+  "event_id_prefix": "secauth",
+  "sources": [
+    {
+      "id": "auth",
+      "format": "auth",
+      "facilities": ["auth", "authpriv"]
+    },
+    {
+      "id": "kernel",
+      "format": "kernel",
+      "inputs": ["imklog"]
+    }
+  ],
+  "instances": []
+}

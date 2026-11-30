@@ -1,7 +1,7 @@
 package modules
 
 import (
-	"lite-nas/services/auth/pamauth"
+	"lite-nas/shared/pamauth"
 )
 
 // Auth groups PAM-backed authentication dependencies.

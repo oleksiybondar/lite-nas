@@ -1,0 +1,54 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-litenas-integrity-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+  include <abstractions/authentication>
+
+  capability setuid,
+  capability setgid,
+  capability dac_read_search,
+  network inet stream,
+  network inet6 stream,
+
+  # AIDE x_include helpers vary by host package set; keep standard tools confined
+  # without maintaining a per-command allowlist.
+  /bin/** ix,
+  /sbin/** ix,
+  /usr/bin/** ix,
+  /usr/sbin/** ix,
+  /usr/local/bin/** ix,
+  /usr/local/sbin/** ix,
+  /usr/lib/cargo/bin/coreutils/** ix,
+  /usr/libexec/** ix,
+  /usr/bin/setpriv ix,
+  /usr/libexec/lite-nas/litenas-integrity ix,
+  /usr/bin/sudo ix,
+  /usr/bin/sudo.ws ix,
+  /usr/bin/aide ix,
+  /usr/bin/systemd-id128 ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /run/sudo/** rwk,
+  /var/db/sudo/** rwk,
+  /var/lib/sudo/** rwk,
+
+  /etc/ r,
+  /etc/** r,
+  /etc/aide/ r,
+  /etc/aide/** r,
+  /etc/aide/aide.conf.d/* ix,
+  /proc/sys/kernel/random/boot_id r,
+  /var/log/lite-nas-integrity.log rw,
+  /var/lib/dpkg/ r,
+  /var/lib/dpkg/** r,
+  /var/lib/aide/ rw,
+  /var/lib/aide/** rwk,
+  /mnt/host/ r,
+  /mnt/host/** r,
+
+  include if exists <local/lite-nas-litenas-integrity-container>
+}

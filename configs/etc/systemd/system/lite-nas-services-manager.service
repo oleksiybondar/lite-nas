@@ -1,0 +1,76 @@
+[Unit]
+Description=LiteNAS system services manager
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lite-nas/services-manager.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-services-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-services-manager-container \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
+    --volume /etc/lite-nas/services-manager.conf:/etc/lite-nas/services-manager.conf:ro \
+    --volume /etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:rw \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-services-manager:/etc/lite-nas/certificates/transport/lite-nas-services-manager:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --volume /run/systemd/system:/run/systemd/system:ro \
+    --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:rw \
+    --volume /var/log/lite-nas/services-manager.log:/var/log/services-manager.log:rw \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    ${SERVICES_MANAGER_IMAGE} \
+    --reuid=${SERVICES_MANAGER_UID} \
+    --regid=${SERVICES_MANAGER_GID} \
+    --groups=${SERVICES_MANAGER_LITE_NAS_GID} \
+    -- \
+    /usr/libexec/lite-nas/services-manager
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-services-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-services-manager
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

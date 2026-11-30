@@ -1,0 +1,68 @@
+[Unit]
+Description=LiteNAS system service monitor service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lite-nas/system-service-monitor.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-system-service-monitor \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-system-service-monitor-container \
+    --user=${SYSTEM_SERVICE_MONITOR_UID}:${SYSTEM_SERVICE_MONITOR_GID} \
+    --group-add=${SYSTEM_SERVICE_MONITOR_LITE_NAS_GID} \
+    --group-add=${SYSTEM_SERVICE_MONITOR_LITE_NAS_OPERATOR_GID} \
+    --volume /etc/lite-nas/system-service-monitor.conf:/etc/lite-nas/system-service-monitor.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-system-service-monitor:/etc/lite-nas/certificates/transport/lite-nas-system-service-monitor:ro \
+    --volume /etc/lite-nas/certificates/identities/root-ca.crt:/etc/lite-nas/certificates/identities/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/identities/lite-nas-system-service-monitor:/etc/lite-nas/certificates/identities/lite-nas-system-service-monitor:ro \
+    --volume /run/systemd/system:/run/systemd/system:ro \
+    --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:rw \
+    --volume /var/log/lite-nas/system-service-monitor.log:/var/log/system-service-monitor.log:rw \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    ${SYSTEM_SERVICE_MONITOR_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-system-service-monitor
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-system-service-monitor
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

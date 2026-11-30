@@ -12,6 +12,120 @@ readability, maintenance, and consistent review quality.
 - Keep changes focused. Avoid mixing unrelated cleanup with feature work unless
   the cleanup is necessary to make the change correct and maintainable.
 
+## Language and Configuration Boundaries
+
+- Treat implementation language as an architectural signal so a reader can
+  recognize a component's role from its language and project structure.
+- Use Go for LiteNAS services and runtime control logic. Use Python for
+  top-level HyperionTF system tests and local AI/model implementations. Keep
+  unit and contract tests in the implementation's native test tooling.
+- Use Bash for local build/deployment orchestration and Debian post-install
+  orchestration; keep application behavior out of deployment scripts.
+- Other production-language exceptions require explicit design approval and
+  documentation. Existing exceptions are not precedent for new ones.
+- Prefer INI for conventional sectioned application configuration and JSON for
+  nested, rule-oriented, or otherwise structured configuration. Preserve
+  established formats at existing boundaries and validate parsed values
+  against the owning component's contract.
+
+## Authorization and Defense in Depth
+
+- Application RBAC and Unix authorization are separate, cumulative checks.
+  RBAC approval does not grant access to host files, devices, or sockets that
+  the process's effective Unix identity lacks.
+- Unix evaluates the UID, primary and supplementary groups, and ACLs of the
+  process performing the operation. A service does not automatically inherit
+  the logged-in caller's Unix permissions; any delegation must be explicit and
+  narrowly scoped.
+- Apply controls according to their distinct purposes: container namespaces,
+  mounts, capabilities, and resource controls; systemd service confinement and
+  limits; AppArmor mandatory access control; and Polkit authorization for
+  specific privileged system-bus operations. These are complementary layers,
+  not a strict ranking. Containers share the host kernel and are not physical
+  isolation.
+- Verify which systemd restrictions apply to Docker-launched processes rather
+  than assuming the Docker client's unit sandbox automatically confines the
+  container.
+- Treat security and operational automation as a response/mitigation layer,
+  not a substitute for preventive controls. Keep automated actions
+  constrained, authorized, observable, and auditable.
+
+## Docker Service Identity
+
+- Keep host service accounts, groups, and filesystem ACLs as the authority for
+  access to host resources. Container isolation adds a boundary but does not
+  replace those permissions.
+- Give each service image a corresponding named, non-root default account. At
+  runtime, resolve the dedicated host service account and pass its numeric UID
+  and primary GID with `docker run --user=UID:GID`. The image default protects
+  direct runs; the runtime IDs determine host ACL access. A fixed image account
+  does not provide name lookup for a different host-assigned UID.
+- Pass each required supplementary host group by numeric GID with
+  `--group-add=GID`. Include only groups needed for mounted files, devices, or
+  sockets. Resolve IDs when deploying so images do not assume host-assigned
+  system IDs are fixed.
+- Use `--userns host` when a container's numeric runtime UID/GID must match
+  host bind-mount ownership or ACLs, including the current service units.
+  This reduces user namespace isolation; document and review that tradeoff
+  and any container that must run as root or use other host namespaces or
+  elevated capabilities. See [docs/docker.md](docs/docker.md) for current
+  service mappings and exceptions.
+- Keep the systemd Docker launcher separate from the service process identity.
+  `User=` changes the Docker client identity, and `%U` in a system unit expands
+  to the systemd manager's UID, not that `User=` value. Do not grant ordinary
+  service accounts Docker socket access just to launch their containers.
+
+## Container Images and Process Lifecycle
+
+- Package each containerized application's executable, scripts, and runtime
+  dependencies in its image. Mount only host configuration, credentials, data,
+  devices, and sockets required at runtime; do not mount an application binary
+  from the host.
+- Extend the hardened `lite-nas/lite-nas-base` image for compatible service
+  images. Keep application packages and the named service account in the child
+  image. Record and review exceptions when a different base is necessary.
+- Run the application in the foreground. If an entrypoint script is needed,
+  make it end with `exec` of the application and pass arguments as separate
+  words. Do not daemonize, redirect the process's stdout or stderr, or use
+  Docker's interactive TTY flags for systemd services. An application logger
+  may separately write its configured host log file.
+- Keep `docker run` attached in the systemd unit so the Docker client exits
+  when the container exits and forwards its stdout/stderr and exit status to
+  systemd. A Docker logging driver controls any separate Docker log storage.
+- Write long `ExecStart=` Docker commands with systemd `\` line continuations.
+  Keep Docker options before the image reference and put application arguments
+  after it; omit application arguments when the image entrypoint and mounted
+  config already select the service behavior.
+- Containers share the host kernel; they do not have independent `dmesg`,
+  journald, or audit logs by default. Do not mount the host's whole `/var/log`,
+  `/dev/kmsg`, or journal into containers. Ingest host kernel records once
+  through host rsyslog and use tagged application logs for container-specific
+  security events. `/var/log/container-logs/<container>/` is a legacy
+  migration/rotation path, not a standard container log destination.
+- For LiteNAS application file logging, use an individual host file at
+  `/var/log/lite-nas/<service>.log` mounted at `/var/log/<service>.log` in the
+  container. Create it with the runtime account's ownership (root for
+  documented exceptions), reject non-regular log files, repair ownership and
+  mode on upgrade, and allow only the required paths in AppArmor. Verify that
+  every file log is covered by the host's daily logrotate policy with seven
+  retained archives. Keep stdout and stderr attached so startup failures and
+  uncaught errors reach the unit journal.
+- Journal retention is host-wide: keep journald's persistent and runtime
+  storage limits at 50 MiB and the daily host journal-vacuum service/timer
+  enabled and covered by backup/restore. Do not add a per-container vacuum job
+  or describe the host limit as a per-container quota. Record handled service
+  and RPC failures through the application logger as well; a response sent to
+  a caller is not a host log.
+- When adding a Docker image, wire its application audit log into Log Analysis:
+  add one `imfile` input and exact container-name forwarding condition to the
+  rsyslog drop-in, one file read grant to the rsyslog AppArmor include, and a
+  `syslog` read ACL after deployment creates or repairs the host log file.
+  Add a container-specific source and rules in Log Analysis `rules.d` for
+  security events the service actually emits. Keep unrelated errors out of
+  security alert rules, and verify an emitted event reaches its rule.
+- Follow the new-service steps in [docs/docker.md](docs/docker.md) for image,
+  deployment, AppArmor, backup/restore, and validation changes together.
+
 ## Modules and Runtime Wiring
 
 - Prefer a module-based construction approach for service wiring when bootstrap
@@ -43,6 +157,25 @@ readability, maintenance, and consistent review quality.
   provide a clear foundation for drafting the service or app.
 - This approach ensures that all functionality is traceable back to a specific
   requirement and is inherently testable.
+
+## Monitor Event IDs
+
+Services that publish system, security, or performance alerts must allocate
+human-readable event IDs at the producer, following the resources monitor:
+`<prefix>_<eight-digit decimal counter>`, for example `sysmnt_00000001` or
+`secauth_00000001`. Use a short, stable domain prefix (at most eight alphanumeric
+characters), such as `syscpu`, `sysram`, `sysmnt`, `syssvc`, `secauth`, or `secav`.
+Do not use opaque random/hash prefixes or rely on Logging Manager to generate
+these IDs.
+
+Use `shared/go/eventmanager.Manager.NextEventID` for atomic bounded allocation.
+Workers and plugin instances publishing under the same prefix must share their
+counter. Retain an allocated ID across publication retries, occurrences, and
+lifecycle updates. Following the existing resources monitor, current counters
+are seeded from startup Unix seconds modulo 99,999,999 and wrap to one at that
+limit; this is volatile state, not a persistent uniqueness guarantee.
+Tests must cover the readable format, sequencing, and lifecycle correlation
+where applicable. Historical stored event IDs are not renamed.
 
 ## Boundary Validation
 
@@ -76,8 +209,10 @@ readability, maintenance, and consistent review quality.
 
 - Prefer requirement-traceable tests; use source-qualified IDs such as
   `system-metrics-svc/FR-001`.
-- Prefer small, single-purpose tests. A test should usually verify one
-  behavior and use at most 2-3 closely related assertions.
+- Keep each test to one verification point and one assertion. When the same
+  rule needs several input variants, use separate parameterized cases. Move
+  shared preparation and expected successful actions into fixtures or
+  `must...` helpers instead of asserting several outcomes in one test.
 - When a matching requirement exists, annotate the test with the requirement
   identifier in a short comment directly above the test.
 - Requirement references in tests should use a source-qualified form so the ID
@@ -138,8 +273,9 @@ readability, maintenance, and consistent review quality.
   Python HyperionTF suite by default so infra, CLI, API, UI, and visual checks
   share one logging and execution ecosystem.
 - Keep system tests grouped by category under `tests/infra`, `tests/cli`,
-  `tests/api`, and `tests/ui`. Test files inside those folders should be
-  focused suites for one feature, service, or workflow.
+  `tests/api`, and `tests/ui`. Group service and app suites in named folders
+  within their category; keep cross-service infrastructure suites under
+  `tests/infra`. Each test file should cover one focused feature or workflow.
 - Store HyperionTF UI page objects under `tests/ui/page_objects`. UI tests
   should import those page objects instead of declaring browser locators inline.
 - Model UI page-object composition as a hierarchy that follows the real

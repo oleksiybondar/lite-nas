@@ -1,0 +1,57 @@
+[Unit]
+Description=LiteNAS ZFS Manager
+Requires=docker.service nats-server.service
+After=docker.service nats-server.service
+
+[Service]
+Type=simple
+User=root
+Environment=ZFS_MANAGER_IMAGE=lite-nas/zfs-manager:local
+# ZFS commands enter the host mount namespace and root through /proc/1.
+# Host /dev supplies pool devices, /dev/zfs reaches the kernel module, and
+# /sys and /proc supply device and process metadata. These mounts plus the
+# listed capabilities make this an intentional host-privileged container.
+# SYS_PTRACE permits reading the host PID 1 namespace and root links.
+# Config, transport identity/trust, and token-verification trust are read-only.
+# The service log is mounted as one host file, alongside the privileged host
+# device and process mounts above.
+# The binary is image-installed; attached Docker reports its exit and output.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-zfs-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network host \
+    --pid host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SYS_ADMIN \
+    --cap-add=SYS_CHROOT \
+    --cap-add=SYS_PTRACE \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-zfs-manager \
+    --user=0:0 \
+    --device=/dev/zfs \
+    "--device-cgroup-rule=b *:* rwm" \
+    --volume /dev:/dev \
+    --volume /proc:/proc:ro \
+    --volume /sys:/sys:ro \
+    --volume /etc/lite-nas/zfs-manager.conf:/etc/lite-nas/zfs-manager.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-zfs-manager:/etc/lite-nas/certificates/transport/lite-nas-zfs-manager:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /var/log/lite-nas/zfs-manager.log:/var/log/lite-nas/zfs-manager.log:rw \
+    ${ZFS_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-zfs-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-zfs-manager
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

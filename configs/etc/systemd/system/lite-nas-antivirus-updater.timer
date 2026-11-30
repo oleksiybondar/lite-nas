@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly LiteNAS ClamAV signature update
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=15m
+Unit=lite-nas-antivirus-updater.service
+
+[Install]
+WantedBy=timers.target

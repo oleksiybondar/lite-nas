@@ -1,0 +1,64 @@
+[Unit]
+Description=LiteNAS Docker manager
+AssertSecurity=apparmor
+After=docker.service nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/lite-nas/docker-manager.env
+ExecStartPre=/usr/bin/docker image inspect ${DOCKER_MANAGER_IMAGE}
+# The Docker socket is a host-control boundary. The mapped docker GID lets the
+# service call only the local daemon; AppArmor confines its mounted path.
+# Config, transport identity/trust, and token-verification trust are read-only.
+# The service's own host log file is its sole writable file mount.
+# The application binary comes from the image, and attached Docker forwards
+# its output and exit status to this unit.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-docker-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-docker-manager \
+    --pids-limit=64 \
+    --memory=256m \
+    --memory-swap=256m \
+    --cpus=0.5 \
+    --user=${DOCKER_MANAGER_UID}:${DOCKER_MANAGER_GID} \
+    --group-add=${DOCKER_GROUP_ID} \
+    --group-add=${LITE_NAS_GROUP_ID} \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume /etc/lite-nas/docker-manager.conf:/etc/lite-nas/docker-manager.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-docker-manager:/etc/lite-nas/certificates/transport/lite-nas-docker-manager:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /var/log/lite-nas/docker-manager.log:/var/log/lite-nas/docker-manager.log:rw \
+    ${DOCKER_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-docker-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-docker-manager
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 
+if [ -n "${LITE_NAS_RESTART_AFFECTED_LOADED:-}" ]; then
+	return 0
+fi
+readonly LITE_NAS_RESTART_AFFECTED_LOADED=1
+
 affected_services=(
 	apparmor
 	nats-server
 	postfix
-	nginx
 )
 systemd_reloaded=0
 
@@ -69,5 +73,23 @@ deploy.restartAffectedServices() {
 		deploy.enableService "$service"
 		deploy.restartService "$service"
 	done
+	deploy.configureLogRetention
 	log.popTask
+}
+
+# Apply host log retention and start the two daily maintenance timers.
+deploy.configureLogRetention() {
+	if [ "${LITE_NAS_LOG_RETENTION_CONFIGURED:-0}" = 1 ]; then
+		return 0
+	fi
+	if ! deploy.hasUsableSystemd; then
+		log.warn "Systemd is unavailable; skipping host log retention timers."
+		return 0
+	fi
+	systemctl daemon-reload
+	systemctl restart systemd-journald.service
+	systemctl enable --now logrotate.timer
+	systemctl enable --now lite-nas-journal-vacuum.timer
+	journalctl --rotate --vacuum-size=50M
+	LITE_NAS_LOG_RETENTION_CONFIGURED=1
 }

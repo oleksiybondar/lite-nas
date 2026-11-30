@@ -1,0 +1,77 @@
+[Unit]
+Description=LiteNAS service watchdog service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-security-logging-manager.service systemd-journald.service usbguard.service ufw.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service lite-nas-system-logging-manager.service lite-nas-security-email-notifier.service lite-nas-system-email-notifier.service lite-nas-system-metrics.service lite-nas-network-metrics.service lite-nas-process-metrics.service lite-nas-disk-metrics.service lite-nas-service-metrics.service lite-nas-zfs-metrics.service lite-nas-resources-monitor.service lite-nas-integrity.service lite-nas-mount-monitor.service lite-nas-antivirus.service lite-nas-system-service-monitor.service lite-nas-log-analysis.service lite-nas-network-security.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lite-nas/service-watchdog.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-service-watchdog \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-service-watchdog-container \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
+    --volume /etc/lite-nas/service-watchdog.conf:/etc/lite-nas/service-watchdog.conf:ro \
+    --volume /etc/lite-nas/service-watchdog-policy:/etc/lite-nas/service-watchdog-policy:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-service-watchdog:/etc/lite-nas/certificates/transport/lite-nas-service-watchdog:ro \
+    --volume /etc/lite-nas/certificates/identities/root-ca.crt:/etc/lite-nas/certificates/identities/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/identities/lite-nas-service-watchdog:/etc/lite-nas/certificates/identities/lite-nas-service-watchdog:ro \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --volume /run/systemd/system:/run/systemd/system:ro \
+    --volume /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:rw \
+    --volume /var/log/lite-nas/service-watchdog.log:/var/log/service-watchdog.log:rw \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    ${SERVICE_WATCHDOG_IMAGE} \
+    --reuid=${SERVICE_WATCHDOG_UID} \
+    --regid=${SERVICE_WATCHDOG_GID} \
+    --groups=${SERVICE_WATCHDOG_LITE_NAS_GID},${SERVICE_WATCHDOG_LITE_NAS_SECURITY_GID} \
+    -- \
+    /usr/libexec/lite-nas/service-watchdog
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-service-watchdog
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-service-watchdog
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

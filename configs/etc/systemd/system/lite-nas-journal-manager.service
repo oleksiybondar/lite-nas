@@ -1,0 +1,56 @@
+[Unit]
+Description=LiteNAS Journal Manager container
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target systemd-journald.service nats-server.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lite-nas/journal-manager.env
+# The confined sudo helper needs write access to vacuum archived journals.
+# Only the helper's AppArmor profile can reach the host journald control socket.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-journal-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-journal-manager \
+    --user=${JOURNAL_UID}:${JOURNAL_GID} \
+    --group-add=${JOURNAL_LITE_NAS_GID} \
+    --group-add=${JOURNAL_SYSTEMD_JOURNAL_GID} \
+    --tmpfs /run/sudo:rw,nosuid,nodev,noexec,mode=0700 \
+    --mount type=bind,src=/etc/lite-nas/journal-manager.passwd,dst=/etc/passwd,readonly \
+    --mount type=bind,src=/etc/machine-id,dst=/etc/machine-id,readonly \
+    --mount type=bind,src=/etc/lite-nas/journal-manager.conf,dst=/etc/lite-nas/journal-manager.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-journal-manager,dst=/etc/lite-nas/certificates/transport/lite-nas-journal-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --volume /var/log/journal:/var/log/journal:rw \
+    --volume /run/log/journal:/run/log/journal:rw \
+    --mount type=bind,src=/run/systemd/journal,dst=/run/systemd/journal,readonly \
+    --mount type=bind,src=/var/log/lite-nas/journal-manager.log,dst=/var/log/journal-manager.log \
+    ${JOURNAL_IMAGE}
+ExecStop=/usr/bin/docker stop --time 25 lite-nas-journal-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-journal-manager
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

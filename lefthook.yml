@@ -34,6 +34,10 @@ pre-commit:
       glob: ".github/workflows/*.{yml,yaml}"
       run: scripts/hooks/actionlint.sh {staged_files}
 
+    hadolint:
+      glob: "docker/**/Dockerfile"
+      run: .bin/hadolint --failure-threshold warning {staged_files}
+
     black:
       glob: "tests/**/*.py"
       run: .venv/bin/black --line-length 100 --target-version py311 {staged_files}

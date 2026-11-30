@@ -20,16 +20,21 @@ DEPENDENCY_PACKAGES: list[str] = [
     "acl",
     "aide",
     "apparmor",
-    "postfix",
     "sudo",
     "zfsutils-linux",
-    "nginx",
-    "nats-server",
 ]
 
 SYSTEM_METRICS_CLI_BINARY: str = os.environ.get(
     "LITENAS_SYSTEM_METRICS_CLI_BINARY",
     "/usr/bin/system-metrics-cli",
+)
+BACKUP_RESTORE_CLI_BINARY: str = os.environ.get(
+    "LITENAS_BACKUP_RESTORE_CLI_BINARY",
+    "/usr/bin/backup-restore-cli",
+)
+SECURITY_AUTOMATION_CLI_BINARY: str = os.environ.get(
+    "LITENAS_SECURITY_AUTOMATION_CLI_BINARY",
+    "/usr/bin/security-automation-cli",
 )
 SYSTEM_LOGGING_MANAGER_CLI_BINARY: str = os.environ.get(
     "LITENAS_SYSTEM_LOGGING_MANAGER_CLI_BINARY",
@@ -49,7 +54,7 @@ SYSTEM_LOGGING_MANAGER_OPERATOR_PASSWORD: str = os.environ.get(
 )
 SECURITY_LOGGING_MANAGER_LOGIN: str = os.environ.get(
     "LITENAS_SECURITY_LOGIN",
-    "testsecurity",
+    "testsecurityuser",
 )
 SECURITY_LOGGING_MANAGER_PASSWORD: str = os.environ.get(
     "LITENAS_SECURITY_PASSWORD",
@@ -60,15 +65,19 @@ TEST_SUDO_PASSWORD: str = os.environ.get(
     "LITENAS_TESTSUDO_PASSWORD",
     os.environ.get("LITENAS_TEST_PASSWORD", "testpassword"),
 )
+PASSWORD_TEST_LOGIN: str = os.environ.get("LITENAS_PASSWORD_TEST_LOGIN", "testpasswduser")
 
 SYSTEMD_SERVICES: list[str] = [
     "lite-nas-auth",
     "lite-nas-web-gateway",
+    "lite-nas-stream-service",
     "lite-nas-system-metrics",
+    "lite-nas-zfs-metrics",
     "lite-nas-system-logging-manager",
     "lite-nas-security-logging-manager",
     "lite-nas-system-email-notifier",
     "lite-nas-security-email-notifier",
+    "lite-nas-journal-manager",
     "postfix",
     "apparmor",
     "nginx",

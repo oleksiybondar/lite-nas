@@ -3,12 +3,9 @@ module lite-nas/services/auth
 go 1.25.0
 
 // lite-nas/shared is a local module dependency used by this service.
-require lite-nas/shared v0.2.0
+require lite-nas/shared v0.4.1
 
-require (
-	github.com/go-playground/validator/v10 v10.30.2
-	github.com/msteinert/pam/v2 v2.1.0
-)
+require github.com/go-playground/validator/v10 v10.30.2
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -19,6 +16,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/leodido/go-urn v1.4.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
+	github.com/msteinert/pam/v2 v2.1.0 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	golang.org/x/text v0.35.0 // indirect

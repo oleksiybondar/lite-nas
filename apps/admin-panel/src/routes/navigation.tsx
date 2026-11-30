@@ -1,23 +1,36 @@
 import type { RbacContextValue } from "@dto/rbac/rbac";
+import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
+import BackupRoundedIcon from "@mui/icons-material/BackupRounded";
+import CoronavirusIcon from "@mui/icons-material/Coronavirus";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
+import DeveloperBoardRoundedIcon from "@mui/icons-material/DeveloperBoardRounded";
 import DeviceThermostatRoundedIcon from "@mui/icons-material/DeviceThermostatRounded";
 import DnsRoundedIcon from "@mui/icons-material/DnsRounded";
-import ElectricBoltRoundedIcon from "@mui/icons-material/ElectricBoltRounded";
+import FactCheckIcon from "@mui/icons-material/FactCheck";
+import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import GroupsIcon from "@mui/icons-material/Groups";
+import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
 import MemoryIcon from "@mui/icons-material/Memory";
 import MemoryRoundedIcon from "@mui/icons-material/MemoryRounded";
+import MiscellaneousServicesIcon from "@mui/icons-material/MiscellaneousServices";
 import MonitorHeartRoundedIcon from "@mui/icons-material/MonitorHeartRounded";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
 import PaletteRoundedIcon from "@mui/icons-material/PaletteRounded";
+import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
+import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
+import PrecisionManufacturingIcon from "@mui/icons-material/PrecisionManufacturing";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
 import SecurityIcon from "@mui/icons-material/Security";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import SpeedRoundedIcon from "@mui/icons-material/SpeedRounded";
 import StorageRoundedIcon from "@mui/icons-material/StorageRounded";
+import SupervisorAccountIcon from "@mui/icons-material/SupervisorAccount";
 import TableRowsIcon from "@mui/icons-material/TableRows";
+import TerminalIcon from "@mui/icons-material/Terminal";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import UsbIcon from "@mui/icons-material/Usb";
 import type { ReactNode } from "react";
 
 /**
@@ -50,7 +63,8 @@ export type AppNavigationItem = AppNavigationPageItem;
 /**
  * RBAC guards used when building role-aware dashboard navigation.
  */
-export type AppNavigationRbac = Pick<RbacContextValue, "requireOperator" | "requireSecurity">;
+export type AppNavigationRbac = Pick<RbacContextValue, "requireOperator" | "requireSecurity"> &
+  Partial<Pick<RbacContextValue, "requireAdmin" | "requireDocker">>;
 
 /**
  * RBAC fallback used by static navigation tests and anonymous states.
@@ -67,16 +81,118 @@ const denyAllNavigationRbac: AppNavigationRbac = {
  * Material-only draft can be replaced by `DashboardLayout` later without
  * changing route ownership.
  */
-export const buildAppNavigationItems = ({
-  requireOperator,
-  requireSecurity,
-}: AppNavigationRbac): AppNavigationItem[] => {
+export const buildAppNavigationItems = (
+  rbac: AppNavigationRbac,
+  momentsAvailable = false,
+): AppNavigationItem[] => {
+  const { requireOperator, requireSecurity, requireAdmin, requireDocker } = rbac;
   return [
     buildDashboardNavigationItem(),
+    buildApplicationsNavigationItem(momentsAvailable),
     ...buildAlertsNavigationItems({ requireOperator, requireSecurity }),
-    buildSystemNavigationItem(),
+    ...buildAccountsNavigationItems(requireSecurity, requireAdmin),
+    buildSystemNavigationItem(requireAdmin),
+    ...buildStorageNavigationItems(requireAdmin),
+    ...buildContainersNavigationItems(requireDocker),
+    ...buildSecurityNavigationItems(
+      requireSecurity() || Boolean(requireAdmin?.()),
+      Boolean(requireAdmin?.()),
+    ),
+    ...(requireAdmin?.()
+      ? [{ icon: <BackupRoundedIcon />, path: "/backup-restore", title: "Backup and restore" }]
+      : []),
   ];
 };
+
+/** Shows account management routes to security users and administrators. */
+const buildAccountsNavigationItems = (
+  isSecurity: AppNavigationRbac["requireSecurity"],
+  isAdmin: AppNavigationRbac["requireAdmin"],
+): AppNavigationItem[] => {
+  if (!isSecurity() && !isAdmin?.()) return [];
+  return [
+    {
+      icon: <SupervisorAccountIcon />,
+      path: "/accounts",
+      title: "Accounts",
+      children: [
+        { icon: <PeopleAltIcon />, path: "/accounts/users", title: "Users" },
+        {
+          icon: <ManageAccountsRoundedIcon />,
+          path: "/accounts/system-users",
+          title: "System users",
+        },
+        { icon: <GroupsIcon />, path: "/accounts/groups", title: "Groups" },
+      ],
+    },
+  ];
+};
+
+/** Adds host ZFS management under Storage for administrators. */
+const buildStorageNavigationItems = (
+  isAdmin: AppNavigationRbac["requireAdmin"],
+): AppNavigationItem[] =>
+  isAdmin?.()
+    ? [
+        {
+          icon: <StorageRoundedIcon />,
+          path: "/storage",
+          title: "Storage",
+          children: [
+            {
+              icon: <StorageRoundedIcon />,
+              path: "/storage/zfs",
+              title: "ZFS",
+              children: [
+                { icon: <StorageRoundedIcon />, path: "/storage/zfs/pools", title: "Pools" },
+                { icon: <FolderOpenIcon />, path: "/storage/zfs/datasets", title: "Datasets" },
+                { icon: <StorageRoundedIcon />, path: "/storage/zfs/volumes", title: "Volumes" },
+                {
+                  icon: <StorageRoundedIcon />,
+                  path: "/storage/zfs/snapshots",
+                  title: "Snapshots",
+                },
+              ],
+            },
+          ],
+        },
+      ]
+    : [];
+
+/** Adds container and image pages under the Docker root for host group members. */
+const buildContainersNavigationItems = (
+  canManageDocker: AppNavigationRbac["requireDocker"],
+): AppNavigationItem[] =>
+  canManageDocker?.()
+    ? [
+        {
+          children: [
+            {
+              icon: <DeveloperBoardRoundedIcon />,
+              path: "/containers/containers",
+              title: "Containers",
+            },
+            { icon: <ImageRoundedIcon />, path: "/containers/images", title: "Images" },
+          ],
+          icon: <DeveloperBoardRoundedIcon />,
+          path: "/containers",
+          title: "Containers",
+        },
+      ]
+    : [];
+
+/** Adds separately served applications under the Applications category. */
+const buildApplicationsNavigationItem = (momentsAvailable: boolean): AppNavigationItem => ({
+  children: [
+    { icon: <FolderOpenIcon />, path: "/applications/file-explorer", title: "File Explorer" },
+    ...(momentsAvailable
+      ? [{ icon: <PhotoLibraryIcon />, path: "/applications/moments", title: "Moments" }]
+      : []),
+  ],
+  icon: <AppsRoundedIcon />,
+  path: "/applications",
+  title: "Applications",
+});
 
 /**
  * Builds the dashboard root navigation entry.
@@ -177,9 +293,29 @@ const buildAlertStatusNavigationItems = (domainPath: string): AppNavigationItem[
 /**
  * Builds the system metrics and sensors navigation branch.
  */
-const buildSystemNavigationItem = (): AppNavigationItem => {
+const buildSystemNavigationItem = (
+  isAdmin: AppNavigationRbac["requireAdmin"],
+): AppNavigationItem => {
   return {
-    children: [buildPerformanceNavigationItem(), buildSensorsNavigationItem()],
+    children: [
+      buildPerformanceNavigationItem(),
+      ...buildProcessesNavigationItems(),
+      buildSensorsNavigationItem(),
+      ...(isAdmin?.()
+        ? [
+            {
+              icon: <MonitorHeartRoundedIcon />,
+              path: "/system/service-monitoring",
+              title: "Service monitoring",
+            },
+            {
+              icon: <PrecisionManufacturingIcon />,
+              path: "/system/automation",
+              title: "Automation",
+            },
+          ]
+        : []),
+    ],
     icon: <MemoryRoundedIcon />,
     path: "/system",
     title: "System",
@@ -222,39 +358,82 @@ const buildPerformanceNavigationItem = (): AppNavigationItem => {
 /**
  * Builds the Raspberry Pi sensors navigation branch.
  */
-const buildSensorsNavigationItem = (): AppNavigationItem => {
-  return {
-    children: [
-      {
-        icon: <DeviceThermostatRoundedIcon />,
-        path: "/system/sensors/temperature",
-        title: "Temperature",
-      },
-      {
-        icon: <ElectricBoltRoundedIcon />,
-        path: "/system/sensors/voltage",
-        title: "Voltage",
-      },
-      {
-        icon: <SpeedRoundedIcon />,
-        path: "/system/sensors/clock",
-        title: "Clock",
-      },
-      {
-        icon: <WarningAmberRoundedIcon />,
-        path: "/system/sensors/throttling",
-        title: "Throttling",
-      },
-      {
-        icon: <SpeedRoundedIcon />,
-        path: "/system/sensors/fan",
-        title: "Fan",
-      },
-    ],
-    icon: <DeviceThermostatRoundedIcon />,
-    path: "/system/sensors",
-    title: "Sensors",
-  };
+const buildSensorsNavigationItem = (): AppNavigationItem => ({
+  icon: <DeviceThermostatRoundedIcon />,
+  path: "/system/sensors",
+  title: "Sensors",
+});
+
+/**
+ * Builds direct navigation items for process and service telemetry pages.
+ */
+const buildProcessesNavigationItems = (): AppNavigationItem[] => [
+  {
+    icon: <TerminalIcon />,
+    path: "/system/processes",
+    title: "Processes",
+  },
+  {
+    icon: <MiscellaneousServicesIcon />,
+    path: "/system/services",
+    title: "Services",
+  },
+];
+
+/** Builds the top-level logging navigation for security officers and administrators. */
+const buildLoggingNavigationItem = (): AppNavigationItem => ({
+  icon: <TableRowsIcon />,
+  path: "/logging",
+  title: "Logging",
+  children: [
+    { icon: <TableRowsIcon />, path: "/logging/journal", title: "Journal" },
+    { icon: <FolderOpenIcon />, path: "/logging/files", title: "Log Files" },
+    { icon: <FactCheckIcon />, path: "/logging/automated-audit", title: "Automated Audit" },
+  ],
+});
+
+/** Returns the logging and security branches when the user can access security features. */
+const buildSecurityNavigationItems = (allowed: boolean, isAdmin: boolean): AppNavigationItem[] => {
+  if (!allowed) return [];
+  return [
+    buildLoggingNavigationItem(),
+    {
+      children: [
+        {
+          icon: <SupervisorAccountIcon />,
+          path: "/security/sessions",
+          title: "Sessions",
+          children: [
+            {
+              icon: <SupervisorAccountIcon />,
+              path: "/security/sessions/loginctl",
+              title: "Loginctl",
+            },
+            ...(isAdmin
+              ? [
+                  {
+                    icon: <SupervisorAccountIcon />,
+                    path: "/security/sessions/litenas-auth",
+                    title: "LiteNAS Auth",
+                  },
+                ]
+              : []),
+          ],
+        },
+        { icon: <UsbIcon />, path: "/security/usb-devices", title: "USBDevices" },
+        { icon: <SecurityIcon />, path: "/security/integrity", title: "Integrity" },
+        { icon: <CoronavirusIcon />, path: "/security/antivirus", title: "Antivirus" },
+        {
+          icon: <PrecisionManufacturingIcon />,
+          path: "/security/automation",
+          title: "Automation",
+        },
+      ],
+      icon: <SecurityIcon />,
+      path: "/security",
+      title: "Security",
+    },
+  ];
 };
 
 /**
@@ -276,6 +455,11 @@ export const preferencesNavigationItems: AppNavigationItem[] = [
     icon: <ManageAccountsRoundedIcon />,
     path: "/preferences/profile",
     title: "User profile",
+  },
+  {
+    icon: <SecurityIcon />,
+    path: "/preferences/security",
+    title: "Security",
   },
   {
     children: [
@@ -302,16 +486,23 @@ export const preferencesNavigationItems: AppNavigationItem[] = [
 export const resolveNavigationItems = (
   pathname: string,
   rbac: AppNavigationRbac = denyAllNavigationRbac,
+  momentsAvailable = false,
 ): AppNavigationItem[] => {
   if (pathname === "/preferences" || pathname.startsWith("/preferences/")) {
     return preferencesNavigationItems;
   }
 
-  if (!rbac.requireOperator() && !rbac.requireSecurity()) {
+  if (
+    !momentsAvailable &&
+    !rbac.requireOperator() &&
+    !rbac.requireSecurity() &&
+    !rbac.requireAdmin?.() &&
+    !rbac.requireDocker?.()
+  ) {
     return appNavigationItems;
   }
 
-  return buildAppNavigationItems(rbac);
+  return buildAppNavigationItems(rbac, momentsAvailable);
 };
 
 /**

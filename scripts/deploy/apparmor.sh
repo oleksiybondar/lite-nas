@@ -14,7 +14,7 @@ readonly LITE_NAS_APPARMOR_TARGET_DIR="${LITE_NAS_APPARMOR_TARGET_DIR:-/etc/appa
 
 deploy.apparmor.requireTools() {
 	local tool
-	local tools=(apparmor_parser cp find install mktemp rm systemctl)
+	local tools=(apparmor_parser awk cp find grep install mktemp rm systemctl)
 	for tool in "${tools[@]}"; do
 		log.requireCommand "$tool" "Install the required AppArmor tooling and retry."
 	done
@@ -32,8 +32,111 @@ deploy.apparmor.installConfig() {
 
 deploy.apparmor.eachManagedProfile() {
 	find "$LITE_NAS_APPARMOR_TARGET_DIR" -maxdepth 1 -type f \
-		\( -name 'usr.libexec.lite-nas.*' -o -name 'usr.lib.postfix.sbin' -o -name 'usr.sbin.nginx' \) \
+		-name 'usr.libexec.lite-nas.*' \
+		! -name '*.bak' \
 		-print0
+}
+
+deploy.apparmor.profileIdentity() {
+	awk '
+		/^[[:space:]]*profile[[:space:]]+/ {
+			sub(/^[[:space:]]*profile[[:space:]]+/, "")
+			sub(/[[:space:]].*$/, "")
+			print
+			exit
+		}
+	' "$1"
+}
+
+deploy.apparmor.unloadProfileFile() {
+	local profile_path="$1"
+	local profile_identity
+	local profiles_file=/sys/kernel/security/apparmor/profiles
+
+	profile_identity="$(deploy.apparmor.profileIdentity "$profile_path")"
+	if [ -z "$profile_identity" ]; then
+		log.error "Could not identify the AppArmor profile in $profile_path."
+		return 1
+	fi
+	if [ ! -r "$profiles_file" ]; then
+		log.error "Cannot verify whether AppArmor profile $profile_identity is loaded."
+		return 1
+	fi
+	if ! grep -Fq -- "$profile_identity (" "$profiles_file"; then
+		log.info "AppArmor profile $profile_identity was not loaded."
+		return 0
+	fi
+	if ! apparmor_parser -R \
+		-I "$LITE_NAS_APPARMOR_TARGET_DIR" \
+		-I /etc/apparmor.d \
+		"$profile_path"; then
+		log.error "Could not unload AppArmor profile $profile_identity."
+		return 1
+	fi
+	if grep -Fq -- "$profile_identity (" "$profiles_file"; then
+		log.error "AppArmor profile $profile_identity remains loaded after removal."
+		return 1
+	fi
+}
+
+deploy.apparmor.removeRenamedLiteNASProfiles() {
+	local source_profile
+	local target_profile
+	local package_profile
+	local profile_file
+	local source_identity
+	local candidate
+	local candidate_identity
+	local seen_identity
+	local seen_identity_name
+	local -a candidates=()
+	local -a removed_identities=()
+
+	# A renamed profile keeps its filename, so unload old identities before copying the new policy.
+	while IFS= read -r -d '' source_profile; do
+		profile_file="${source_profile##*/}"
+		source_identity="$(deploy.apparmor.profileIdentity "$source_profile")"
+		[ -n "$source_identity" ] || continue
+		target_profile="$LITE_NAS_APPARMOR_TARGET_DIR/$profile_file"
+		package_profile="/usr/libexec/lite-nas/configs/etc/apparmor.d/$profile_file"
+		candidates=()
+		removed_identities=()
+		[ ! -f "$target_profile" ] || candidates+=("$target_profile")
+		[ ! -f "$package_profile" ] || candidates+=("$package_profile")
+
+		for candidate in "${candidates[@]}"; do
+			candidate_identity="$(deploy.apparmor.profileIdentity "$candidate")"
+			if [ -z "$candidate_identity" ] || [ "$candidate_identity" = "$source_identity" ]; then
+				continue
+			fi
+			seen_identity=0
+			for seen_identity_name in "${removed_identities[@]}"; do
+				if [ "$seen_identity_name" = "$candidate_identity" ]; then
+					seen_identity=1
+					break
+				fi
+			done
+			if [ "$seen_identity" -eq 1 ]; then
+				continue
+			fi
+			deploy.apparmor.unloadProfileFile "$candidate" || return 1
+			removed_identities+=("$candidate_identity")
+		done
+	done < <(find "$LITE_NAS_APPARMOR_SOURCE_DIR" -maxdepth 1 -type f \
+		-name 'usr.libexec.lite-nas.*' ! -name '*.bak' -print0)
+}
+
+deploy.apparmor.removeStaleLiteNASProfiles() {
+	local profile_path
+	local profile_name
+
+	while IFS= read -r -d '' profile_path; do
+		profile_name="${profile_path##*/}"
+		if [ ! -f "$LITE_NAS_APPARMOR_SOURCE_DIR/$profile_name" ]; then
+			deploy.apparmor.unloadProfileFile "$profile_path" || return 1
+			rm -f -- "$profile_path"
+		fi
+	done < <(deploy.apparmor.eachManagedProfile)
 }
 
 deploy.apparmor.validateConfig() {
@@ -70,7 +173,13 @@ deploy.apparmor.reloadConfig() {
 deploy.apparmor.deploy() {
 	local should_reload="${1:-1}"
 
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		deploy.apparmor.removeRenamedLiteNASProfiles || return 1
+	fi
 	deploy.apparmor.installConfig
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
+		deploy.apparmor.removeStaleLiteNASProfiles
+	fi
 	deploy.apparmor.validateConfig
 
 	if [ "$should_reload" = "1" ]; then

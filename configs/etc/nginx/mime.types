@@ -1,0 +1,17 @@
+types {
+    text/html html htm;
+    text/css css;
+    text/javascript js mjs;
+    application/json json;
+    application/wasm wasm;
+    image/svg+xml svg;
+    image/png png;
+    image/jpeg jpeg jpg;
+    image/webp webp;
+    image/avif avif;
+    image/x-icon ico;
+    font/woff woff;
+    font/woff2 woff2;
+    video/mp4 mp4;
+    audio/mpeg mp3;
+}

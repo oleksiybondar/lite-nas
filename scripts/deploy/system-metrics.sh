@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 readonly LITE_NAS_SYSTEM_METRICS_SERVICE_NAME="${LITE_NAS_SYSTEM_METRICS_SERVICE_NAME:-lite-nas-system-metrics}"
 readonly LITE_NAS_SYSTEM_METRICS_RUNTIME_USER="${LITE_NAS_SYSTEM_METRICS_RUNTIME_USER:-lite-nas-system-metrics}"
@@ -18,6 +20,11 @@ readonly LITE_NAS_SYSTEM_METRICS_UNIT_TARGET="${LITE_NAS_SYSTEM_METRICS_UNIT_TAR
 readonly LITE_NAS_SYSTEM_METRICS_LOG_DIR="${LITE_NAS_SYSTEM_METRICS_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_SYSTEM_METRICS_LOG_FILE="${LITE_NAS_SYSTEM_METRICS_LOG_FILE:-$LITE_NAS_SYSTEM_METRICS_LOG_DIR/system-metrics.log}"
 readonly LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/system-metrics.log"
+readonly LITE_NAS_SYSTEM_METRICS_HOST_LOG_FILE="/var/log/lite-nas/system-metrics.log"
+readonly LITE_NAS_SYSTEM_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-system-metrics/system-metrics.log"
+readonly LITE_NAS_SYSTEM_METRICS_ENV_FILE="${LITE_NAS_SYSTEM_METRICS_ENV_FILE:-/etc/lite-nas/system-metrics.env}"
+readonly LITE_NAS_SYSTEM_METRICS_IMAGE="${LITE_NAS_SYSTEM_METRICS_IMAGE:-lite-nas/system-metrics:local}"
+readonly LITE_NAS_SYSTEM_METRICS_PROFILE="usr.libexec.lite-nas.system-metrics"
 
 deploy.systemMetrics.usage() {
 	cat <<'MSG'
@@ -117,34 +124,34 @@ deploy.systemMetrics.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_SYSTEM_METRICS_CONFIG_GROUP" "$LITE_NAS_SYSTEM_METRICS_CONFIG_DIR"
-	install -m 0640 -o "$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" -g "$LITE_NAS_SYSTEM_METRICS_CONFIG_GROUP" \
-		"$LITE_NAS_SYSTEM_METRICS_CONFIG_SOURCE" \
-		"$LITE_NAS_SYSTEM_METRICS_CONFIG_TARGET"
+	deploy.installMergedConfig "$LITE_NAS_SYSTEM_METRICS_CONFIG_SOURCE" "$LITE_NAS_SYSTEM_METRICS_CONFIG_TARGET" "$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" "$LITE_NAS_SYSTEM_METRICS_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SYSTEM_METRICS_CONFIG_TARGET" metrics host_prefix \
+		/mnt/host / || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SYSTEM_METRICS_CONFIG_TARGET" logging file_path \
+		/var/log/system-metrics.log /var/log/lite-nas/system-metrics.log || return 1
 }
 
 deploy.systemMetrics.installLogTarget() {
-	install -d -m 0751 -o root -g "$LITE_NAS_SYSTEM_METRICS_CONFIG_GROUP" "$LITE_NAS_SYSTEM_METRICS_LOG_DIR"
+	deploy.containerizedGoService.prepareLogTarget \
+		"$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" \
+		"$LITE_NAS_SYSTEM_METRICS_RUNTIME_GROUP" \
+		"$LITE_NAS_SYSTEM_METRICS_LOG_DIR" \
+		"$LITE_NAS_SYSTEM_METRICS_LOG_FILE" \
+		"$LITE_NAS_SYSTEM_METRICS_OLD_CONTAINER_LOG_FILE" || return 1
 
 	if [ -f "$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE" ]; then
-		if [ ! -f "$LITE_NAS_SYSTEM_METRICS_LOG_FILE" ]; then
-			install -m 0640 -o "$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" -g "$LITE_NAS_SYSTEM_METRICS_RUNTIME_GROUP" \
-				"$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE" \
-				"$LITE_NAS_SYSTEM_METRICS_LOG_FILE"
-		else
-			cat "$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE" >>"$LITE_NAS_SYSTEM_METRICS_LOG_FILE"
-		fi
-		rm -f "$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE"
+		cat "$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE" >>"$LITE_NAS_SYSTEM_METRICS_HOST_LOG_FILE" || return 1
+		rm -f "$LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE" || return 1
 	fi
+}
 
-	if [ ! -f "$LITE_NAS_SYSTEM_METRICS_LOG_FILE" ]; then
-		install -m 0640 -o "$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" -g "$LITE_NAS_SYSTEM_METRICS_RUNTIME_GROUP" \
-			/dev/null \
-			"$LITE_NAS_SYSTEM_METRICS_LOG_FILE"
-		return 0
-	fi
-
-	chown "$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER:$LITE_NAS_SYSTEM_METRICS_RUNTIME_GROUP" "$LITE_NAS_SYSTEM_METRICS_LOG_FILE"
-	chmod 0640 "$LITE_NAS_SYSTEM_METRICS_LOG_FILE"
+deploy.systemMetrics.installEnvironment() {
+	deploy.containerizedGoService.installEnvironment \
+		"$LITE_NAS_SYSTEM_METRICS_RUNTIME_USER" \
+		"$LITE_NAS_SYSTEM_METRICS_RUNTIME_GROUP" \
+		"$LITE_NAS_SYSTEM_METRICS_ENV_FILE" SYSTEM_METRICS \
+		"$LITE_NAS_SYSTEM_METRICS_IMAGE" \
+		"$LITE_NAS_SYSTEM_METRICS_CONFIG_GROUP"
 }
 
 deploy.systemMetrics.installUnitFile() {
@@ -163,15 +170,21 @@ deploy.systemMetrics.enableAndStart() {
 deploy.systemMetrics.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
+	local image_archive="${3:-${LITE_NAS_SYSTEM_METRICS_IMAGE_ARCHIVE:-}}"
 
-	deploy.systemMetrics.ensureRuntimeUser
-	deploy.systemMetrics.installBinary "$source_binary"
-	deploy.systemMetrics.installConfig
-	deploy.systemMetrics.installLogTarget
-	deploy.systemMetrics.installUnitFile
+	deploy.containerizedGoService.requireTools || return 1
+	deploy.systemMetrics.ensureRuntimeUser || return 1
+	deploy.systemMetrics.installConfig || return 1
+	deploy.systemMetrics.installLogTarget || return 1
+	deploy.systemMetrics.installEnvironment || return 1
+	deploy.systemMetrics.installUnitFile || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$LITE_NAS_SYSTEM_METRICS_IMAGE" \
+		"$LITE_NAS_REPO_ROOT/docker/system-metrics/Dockerfile" system-metrics "$image_archive" || return 1
+	deploy.containerizedGoService.installProfile "$LITE_NAS_SYSTEM_METRICS_PROFILE" || return 1
+	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_SYSTEM_METRICS_BINARY_TARGET" || return 1
 
 	if [ "$should_start" = "1" ]; then
-		deploy.systemMetrics.enableAndStart
+		deploy.systemMetrics.enableAndStart || return 1
 		return 0
 	fi
 

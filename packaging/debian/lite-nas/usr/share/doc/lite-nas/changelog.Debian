@@ -1,5 +1,51 @@
-lite-nas (0.2.0) unstable; urgency=medium
+lite-nas (0.59.0) unstable; urgency=medium
 
-  * Initial LiteNAS bootstrap package.
+  * Move NATS and Postfix into LiteNAS images while preserving host state,
+    identities, local delivery, and TLS broker configuration.
+  * Pin stable upstream Nginx 1.30.7, NATS 2.15.3, and Postfix 3.11.7.
+  * Add container AppArmor, file log forwarding, security rules, AIDE image
+    refresh, backup entries, and a local migration installer.
+  * Remove host NATS and Postfix package dependencies.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 19:00:00 +0100
+
+lite-nas (0.40.0) unstable; urgency=medium
+
+  * Bump the package baseline from 0.39.0 to 0.40.0.
+  * Run Nginx in a LiteNAS-built image with a dedicated host
+    identity, AppArmor profile, log forwarding, and AIDE image coverage.
+  * Remove the host Nginx package dependency and update local deployment.
+  * Rotate host application logs daily with seven days of archives and vacuum
+    the host journal daily under a 30 MiB storage budget.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 17:35:55 +0100
+
+lite-nas (0.39.0) unstable; urgency=medium
+
+  * Bump the package baseline from 0.34.0 to 0.39.0.
+  * Add Users Manager and its separate Accounts UI for host account operations.
+  * Run Auth Service in a confined image with host PAM integration.
+  * Add Moments gallery metadata, scanning, and browser media workflows.
+  * Add security monitoring, integrity, watchdog, and readable alert IDs.
+  * Refresh requirements and documentation to match implemented services.
+  * Add sensor monitoring with sensor dashboards, history, and configurable
+    sensor-based resource alerts.
+  * Add Operational Safety Automation for staged CPU safety actions driven by
+    monitored conditions, with operator controls and audit events.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Sat, 21 Nov 2026 15:07:21 +0100
+
+lite-nas (0.3.0) unstable; urgency=medium
+
+  * Add File Explorer browser workflows and the admin Applications embed.
+  * Persist user avatar and UI settings through authenticated File Service
+    profile files with local browser fallback.
+  * Add shared browser settings controls and fix profile-directory sudoers modes.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Fri, 23 Oct 2026 13:41:28 +0200
+
+lite-nas (0.2.5) unstable; urgency=medium
+
+  * Add the user-scoped file-writer application.
 
  -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Thu, 23 Apr 2026 12:00:00 +0000

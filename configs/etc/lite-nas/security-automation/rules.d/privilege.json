@@ -1,0 +1,108 @@
+{
+  "rules": [
+    {
+      "id": "repeated_sudo_denial",
+      "name": "Repeated unauthorized sudo",
+      "description": "Repeated sudo denial alerts for one account and terminal.",
+      "explanation": "Three sudo denials for the same account and TTY within five minutes terminate one active loginctl session only when Session Manager confirms both match uniquely. Termination is one-way.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 3,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "account_tty",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secpriv",
+          "source": "log-analysis",
+          "category": "privilege_escalation",
+          "message": {
+            "regex": "^Security rule triggered: sudo_policy_violation for account (?P<username>[A-Za-z0-9_.-]+) tty (?P<tty>[A-Za-z0-9_./-]+)$"
+          }
+        }
+      ],
+      "action": {
+        "kind": "command_profile",
+        "name": "login_terminate_session",
+        "required_operands": ["session_id"]
+      }
+    },
+    {
+      "id": "sudo_denial_then_group_addition",
+      "name": "Sudo denials followed by privileged group membership",
+      "description": "Repeated sudo denials followed by privileged group membership for the same account.",
+      "explanation": "Correlates repeated denied sudo attempts with a later privileged group addition for that account within ten minutes. The source alerts do not identify who changed the membership.",
+      "enabled": true,
+      "fsm": {
+        "type": "sequence",
+        "window": "10m",
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "username",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secpriv",
+          "category": "privilege_escalation",
+          "source": "log-analysis",
+          "message": {
+            "regex": "^Security rule triggered: repeated_sudo_policy_violation for account (?P<username>[A-Za-z0-9_.-]+)$"
+          }
+        },
+        {
+          "type": "security",
+          "id_prefix": "secpriv",
+          "category": "privilege_escalation",
+          "source": "log-analysis",
+          "message": {
+            "regex": "^Security rule triggered: privileged_group_membership for account (?P<username>[A-Za-z0-9_.-]+)$"
+          }
+        }
+      ],
+      "action": {
+        "kind": "alert",
+        "severity": "critical",
+        "email": true,
+        "mitigate": "Verify who added the privileged group membership and whether the change was approved. Review the account's sudo denials and recent activity. Remove unauthorized membership and secure the account if compromise is confirmed."
+      }
+    },
+    {
+      "id": "privilege_persistence",
+      "name": "Privilege escalation or persistence",
+      "description": "Privileged group and account changes by one actor.",
+      "explanation": "Matches privileged group or account change alerts for one actor within ten minutes. Reports possible persistence activity only; it does not reverse account changes.",
+      "enabled": true,
+      "fsm": {
+        "type": "sequence",
+        "window": "10m",
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "username",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secpriv",
+          "message": {
+            "regex": "account (?P<username>[A-Za-z0-9_.-]+)"
+          }
+        },
+        {
+          "type": "security",
+          "id_prefix": "secacct",
+          "message": {
+            "regex": "account (?P<username>[A-Za-z0-9_.-]+)"
+          }
+        }
+      ],
+      "action": {
+        "kind": "alert_only"
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package nats
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ func TestRegisterRPCHandlersRegistersAllSubjects(t *testing.T) {
 	subjects := Subjects{
 		GetAlertsRPCSubject:                     "getAlerts",
 		GetAlertRPCSubject:                      "getAlert",
+		GetAlertOccurrencesRPCSubject:           "getAlertOccurrences",
 		GetActiveAlertsRPCSubject:               "getActive",
 		GetUnacknowledgedActiveAlertsRPCSubject: "getUnacknowledged",
 		UpdateAlertStateRPCSubject:              "update",
@@ -46,8 +48,8 @@ func TestRegisterRPCHandlersRegistersAllSubjects(t *testing.T) {
 	if err := RegisterRPCHandlers(server, core, subjects); err != nil {
 		t.Fatalf("RegisterRPCHandlers() error = %v", err)
 	}
-	if len(server.rpcHandlers) != 7 {
-		t.Fatalf("rpc handlers count = %d, want 7", len(server.rpcHandlers))
+	if len(server.rpcHandlers) != 8 {
+		t.Fatalf("rpc handlers count = %d, want 8", len(server.rpcHandlers))
 	}
 }
 
@@ -65,6 +67,45 @@ func TestHandleAlertAcceptsValidPayload(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("handleAlert() error = %v", err)
+	}
+}
+
+// TestHandleAlertPersistsInitialTriggerAsOccurrence verifies alert evidence is stored with its event.
+func TestHandleAlertPersistsInitialTriggerAsOccurrence(t *testing.T) {
+	writeRequests := make(chan sharedloggingmanager.WriteRequest, 64)
+	core := mustNewCoreWithWriteRequests(t, writeRequests)
+	timestamp := "2026-11-25T10:00:00Z"
+	triggerValue := "AIDE integrity check failed"
+	handler := handleAlert(core)
+
+	err := handler(context.Background(), sharedmessaging.Envelope{
+		Payload: mustMarshal(t, loggingmanagercontract.AlertPayload{
+			AccessToken:  "token",
+			EventID:      "event_1",
+			Category:     "integrity",
+			CreatedAt:    timestamp,
+			TriggerValue: triggerValue,
+		}),
+	})
+	if err != nil {
+		t.Fatalf("handleAlert() error = %v", err)
+	}
+
+	var occurrence *sharedloggingmanager.WriteRequest
+	for len(writeRequests) > 0 {
+		request := <-writeRequests
+		if request.TouchesOccurrences {
+			occurrence = &request
+			break
+		}
+	}
+	wantText := triggerValue
+	var noNumber *float64
+	var noBoolean *int
+	var noUnit *string
+	wantArgs := []any{"event_1", int64(0), timestamp, "text", noNumber, &wantText, noBoolean, noUnit}
+	if occurrence == nil || !reflect.DeepEqual(occurrence.Query.Args, wantArgs) {
+		t.Fatalf("initial alert occurrence = %+v, want args %v", occurrence, wantArgs)
 	}
 }
 
@@ -100,12 +141,19 @@ func TestReadRPCHandlersReturnSuccessResponses(t *testing.T) {
 		AccessToken: "token",
 		EventID:     "event_1",
 	})}
+	occurrencesEnv := sharedmessaging.Envelope{Payload: mustMarshal(t, loggingmanagercontract.GetAlertOccurrencesInput{
+		AccessToken: "token",
+		EventID:     "event_1",
+	})}
 
 	if _, err := handleGetAlertsRPC(core)(context.Background(), listEnv); err != nil {
 		t.Fatalf("handleGetAlertsRPC() error = %v", err)
 	}
 	if _, err := handleGetAlertRPC(core)(context.Background(), getEnv); err != nil {
 		t.Fatalf("handleGetAlertRPC() error = %v", err)
+	}
+	if _, err := handleGetAlertOccurrencesRPC(core)(context.Background(), occurrencesEnv); err != nil {
+		t.Fatalf("handleGetAlertOccurrencesRPC() error = %v", err)
 	}
 	if _, err := handleGetActiveAlertsRPC(core)(context.Background(), listEnv); err != nil {
 		t.Fatalf("handleGetActiveAlertsRPC() error = %v", err)
@@ -194,6 +242,15 @@ func (server *recordingServer) Drain() error { return nil }
 func (server *recordingServer) Close() {}
 
 func mustNewCore(t *testing.T) *sharedloggingmanager.Core {
+	core := mustNewCoreWithWriteRequests(t, make(chan sharedloggingmanager.WriteRequest, 64))
+	return core
+}
+
+// mustNewCoreWithWriteRequests constructs a core with a caller-inspectable write queue.
+func mustNewCoreWithWriteRequests(
+	t *testing.T,
+	writeRequests chan sharedloggingmanager.WriteRequest,
+) *sharedloggingmanager.Core {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", "file::memory:?cache=shared")
@@ -204,7 +261,7 @@ func mustNewCore(t *testing.T) *sharedloggingmanager.Core {
 
 	core, err := sharedloggingmanager.NewCore(context.Background(), sharedloggingmanager.CoreDeps{
 		DB:             db,
-		WriterInputCh:  make(chan sharedloggingmanager.WriteRequest, 64),
+		WriterInputCh:  writeRequests,
 		Clock:          time.Now,
 		MaxEvents:      100,
 		MaxOccurrences: 1000,

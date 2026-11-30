@@ -1,0 +1,24 @@
+# LiteNAS application logs are rotated daily with seven retained archives.
+/var/log/lite-nas/*.log {
+	daily
+	rotate 7
+	maxage 7
+	missingok
+	ifempty
+	compress
+	delaycompress
+	copytruncate
+}
+
+# Preserve rotation for leftover legacy per-container files during migration;
+# this is not the current LiteNAS container log destination.
+/var/log/container-logs/*/*.log {
+	daily
+	rotate 7
+	maxage 7
+	missingok
+	ifempty
+	compress
+	delaycompress
+	copytruncate
+}

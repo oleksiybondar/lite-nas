@@ -1,0 +1,20 @@
+# Debian's package rules cover changing runtime state. Keep /var excluded
+# except the ancestors needed to reach Docker's immutable image content.
+# Negative rules take precedence over later positive AIDE rules.
+-/var/(?!lib(?:/|$))
+-/var/lib/(?!docker(?:/|$)|containerd(?:/|$))
+-/var/lib/docker/(?!image(?:/|$)|overlay2(?:/|$))
+-/var/lib/containerd/(?!io\.containerd\.content\.v1\.content(?:/|$))
+-/snap
+-/srv
+-/root
+-/swap.img
+-/lost+found
+
+# Headers, source trees, and shared package data are not executable code.
+-/usr/include
+-/usr/share
+-/usr/src
+-/usr/local/include
+-/usr/local/share
+-/usr/local/src

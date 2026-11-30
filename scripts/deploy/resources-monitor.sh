@@ -78,25 +78,33 @@ deploy.resourcesMonitor.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_DIR"
-	install -m 0640 -o "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" \
-		"$LITE_NAS_RESOURCES_MONITOR_CONFIG_SOURCE" \
-		"$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET"
+	deploy.installMergedConfig "$LITE_NAS_RESOURCES_MONITOR_CONFIG_SOURCE" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET" "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP"
+	# Replace only the former packaged file list; keep custom lists intact.
+	local previous_files='files=/etc/lite-nas/resources-monitor/rules/system-metrics.json,/etc/lite-nas/resources-monitor/rules/network-metrics.json,/etc/lite-nas/resources-monitor/rules/disk-metrics.json,/etc/lite-nas/resources-monitor/rules/zfs-metrics.json,/etc/lite-nas/resources-monitor/rules/sensor-monitor.json'
+	if grep -Fxq "$previous_files" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET"; then
+		sed -i "s@^$previous_files\$@files=/etc/lite-nas/resources-monitor/rules@" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET"
+	fi
 }
 
 deploy.resourcesMonitor.installRules() {
 	local rules_file
+	local rules_parent_dir
 
 	if [ ! -d "$LITE_NAS_RESOURCES_MONITOR_RULES_SOURCE_DIR" ]; then
 		log.error "Missing resources-monitor rules source directory: $LITE_NAS_RESOURCES_MONITOR_RULES_SOURCE_DIR"
 		exit 1
 	fi
 
-	install -d -m 0750 -o root -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" "$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR"
+	rules_parent_dir="$(dirname "$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR")"
+	install -d -m 0750 -o "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" "$rules_parent_dir"
+	install -d -m 0750 -o "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" "$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR"
 
 	while IFS= read -r -d '' rules_file; do
-		install -m 0640 -o root -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" \
-			"$rules_file" \
-			"$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR/$(basename "$rules_file")"
+		if [ ! -e "$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR/$(basename "$rules_file")" ]; then
+			install -m 0640 -o "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" \
+				"$rules_file" \
+				"$LITE_NAS_RESOURCES_MONITOR_RULES_TARGET_DIR/$(basename "$rules_file")"
+		fi
 	done < <(find "$LITE_NAS_RESOURCES_MONITOR_RULES_SOURCE_DIR" -maxdepth 1 -type f -name '*.json' -print0)
 }
 

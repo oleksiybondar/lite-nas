@@ -1,0 +1,74 @@
+[Unit]
+Description=LiteNAS File Service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lite-nas/file-service.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-file-service \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-file-service \
+    --user=${FILE_SERVICE_UID}:${FILE_SERVICE_GID} \
+    --group-add=${FILE_SERVICE_LITE_NAS_GID} \
+    --group-add=${FILE_SERVICE_LITE_NAS_FS_RD_GID} \
+    --mount type=bind,src=/etc/lite-nas/file-service.conf,dst=/etc/lite-nas/file-service.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-file-service,dst=/etc/lite-nas/certificates/transport/lite-nas-file-service,readonly \
+    --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly \
+    --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
+    --mount type=bind,src=/etc/nsswitch.conf,dst=/etc/nsswitch.conf,readonly \
+    --mount type=bind,src=/etc/sudo.conf,dst=/etc/sudo.conf,readonly \
+    --mount type=bind,src=/etc/sudoers,dst=/etc/sudoers,readonly \
+    --mount type=bind,src=/etc/sudoers.d,dst=/etc/sudoers.d,readonly \
+    --mount type=bind,src=/,dst=/mnt/host,bind-propagation=rslave \
+    --mount type=bind,src=/var/lib/lite-nas/file-service,dst=/var/lib/lite-nas/file-service \
+    --mount type=bind,src=/var/log/lite-nas/file-service.log,dst=/var/log/file-service.log \
+    --tmpfs /run/sudo:rw,noexec,nosuid,nodev,size=8m,mode=0700 \
+    ${FILE_SERVICE_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-file-service
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-file-service
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

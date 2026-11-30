@@ -1,0 +1,59 @@
+[Unit]
+Description=LiteNAS NATS container
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/lite-nas/nats-server.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-nats \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-nats \
+    --pids-limit=128 \
+    --memory=384m \
+    --memory-swap=384m \
+    --cpus=2 \
+    --user=${NATS_UID}:${NATS_GID} \
+    --tmpfs /tmp:rw,nosuid,nodev,size=32m \
+    --volume /etc/nats-server.conf:/etc/nats-server.conf:ro \
+    --volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
+    --volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
+    --volume /etc/nats-server/authorization.conf:/etc/nats-server/authorization.conf:ro \
+    --volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
+    --volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
+    --volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
+    --volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
+    --volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
+    --volume /var/log/lite-nas/nats-server.log:/var/log/nats-server.log:rw \
+    ${NATS_IMAGE} -c /etc/nats-server.conf -l /var/log/nats-server.log
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-nats
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-nats
+ExecReload=/usr/bin/docker kill --signal=HUP lite-nas-nats
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

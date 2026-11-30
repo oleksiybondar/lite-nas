@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/helpers/logger.sh"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/helpers/sudo-guard.sh"
 
-runtime_tools=(apparmor_parser getfacl nats-server nginx openssl postfix ufw visudo)
+runtime_tools=(apparmor_parser docker getfacl logrotate openssl pam-auth-update pwmake ufw visudo)
 
 sudo.guard.requireRoot "scripts/install-runtime-dependencies.sh"
 
@@ -16,16 +16,16 @@ install_apt_packages() {
 		cat <<'MSG' >&2
 Missing required runtime dependencies, and apt-get is not available.
 
-Install ACL tools, AppArmor, NATS Server, nginx, OpenSSL, Postfix, sudo, and UFW manually, then re-run this script.
+Install ACL tools, AppArmor, Docker, libpam-modules, libpam-pwquality, libpam-runtime, libpwquality-tools, logrotate, OpenSSL, sudo, and UFW manually, then re-run this script.
 On macOS, use Homebrew:
-  brew install nats-server nginx openssl
+  brew install docker openssl
 MSG
 		exit 1
 	fi
 
 	log.pushTask "Installing Debian/Ubuntu runtime packages"
 	apt-get update
-	apt-get install -y acl apparmor nats-server nginx openssl postfix sudo ufw
+	apt-get install -y acl apparmor docker.io libpam-modules libpam-pwquality libpam-runtime libpwquality-tools logrotate openssl sudo ufw
 	log.popTask
 }
 

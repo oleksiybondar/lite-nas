@@ -1,15 +1,46 @@
 [Unit]
 Description=LiteNAS RBAC service
-After=network-online.target nats-server.service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service
 
 [Service]
 Type=simple
-User=lite-nas-rbac
-Group=lite-nas-rbac
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/rbac-service
+EnvironmentFile=/etc/lite-nas/rbac-service.env
+# Sudo's policy lookup needs UID/GID transitions and its audit record capability.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-rbac \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --cap-add=AUDIT_WRITE \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-rbac-service \
+    --user=${RBAC_UID}:${RBAC_GID} \
+    --group-add=${RBAC_LITE_NAS_GID} \
+    --group-add=${RBAC_LITE_NAS_FS_RD_GID} \
+    --group-add=${RBAC_LITE_NAS_RBAC_SERVICE_GID} \
+    --mount type=bind,src=/etc/lite-nas/rbac-service.conf,dst=/etc/lite-nas/rbac-service.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-rbac-service,dst=/etc/lite-nas/certificates/transport/lite-nas-rbac-service,readonly \
+    --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly \
+    --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
+    --mount type=bind,src=/etc/nsswitch.conf,dst=/etc/nsswitch.conf,readonly \
+    --mount type=bind,src=/etc/sudo.conf,dst=/etc/sudo.conf,readonly \
+    --mount type=bind,src=/etc/sudoers,dst=/etc/sudoers,readonly \
+    --mount type=bind,src=/etc/sudoers.d,dst=/etc/sudoers.d,readonly \
+    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave \
+    --mount type=bind,src=/var/log/lite-nas/rbac-service.log,dst=/var/log/rbac-service.log \
+    ${RBAC_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-rbac
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-rbac
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -37,9 +68,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /usr/bin/getfacl /usr/bin/id /usr/bin/getent /usr/bin/sudo
-ReadWritePaths=/var/log/lite-nas/rbac-service.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

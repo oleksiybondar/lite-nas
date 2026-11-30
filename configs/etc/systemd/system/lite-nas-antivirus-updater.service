@@ -1,0 +1,58 @@
+[Unit]
+Description=LiteNAS ClamAV signature database updater
+Requires=docker.service lite-nas-before-startup.service
+After=docker.service network-online.target lite-nas-before-startup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+EnvironmentFile=/etc/lite-nas/antivirus-updater.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-antivirus-updater \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=32 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-antivirus-updater \
+    --user=${ANTIVIRUS_UPDATER_UID}:${ANTIVIRUS_UPDATER_GID} \
+    --volume /etc/clamav:/etc/clamav:ro \
+    --volume /var/lib/clamav:/var/lib/clamav:rw \
+    --volume /etc/passwd:/etc/passwd:ro \
+    --volume /etc/group:/etc/group:ro \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --entrypoint=/usr/bin/freshclam \
+    ${ANTIVIRUS_UPDATER_IMAGE} \
+    --config-file=/etc/clamav/freshclam.conf \
+    --log=/dev/null \
+    --stdout
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-antivirus-updater
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
