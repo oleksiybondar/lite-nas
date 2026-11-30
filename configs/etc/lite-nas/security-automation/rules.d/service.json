@@ -15,17 +15,21 @@
       "correlate_by": "unit_name",
       "steps": [
         {
-          "type": "system",
-          "id_prefix": "watchdog",
+          "type": "security",
+          "id_prefix": "sywdg_",
+          "source": "service-watchdog",
+          "category": "Service runtime state",
           "message": {
-            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+            "regex": "^Runtime state mismatch for (?P<unit_name>[A-Za-z0-9_.-]+): observed "
           }
         },
         {
           "type": "system",
-          "id_prefix": "syssvc",
+          "id_prefix": "syssvc_",
+          "source": "system-service-monitor",
+          "category": "Service availability",
           "message": {
-            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+            "regex": "^Service unavailable: (?P<unit_name>[A-Za-z0-9_.-]+) \\("
           }
         }
       ],

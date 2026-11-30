@@ -450,6 +450,7 @@ deploy.securityMonitor.installRuleDropins() {
 		chown "$owner:lite-nas" "$file"
 		chmod 0640 "$file"
 	done
+	python3 "$DEPLOY_HELPER_DIR/migrate-rule-dropins.py" --repair-rule-drift "$source" "$target"
 }
 
 # Log Analysis binds its datagram socket in the container. Start it before

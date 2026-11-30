@@ -124,3 +124,19 @@ func TestSourceSpecRejectsInvalidSelection(t *testing.T) {
 		})
 	}
 }
+
+// TestExtractSSHProbingAccount supplies the username required by account correlation.
+func TestExtractSSHProbingAccount(t *testing.T) {
+	for _, message := range []string{
+		"Invalid user alice from 192.0.2.10 port 54321",
+		"Failed password for alice from 192.0.2.10 port 54321 ssh2",
+	} {
+		t.Run(message, func(t *testing.T) {
+			record := logRecord{Message: message}
+			extractAuthFields(&record)
+			if record.Account != "alice" {
+				t.Fatalf("SSH account = %q", record.Account)
+			}
+		})
+	}
+}

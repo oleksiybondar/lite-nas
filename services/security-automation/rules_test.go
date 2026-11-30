@@ -96,7 +96,7 @@ func TestRuleLoaderRejectsMalformedDefinitions(t *testing.T) {
 		{"missing capture", `"regex": "from (?P<requester_ip_address>[0-9a-fA-F:.]+)"`, `"regex": "from ([0-9.]+)"`},
 		{"invalid action", `"kind": "builtin"`, `"kind": "shell"`},
 		{"unknown profile", `"name": "block_source_ip"`, `"name": "arbitrary_command"`},
-		{"wrong operand", "\"required_operands\": [\n          \"requester_ip_address\"", "\"required_operands\": [\n          \"unit_name\""},
+		{"wrong operand", `"required_operands": ["requester_ip_address"]`, `"required_operands": ["unit_name"]`},
 		{"invalid FSM", `"type": "count_within_window"`, `"type": "unknown"`},
 	}
 	for _, test := range cases {
@@ -119,6 +119,40 @@ func TestRuleMatcherUsesValidatedCapture(t *testing.T) {
 	key, matched := rules["ssh_brute_force"].matches(0, alertObservation{Kind: "security", Alert: alertcontract.AlertPayload{EventID: "secssh_1", Source: "log-analysis", Message: "Security rule triggered: ssh_preauth_probing from 192.0.2.1"}})
 	if !matched || key != "192.0.2.1" {
 		t.Fatalf("match = %t, key = %q", matched, key)
+	}
+}
+
+// TestServiceRecoveryMatchesWatchdogAndAvailability checks both producer payloads.
+func TestServiceRecoveryMatchesWatchdogAndAvailability(t *testing.T) {
+	rules, err := loadAutomationRules(repositoryRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for step, test := range []struct {
+		name  string
+		input alertObservation
+	}{
+		{
+			name: "watchdog",
+			input: alertObservation{Kind: "security", Alert: alertcontract.AlertPayload{
+				EventID: "sywdg_00000001", Source: "service-watchdog", Category: "Service runtime state",
+				Message: "Runtime state mismatch for lite-nas-log-analysis.service: observed inactive, expected active",
+			}},
+		},
+		{
+			name: "availability",
+			input: alertObservation{Kind: "system", Alert: alertcontract.AlertPayload{
+				EventID: "syssvc_00000001", Source: "system-service-monitor", Category: "Service availability",
+				Message: "Service unavailable: lite-nas-log-analysis.service (failed/failed, result exit-code)",
+			}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			key, _ := rules["service_recovery_failure"].matches(step, test.input)
+			if key != "lite-nas-log-analysis.service" {
+				t.Fatalf("correlation key = %q", key)
+			}
+		})
 	}
 }
 

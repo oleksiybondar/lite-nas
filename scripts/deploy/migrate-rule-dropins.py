@@ -7,6 +7,8 @@ Unknown local IDs go into local.json, and the original file is archived.
 
 import json
 import os
+import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -64,11 +66,77 @@ def migrate(legacy: Path, packaged: Path, target: Path) -> None:
     legacy.rename(backup)
 
 
+def repair_rule_drift(packaged: Path, target: Path) -> None:
+    """Repair known deployed rules without replacing valid operator settings."""
+    service = packaged.parent.name
+    if service not in {"log-analysis", "security-automation"} or not target.is_dir():
+        return
+    packaged_documents = [
+        json.loads(path.read_text(encoding="utf-8")) for path in sorted(packaged.glob("*.json"))
+    ]
+    default_prefix = next(
+        (doc["event_id_prefix"] for doc in packaged_documents if "event_id_prefix" in doc), ""
+    )
+    packaged_prefixes = {
+        instance["id"]: instance.get("event_id_prefix", default_prefix)
+        for doc in packaged_documents for instance in doc.get("instances", [])
+    }
+    recovery_id = "service_recovery_failure"
+    old_steps = [
+        {
+            "type": "system",
+            "id_prefix": prefix,
+            "message": {"regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"},
+        }
+        for prefix in ("watchdog", "syssvc")
+    ]
+    new_steps = next(
+        (rule["steps"] for doc in packaged_documents for rule in doc.get("rules", [])
+         if rule["id"] == recovery_id), None
+    )
+
+    updates = {}
+    for path in sorted(target.glob("*.json")):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{path}: expected a regular rule file")
+        original = path.read_text(encoding="utf-8")
+        document = json.loads(original)
+        if service == "log-analysis":
+            for entry in [document, *document.get("instances", [])]:
+                prefix = entry.get("event_id_prefix", "")
+                if isinstance(prefix, str) and (not prefix or re.fullmatch(r"[A-Za-z0-9]{1,8}", prefix)):
+                    continue
+                replacement = default_prefix if entry is document else packaged_prefixes.get(entry.get("id"), "")
+                if not re.fullmatch(r"[A-Za-z0-9]{1,8}", replacement):
+                    raise ValueError(f"{path}: invalid event_id_prefix for {entry.get('id', 'default')}")
+                entry["event_id_prefix"] = replacement
+                updates[path] = document
+        elif new_steps is not None:
+            for rule in document.get("rules", []):
+                if rule.get("id") == recovery_id and rule.get("steps") == old_steps:
+                    rule["steps"] = new_steps
+                    updates[path] = document
+
+    for path, document in updates.items():
+        metadata = path.stat()
+        with tempfile.TemporaryDirectory(prefix=".repair-rules-", dir=target) as temporary:
+            staged = Path(temporary) / path.name
+            staged.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            if (staged.stat().st_uid, staged.stat().st_gid) != (metadata.st_uid, metadata.st_gid):
+                os.chown(staged, metadata.st_uid, metadata.st_gid)
+            staged.chmod(stat.S_IMODE(metadata.st_mode))
+            os.replace(staged, path)
+        print(f"Updated {path}")
+
+
 def main() -> int:
     """Accept only the three deployment paths supplied by the caller."""
     if len(sys.argv) != 4:
-        raise ValueError("usage: migrate-rule-dropins.py LEGACY PACKAGED_DIR TARGET_DIR")
-    migrate(*(Path(argument) for argument in sys.argv[1:]))
+        raise ValueError("usage: migrate-rule-dropins.py LEGACY|--repair-rule-drift PACKAGED_DIR TARGET_DIR")
+    if sys.argv[1] == "--repair-rule-drift":
+        repair_rule_drift(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        migrate(*(Path(argument) for argument in sys.argv[1:]))
     return 0
 
 

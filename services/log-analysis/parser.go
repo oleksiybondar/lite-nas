@@ -31,6 +31,7 @@ var (
 	// password changes.
 	fallbackAccountFields = []*regexp.Regexp{
 		regexp.MustCompile(`session opened for user ([^\s(]+)`),
+		regexp.MustCompile(`^(?:Invalid user |Failed [a-z/-]+ for (?:invalid user )?)([A-Za-z0-9_.-]+) from `),
 		regexp.MustCompile(`^([a-z_][a-z0-9_.-]{0,31}) : `),
 		regexp.MustCompile(`^add '([^'\s]+)' to (?:shadow )?group `),
 		regexp.MustCompile(`^user (\S+) added by \S+ to (?:shadow )?group `),
