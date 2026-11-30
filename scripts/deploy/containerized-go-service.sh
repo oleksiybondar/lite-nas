@@ -43,9 +43,16 @@ deploy.containerizedGoService.installImage() {
 			! docker build --tag lite-nas/lite-nas-base:1.0.0 \
 				--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
 				"$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
-			! install -m 0755 -- "$binary" "$build_dir/$binary_name" ||
-			{ [ -z "$secondary_binary" ] || install -m 0755 -- "$secondary_binary" "$build_dir/lite-nas-file-writer"; } ||
-			! docker build --tag "$image" --file "$dockerfile" "$build_dir"; then
+			! install -m 0755 -- "$binary" "$build_dir/$binary_name"; then
+			rm -rf -- "$build_dir"
+			return 1
+		fi
+		if [ -n "$secondary_binary" ] &&
+			! install -m 0755 -- "$secondary_binary" "$build_dir/lite-nas-file-writer"; then
+			rm -rf -- "$build_dir"
+			return 1
+		fi
+		if ! docker build --tag "$image" --file "$dockerfile" "$build_dir"; then
 			rm -rf -- "$build_dir"
 			return 1
 		fi

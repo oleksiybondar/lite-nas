@@ -152,7 +152,7 @@ deploy.streamService.deploy() {
 
 	if [ "$should_start" = "1" ]; then
 		deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
-		deploy.enableAndRefreshService lite-nas-stream-service.service
+		deploy.enableAndRefreshService lite-nas-stream-service.service || return 1
 		return 0
 	fi
 	log.info "Skipping stream-service enable/start."

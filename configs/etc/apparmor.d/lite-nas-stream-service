@@ -30,6 +30,7 @@ profile lite-nas-stream-service flags=(attach_disconnected,mediate_deleted) {
   /mnt/host/**/ r,
   /mnt/host/** r,
   /usr/bin/sudo ix,
+  /usr/bin/sudo.ws ix,
   /usr/lib/cargo/bin/sudo ix,
   /usr/lib/sudo/** mr,
   /usr/libexec/sudo/** mr,

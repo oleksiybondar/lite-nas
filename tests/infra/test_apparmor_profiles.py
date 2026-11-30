@@ -89,6 +89,16 @@ APPARMOR_PROFILE_CASES = [
         marks=pytest.mark.FileService,
         id="file-service-container-profile",
     ),
+    pytest.param(
+        "lite-nas-file-service//lite-nas-file-operations",
+        marks=pytest.mark.FileService,
+        id="file-service-operations-profile",
+    ),
+    pytest.param(
+        "lite-nas-file-service//lite-nas-file-writer",
+        marks=pytest.mark.FileService,
+        id="file-service-writer-profile",
+    ),
     pytest.param("/usr/libexec/lite-nas/zfs-metrics-cli", id="zfs-metrics-cli-profile"),
     pytest.param(
         "/usr/libexec/lite-nas/system-logging-manager-cli",
@@ -363,6 +373,75 @@ def test_go_container_apparmor_explicitly_allows_cpu_quota_read(
     """
     profile_path = shlex.quote(f"/etc/apparmor.d/{profile_file}")
     cli_client.execute(f"grep -Fxq '  /sys/fs/cgroup/cpu.max r,' {profile_path}")
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.RBAC
+def test_rbac_apparmor_allows_resolved_id_executable(cli_client: CLIClient) -> None:
+    """Test case: RBAC AppArmor permits the resolved `id` executable.
+
+    Preparation:
+    - The LiteNAS package has installed the RBAC service AppArmor profile.
+
+    Action:
+    - Check the installed profile for the executable path reported by the kernel audit log.
+
+    Expected result:
+    - RBAC can resolve host account groups without an AppArmor execution denial.
+    """
+    cli_client.execute(
+        "grep -Fxq '  /usr/lib/cargo/bin/coreutils/id ix,' "
+        "/etc/apparmor.d/usr.libexec.lite-nas.rbac-service"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.FileService
+def test_file_service_apparmor_allows_resolved_sudo_executable(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: File Service AppArmor permits the resolved sudo executable.
+
+    Preparation:
+    - The LiteNAS package has installed the File Service AppArmor profile.
+
+    Action:
+    - Check the installed profile for the sudo executable path reported by the kernel audit log.
+
+    Expected result:
+    - File Service can launch its narrowly scoped user-identity operations
+      without an AppArmor denial.
+    """
+    cli_client.execute(
+        "grep -Fxq '  /usr/bin/sudo.ws ix,' " "/etc/apparmor.d/lite-nas-file-service"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.AppArmor
+@pytest.mark.StreamService
+def test_stream_service_apparmor_allows_resolved_sudo_executable(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: Stream Service AppArmor permits the resolved sudo executable.
+
+    Preparation:
+    - The LiteNAS package has installed the Stream Service AppArmor profile.
+
+    Action:
+    - Check the installed profile for the sudo executable's resolved path.
+
+    Expected result:
+    - Stream Service can start its fixed user-scoped media helper without an AppArmor denial.
+    """
+    cli_client.execute(
+        "grep -Fxq '  /usr/bin/sudo.ws ix,' " "/etc/apparmor.d/lite-nas-stream-service"
+    )
     cli_client.assert_exit_code(0)
 
 

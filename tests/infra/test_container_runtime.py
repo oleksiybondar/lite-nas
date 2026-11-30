@@ -76,6 +76,50 @@ def test_file_service_image_contains_service_and_writer(cli_client: CLIClient) -
 
 @pytest.mark.infra
 @pytest.mark.FileService
+def test_file_service_image_has_local_service_shadow_entry(cli_client: CLIClient) -> None:
+    """Test case: File Service image has a local locked account record for sudo PAM checks.
+
+    Preparation:
+    - The File Service image has been built from the current Dockerfile.
+
+    Action:
+    - Search the image's shadow database for the service account without printing its entry.
+
+    Expected result:
+    - Sudo can validate the mapped service account without mounting host password hashes.
+    """
+    cli_client.execute(
+        "docker run --rm --read-only --user 0:0 --entrypoint /bin/grep "
+        "lite-nas/file-service:local -Fxq "
+        "'lite-nas-file-service:!:0:0:99999:7:::' /etc/shadow"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.StreamService
+def test_stream_service_image_has_local_service_shadow_entry(cli_client: CLIClient) -> None:
+    """Test case: Stream Service image has a local locked account record for sudo PAM checks.
+
+    Preparation:
+    - The Stream Service image has been built from the current Dockerfile.
+
+    Action:
+    - Search the image's shadow database for the service account without printing its entry.
+
+    Expected result:
+    - Sudo can validate the mapped service account without mounting host password hashes.
+    """
+    cli_client.execute(
+        "docker run --rm --read-only --user 0:0 --entrypoint /bin/grep "
+        "lite-nas/stream-service:local -Fxq "
+        "'lite-nas-stream-service:!:0:0:99999:7:::' /etc/shadow"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.FileService
 @pytest.mark.StreamService
 def test_file_and_stream_binaries_are_not_installed_on_host(cli_client: CLIClient) -> None:
     """Test case: File and Stream Service application code is not retained on the host.

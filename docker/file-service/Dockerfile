@@ -10,6 +10,9 @@ RUN timeout -k 10s 900s apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Keep sudo PAM account validation local without mounting host password hashes.
+RUN printf 'lite-nas-file-service:!:0:0:99999:7:::\n' >> /etc/shadow
+
 COPY file-service /usr/libexec/lite-nas/file-service
 COPY lite-nas-file-writer /usr/libexec/lite-nas/lite-nas-file-writer
 

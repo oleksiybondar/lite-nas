@@ -104,5 +104,6 @@ Local and Debian deployment install the Stream Service image, which contains
 FFmpeg, libx264, `heif-dec`, and libde265. These are not host runtime
 dependencies. The service config sets `host_prefix=/mnt/host` in the container;
 host-absolute paths remain the authorization and API paths, and filesystem
-operations use their mapped container paths through a recursively read-only
-host-root bind.
+operations use their mapped container paths through a read-only host-root bind
+with `rslave` propagation. AppArmor denies writes under `/mnt/host`, including
+on host filesystems mounted after the container starts.

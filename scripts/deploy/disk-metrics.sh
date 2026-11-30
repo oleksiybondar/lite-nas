@@ -96,7 +96,7 @@ deploy.diskMetrics.installEnvironment() {
 
 deploy.diskMetrics.enableAndStart() {
 	deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
-	deploy.enableAndRefreshService "$LITE_NAS_DISK_METRICS_SERVICE_NAME.service"
+	deploy.enableAndRefreshService "$LITE_NAS_DISK_METRICS_SERVICE_NAME.service" || return 1
 }
 
 deploy.diskMetrics.deploy() {

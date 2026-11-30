@@ -35,7 +35,7 @@ ExecStart=/usr/bin/docker run \
     --mount type=bind,src=/etc/sudo.conf,dst=/etc/sudo.conf,readonly \
     --mount type=bind,src=/etc/sudoers,dst=/etc/sudoers,readonly \
     --mount type=bind,src=/etc/sudoers.d,dst=/etc/sudoers.d,readonly \
-    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave,bind-recursive=readonly \
+    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave \
     --mount type=bind,src=/var/log/lite-nas/stream-service.log,dst=/var/log/stream-service.log \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
     --tmpfs /run/sudo:rw,noexec,nosuid,nodev,size=8m,mode=0700 \

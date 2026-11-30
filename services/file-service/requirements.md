@@ -915,7 +915,9 @@ Debian-package workflows.
 - The final File Service image includes `lite-nas-file-writer`. The container
   runs with the host-mapped non-root service identity; a narrow sudoers rule
   permits only the writer's verified non-root execution alongside the fixed
-  file commands. The writer has no separate host service or socket unit.
+  file commands. The image contains a locked local shadow entry for the mapped
+  service account so sudo PAM account validation does not require mounting host
+  password hashes. The writer has no separate host service or socket unit.
 - Package analysis, contents validation, PR install validation, and supported
   architecture release workflows include the service.
 - The service remains part of the existing single LiteNAS package.

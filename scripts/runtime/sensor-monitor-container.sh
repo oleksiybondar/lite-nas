@@ -47,6 +47,6 @@ exec /usr/bin/docker run \
 	--mount type=bind,src=/etc/lite-nas/sensor-names.json,dst=/etc/lite-nas/sensor-names.json,readonly \
 	--mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
 	--mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-sensor-monitor,dst=/etc/lite-nas/certificates/transport/lite-nas-sensor-monitor,readonly \
-	--mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave,bind-recursive=readonly \
+	--mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave \
 	--mount type=bind,src=/var/log/lite-nas/sensor-monitor.log,dst=/var/log/sensor-monitor.log \
 	"${SENSOR_MONITOR_IMAGE}"

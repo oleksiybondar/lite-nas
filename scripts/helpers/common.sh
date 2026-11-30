@@ -152,30 +152,69 @@ command.quietStderrUnlessFailure() {
 	return "$exit_code"
 }
 
+deploy.reportServiceActivationFailure() {
+	local service="$1" action="$2"
+
+	log.error "Failed to $action systemd unit: $service"
+	systemctl --no-pager --full status -- "$service" >&2 || true
+	if command -v journalctl >/dev/null 2>&1; then
+		log.info "Recent journal entries for $service:"
+		journalctl --no-pager --unit="$service" --lines=40 --output=short-precise >&2 || true
+	fi
+}
+
 deploy.enableAndRefreshService() {
-	local service="$1"
+	local service="${1:-}"
+	local activation_action
+
+	if [[ ! "$service" =~ ^[A-Za-z0-9][A-Za-z0-9_.@:-]*$ ]]; then
+		log.error "Invalid service unit name: $service"
+		return 2
+	fi
 
 	if deploy.hasUsableSystemd; then
 		if [ "${LITE_NAS_SYSTEMD_UNITS_RELOADED:-0}" != "1" ]; then
-			systemctl daemon-reload
-		fi
-		systemctl enable "$service"
-
-		if systemctl is-active --quiet "$service"; then
-			systemctl restart "$service"
-			return 0
+			log.info "Reloading systemd unit definitions before activating $service."
+			if ! systemctl daemon-reload; then
+				log.error "Failed to reload systemd unit definitions before activating $service."
+				return 1
+			fi
 		fi
 
-		systemctl start "$service"
+		log.info "Enabling systemd unit: $service"
+		if ! systemctl enable -- "$service"; then
+			deploy.reportServiceActivationFailure "$service" "enable"
+			return 1
+		fi
+
+		if systemctl is-active --quiet -- "$service"; then
+			activation_action=restart
+		else
+			activation_action=start
+		fi
+
+		log.info "Attempting to $activation_action systemd unit: $service"
+		if ! systemctl "$activation_action" -- "$service"; then
+			deploy.reportServiceActivationFailure "$service" "$activation_action"
+			return 1
+		fi
+
+		if ! systemctl is-active --quiet -- "$service"; then
+			deploy.reportServiceActivationFailure "$service" "verify the active state of"
+			return 1
+		fi
+
+		log.info "Systemd unit is active after deployment: $service"
 		return 0
 	fi
 
 	if deploy.hasServiceCommand; then
-		if service "$service" restart >/dev/null 2>&1; then
+		if command.quietStderrUnlessFailure service "$service" restart >/dev/null; then
+			log.info "Restarted service with the compatibility manager: $service"
 			return 0
 		fi
 
-		log.warn "Service manager is present but cannot restart $service in this environment; skipping."
+		log.warn "Compatibility service command could not restart $service; continuing without systemd."
 		return 0
 	fi
 

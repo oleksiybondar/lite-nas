@@ -16,6 +16,7 @@ profile lite-nas-rbac-service flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/getfacl ix,
   /usr/bin/id ix,
   /usr/lib/cargo/bin/id ix,
+  /usr/lib/cargo/bin/coreutils/id ix,
   /usr/bin/sudo Px -> lite-nas-rbac-sudo,
   /usr/bin/sudo.ws Px -> lite-nas-rbac-sudo,
   /mnt/host/ r,

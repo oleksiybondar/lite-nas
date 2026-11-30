@@ -129,7 +129,7 @@ deploy.sensorMonitor.enableAndStart() {
 		udevadm trigger --action=change --name-match=/dev/vcio --settle || return 1
 	fi
 	deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
-	deploy.enableAndRefreshService "$LITE_NAS_SENSOR_MONITOR_SERVICE_NAME.service"
+	deploy.enableAndRefreshService "$LITE_NAS_SENSOR_MONITOR_SERVICE_NAME.service" || return 1
 }
 
 deploy.sensorMonitor.deploy() {

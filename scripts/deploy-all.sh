@@ -45,8 +45,6 @@ source "$ENTRYPOINT_DIR/deploy/network-metrics-cli.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/zfs-metrics-cli.sh"
 # shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/file-writer.sh"
-# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/file-service.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/stream-service.sh"

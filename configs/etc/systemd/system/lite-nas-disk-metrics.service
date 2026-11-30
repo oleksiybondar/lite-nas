@@ -26,7 +26,7 @@ ExecStart=/usr/bin/docker run \
     --mount type=bind,src=/etc/lite-nas/disk-metrics.conf,dst=/etc/lite-nas/disk-metrics.conf,readonly \
     --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
     --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-disk-metrics,dst=/etc/lite-nas/certificates/transport/lite-nas-disk-metrics,readonly \
-    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave,bind-recursive=readonly \
+    --mount type=bind,src=/,dst=/mnt/host,readonly,bind-propagation=rslave \
     --mount type=bind,src=/var/log/lite-nas/disk-metrics.log,dst=/var/log/disk-metrics.log \
     ${DISK_METRICS_IMAGE}
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-disk-metrics

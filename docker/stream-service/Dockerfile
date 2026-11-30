@@ -14,6 +14,9 @@ RUN timeout -k 10s 900s apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Keep sudo PAM account validation local without mounting host password hashes.
+RUN printf 'lite-nas-stream-service:!:0:0:99999:7:::\n' >> /etc/shadow
+
 COPY stream-service /usr/libexec/lite-nas/stream-service
 
 USER 10001:10001

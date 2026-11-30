@@ -162,7 +162,7 @@ deploy.rbacService.ensureCertificates() {
 }
 
 deploy.rbacService.enableAndStart() {
-	deploy.enableAndRefreshService "$LITE_NAS_RBAC_SERVICE_NAME.service"
+	deploy.enableAndRefreshService "$LITE_NAS_RBAC_SERVICE_NAME.service" || return 1
 }
 
 deploy.rbacService.deploy() {
@@ -195,7 +195,7 @@ deploy.rbacService.deploy() {
 		"$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d/rbac-service.json" || return 1
 
 	if [ "$should_start" = "1" ]; then
-		deploy.rbacService.enableAndStart
+		deploy.rbacService.enableAndStart || return 1
 		return 0
 	fi
 

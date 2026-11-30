@@ -339,8 +339,11 @@ access required for its service role.
   `configs/etc/apparmor.d/lite-nas-stream-service` and is installed, validated,
   and loaded in enforce mode by local deployment and Debian install/upgrade
   flows. The service runs with the generated host UID/GID and receives a
-  recursively read-only host-root bind at `/mnt/host`; AppArmor further limits
-  access to configuration, certificates, logs, codec tools, and media paths.
+  read-only host-root bind at `/mnt/host` with `rslave` propagation; AppArmor
+  denies writes under `/mnt/host` and limits access to configuration,
+  certificates, logs, codec tools, and media paths. The image includes a
+  locked local shadow entry for the mapped service account so sudo PAM account
+  validation does not require mounting host password hashes.
 - Host permissions do not replace per-request RBAC authorization.
 - File access uses race-resistant descriptor-relative or equivalent path
   handling supported by the target Linux platform.

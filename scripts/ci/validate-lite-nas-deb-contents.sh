@@ -638,8 +638,11 @@ assert_cmd "rbac unit template packaged" assert_file "$packaged_config_root/syst
 assert_cmd "rbac unit joins storage read group" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
 	"--group-add=\${RBAC_LITE_NAS_FS_RD_GID}"
-assert_cmd "rbac container uses recursive read-only host root" \
+assert_cmd "rbac container uses a read-only host root with live mount propagation" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'readonly,bind-propagation=rslave'
+assert_cmd "rbac avoids incompatible recursive read-only propagation" \
+	assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
 	'bind-recursive=readonly'
 assert_cmd "rbac container uses its constrained sudo AppArmor profile" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
@@ -657,11 +660,17 @@ assert_cmd "rbac container policy source packaged" \
 	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/rbac-service.json"
 assert_cmd "network-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-network-metrics.service"
 assert_cmd "disk-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service"
-assert_cmd "disk metrics container mounts host root recursively read-only" \
+assert_cmd "disk metrics container mounts a read-only host root with live mount propagation" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service" \
+	'readonly,bind-propagation=rslave'
+assert_cmd "disk metrics avoids incompatible recursive read-only propagation" \
+	assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service" \
 	'bind-recursive=readonly'
-assert_cmd "sensor monitor container mounts host root recursively read-only" \
-	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-sensor-monitor.service" \
+assert_cmd "sensor monitor container mounts a read-only host root with live mount propagation" \
+	assert_file_contains "$package_root/usr/libexec/lite-nas/sensor-monitor-container" \
+	'readonly,bind-propagation=rslave'
+assert_cmd "sensor monitor avoids incompatible recursive read-only propagation" \
+	assert_file_lacks "$package_root/usr/libexec/lite-nas/sensor-monitor-container" \
 	'bind-recursive=readonly'
 assert_cmd "service-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-service-metrics.service"
 assert_cmd "process-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-process-metrics.service"
@@ -685,7 +694,12 @@ assert_cmd "stream-service identity environment backed up" assert_file_contains 
 assert_cmd "file-service container user namespace is host" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" '--userns host'
 assert_cmd "stream-service container user namespace is host" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" '--userns host'
 assert_cmd "file-service host root is writable for service operations" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" 'src=/,dst=/mnt/host,bind-propagation=rslave'
-assert_cmd "stream-service host root is read-only" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'src=/,dst=/mnt/host,readonly,bind-propagation=rslave,bind-recursive=readonly'
+assert_cmd "stream-service host root is read-only with live mount propagation" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" \
+	'src=/,dst=/mnt/host,readonly,bind-propagation=rslave'
+assert_cmd "stream-service avoids incompatible recursive read-only propagation" \
+	assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-stream-service.service" \
+	'bind-recursive=readonly'
 assert_cmd "stream-service preview uses bounded private tmpfs" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777'
 
 assert_cmd "postfix main.cf template packaged" assert_file "$packaged_config_root/postfix/main.cf"
@@ -800,7 +814,7 @@ assert_cmd "network-metrics-cli AppArmor profile packaged" assert_file "$package
 assert_cmd "zfs-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics-cli"
 assert_cmd "File Service container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-file-service"
 assert_cmd "Stream Service container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-stream-service"
-assert_cmd "File Writer confined by container AppArmor profile" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-file-service" 'profile lite-nas-file-writer'
+assert_cmd "File Writer confined by container AppArmor profile" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-file-service" 'profile lite-nas-file-service//lite-nas-file-writer'
 assert_cmd "File Service host prefix confined by AppArmor" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-file-service" '/mnt/host/**'
 assert_cmd "Stream Service host prefix confined by AppArmor" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-stream-service" '/mnt/host/** r,'
 assert_cmd "File Service AppArmor profile backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" 'path=/etc/apparmor.d/lite-nas-file-service'
