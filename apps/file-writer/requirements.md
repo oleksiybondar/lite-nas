@@ -79,11 +79,12 @@ Service invokes the fixed root-owned executable through noninteractive sudo
 as a verified non-root account. The writer has no independent authentication,
 RBAC decision, or upload metadata store.
 
-### file-writer/IR-002 Confine and deploy the writer
+### file-writer/IR-002 Bundle and confine the writer
 
-The binary MUST run under a dedicated enforcing AppArmor profile. Deployment
-MUST install the root-owned binary, a restricted sudoers rule, and the profile
-through local and single-package flows, validating sudoers syntax and profile
-loading. The default AppArmor write root is `/home`; File Service
-deployment must add explicitly configured ZFS roots to the profile's local
-include and reload it when those roots change.
+The binary MUST be bundled in the final File Service image and MUST NOT be
+installed as a host executable or command symlink. Deployment MUST install the
+restricted host sudoers rule and load the writer's dedicated enforcing
+AppArmor child profile from the File Service container profile through local
+and single-package flows, validating sudoers syntax and profile loading. The
+writer receives only the mounted host paths required by File Service and
+cannot override File Service's path, RBAC, or verified-identity decisions.

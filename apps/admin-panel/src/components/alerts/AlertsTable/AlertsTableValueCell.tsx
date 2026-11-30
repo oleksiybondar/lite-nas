@@ -4,8 +4,6 @@ import {
   formatAlertLastValue,
 } from "@components/alerts/AlertsTable/helpers";
 import type { AlertDomain, AlertListItemDTO } from "@dto/alerts/alerts";
-import ListAltIcon from "@mui/icons-material/ListAlt";
-import ShowChartIcon from "@mui/icons-material/ShowChart";
 import TableCell from "@mui/material/TableCell";
 import type { ReactElement } from "react";
 
@@ -24,8 +22,6 @@ type AlertsTableValueCellProps = {
  * Renders the last-value cell with primary emphasis for current measurements.
  */
 export const AlertsTableValueCell = ({ domain, item }: AlertsTableValueCellProps): ReactElement => {
-  const isNumericValue = item.LastValueNum !== null;
-
   return (
     <TableCell
       data-test-class="alerts-table-cell"
@@ -36,9 +32,7 @@ export const AlertsTableValueCell = ({ domain, item }: AlertsTableValueCellProps
       <AlertOccurrencesDialog
         domain={domain}
         eventId={item.EventID}
-        triggerIcon={
-          isNumericValue ? <ShowChartIcon fontSize="inherit" /> : <ListAltIcon fontSize="inherit" />
-        }
+        isNumericValue={item.LastValueNum !== null}
         triggerLabel={formatAlertLastValue(item)}
       />
     </TableCell>

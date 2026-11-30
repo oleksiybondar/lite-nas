@@ -1,7 +1,8 @@
 import { useApi } from "@hooks/useApi";
 import { useRbac } from "@hooks/useRbac";
 import { JournalPage } from "@pages/JournalPage";
-import { fireEvent, screen } from "@testing-library/react";
+import { QueryProvider } from "@providers/QueryProvider";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithLanguage } from "@tests/unit/test-utils/language";
 
 vi.mock("@hooks/useApi");
@@ -44,8 +45,22 @@ const renderPage = (allowed: boolean): void => {
     typeof useRbac
   >);
   vi.mocked(useApi).mockReturnValue({ get, post } as unknown as ReturnType<typeof useApi>);
-  renderWithLanguage(<JournalPage />);
+  renderWithLanguage(
+    <QueryProvider>
+      <JournalPage />
+    </QueryProvider>,
+  );
 };
+
+/** Opens a service journal and waits for its first loaded entry. */
+async function openDiskJournal() {
+  renderPage(true);
+  fireEvent.focus(screen.getByRole("combobox", { name: "Service journals" }));
+  fireEvent.click(await screen.findByRole("option", { name: "disk.service" }));
+  const dialog = within(screen.getByTestId("journal-unit-dialog"));
+  await dialog.findByText("Disk ready");
+  return dialog;
+}
 
 describe("JournalPage", () => {
   test("hides journal controls without security access", () => {
@@ -67,6 +82,19 @@ describe("JournalPage", () => {
       target: { value: "disk" },
     });
     expect(screen.getByText("Disk", { selector: "mark" })).toBeInTheDocument();
+  });
+
+  test("queries the chosen service when opening its journal", async () => {
+    await openDiskJournal();
+    expect(get).toHaveBeenCalledWith(expect.stringContaining("unit=disk.service"));
+  });
+
+  test("filters the loaded service journal entries in memory", async () => {
+    const dialog = await openDiskJournal();
+    fireEvent.change(dialog.getByRole("textbox", { name: "Search loaded entries" }), {
+      target: { value: "message with no match" },
+    });
+    expect(dialog.queryByText("Disk ready")).not.toBeInTheDocument();
   });
 
   test("queries the selected matching unit", async () => {

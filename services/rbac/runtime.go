@@ -39,6 +39,7 @@ func run(ctx context.Context) error {
 		rbacchecks.ExecRunner{},
 		infra.Config.Cache.RealUserTTL,
 		infra.Config.Cache.NonInteractiveUserTTL,
+		infra.Config.HostPrefix,
 	)
 	requestValidator := validator.New(validator.WithRequiredStructEnabled())
 

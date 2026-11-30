@@ -348,6 +348,9 @@ No embedded passwords or keys are in sample configs. Mount
 Monitor and System Service Monitor have the operator group needed for system alerts; Antivirus has operator and
 security groups; Watchdog, Log Analysis, and Network Security have the security group. Network Security runs
 as `lite-nas-network-security` without Linux capabilities and with its AppArmor profile selected by systemd.
+It runs from a Stage 0-based image with a read-only root filesystem, mapped host UID/GID, host networking for
+loopback NATS, and read-only configuration and certificate mounts. Its generated identity mapping and certificates
+are included in backup/restore coverage.
 Its NATS account subscribes only to firewall attempts and network snapshots and publishes only the subjects
 needed for Auth and security alert delivery. The backup specifications include its configuration, systemd
 unit, AppArmor profile, NATS authorization, and transport and identity certificates. Log Analysis no longer reads

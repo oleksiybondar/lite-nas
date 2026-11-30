@@ -14,9 +14,9 @@ export type AlertOccurrencesDialogProps = {
    */
   eventId: string;
   /**
-   * Icon shown before the trigger label to communicate chart or table mode.
+   * Whether the alert's latest value is numeric and should open a chart.
    */
-  triggerIcon: ReactNode;
+  isNumericValue: boolean;
   /**
    * Current last-value text rendered inside the trigger button.
    */
@@ -60,11 +60,11 @@ export type AlertOccurrencesChartProps = {
 };
 
 /**
- * Props accepted by the non-numeric occurrences table.
+ * Props accepted by the occurrences table.
  */
 export type AlertOccurrencesTableProps = {
   /**
-   * Non-numeric occurrence rows rendered with local search and pagination.
+   * Occurrence rows rendered with local search and pagination.
    */
   occurrences: AlertOccurrenceItemDTO[];
 };

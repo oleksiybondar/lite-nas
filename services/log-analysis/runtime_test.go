@@ -19,11 +19,54 @@ func TestSampleRulesLoad(t *testing.T) {
 }
 
 // Requirements: security-monitoring/FR-010.
-func TestFileAccessRuleMatchesDenial(t *testing.T) {
+func TestFileServiceAccessRuleMatchesDenial(t *testing.T) {
 	t.Parallel()
-	rule := mustSampleRule(t, "file_access_denied")
-	if !rule.matches("<12>1 now nas file-service 1 FILE_SERVICE - access_denied user=alice") {
-		t.Fatal("file access denial did not match")
+	rule := mustSampleRule(t, "container_file_service_access_denied")
+	if !rule.matches("<12>1 now nas lite-nas-file-service 1 - - access_denied user=alice") {
+		t.Fatal("File Service access denial did not match")
+	}
+}
+
+// Requirements: security-monitoring/FR-010.
+func TestStreamServiceAccessRuleMatchesDenial(t *testing.T) {
+	t.Parallel()
+	rule := mustSampleRule(t, "container_stream_service_access_denied")
+	if !rule.matches("<12>1 now nas lite-nas-stream-service 1 - - access_denied user=alice") {
+		t.Fatal("Stream Service access denial did not match")
+	}
+}
+
+// Requirements: security-monitoring/FR-011.
+func TestNetworkSecurityFileSourceSelectsTaggedImfile(t *testing.T) {
+	t.Parallel()
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	for _, source := range spec.Sources {
+		if source.ID != "container_network_security" {
+			continue
+		}
+		record := rsyslogRecord{Facility: "local0", Input: "imfile", Program: "lite-nas-network-security"}
+		if !source.selects(record) {
+			t.Fatal("Network Security imfile record was not selected")
+		}
+		return
+	}
+	t.Fatal("Network Security source was not configured")
+}
+
+// Requirements: security-monitoring/FR-011.
+func TestNetworkSecurityHasNoOrdinaryErrorIncidentRule(t *testing.T) {
+	t.Parallel()
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	for _, rule := range spec.Rules {
+		if rule.Source == "container_network_security" {
+			t.Fatalf("Network Security ordinary log source has incident rule %q", rule.ID)
+		}
 	}
 }
 
@@ -45,6 +88,7 @@ func TestDockerAuditRulesSelectTheirContainer(t *testing.T) {
 		{"lite-nas-moments-translate", "invalid_translation_request"},
 		{"lite-nas-zfs-manager", "authorization_denied"},
 		{"lite-nas-users-manager", "authorization_denied"},
+		{"lite-nas-journal-manager", "authorization_denied"},
 	}
 	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
 	if err != nil {

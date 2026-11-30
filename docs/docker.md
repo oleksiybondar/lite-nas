@@ -128,10 +128,10 @@ does not install a host executable for the containerized service. ZFS Manager
 still carries a host copy as image-build input, while its service executes the
 copy installed in its final image.
 
-System and security email notifiers, system and security logging managers,
-Process Metrics, System Metrics, Network Metrics, and Log Analysis now have
-direct Stage 0 to final images. Their Debian package contains the final image
-archives rather than duplicate host executables; the local deploy path builds
+The RBAC service, system and security email notifiers, system and security
+logging managers, Process Metrics, System Metrics, Network Metrics, and Log
+Analysis now have direct Stage 0 to final images. Their Debian package contains
+the final image archives rather than duplicate host executables; the local deploy path builds
 those images from temporary binary inputs. Their dedicated host environment
 files supply the numeric UID/GID and required supplementary groups to systemd,
 and the backup targets include those files and persistent manager databases.
@@ -139,6 +139,24 @@ The managers write only to their own database and log directories; both
 notifiers reach the loopback SMTP listener and NATS over the host network.
 These Go services handle SIGTERM directly as PID 1; they do not need a
 separate Docker init executable.
+
+File Service and Stream Service also run from final Stage 0-based images; the
+images contain the Go services, and File Service additionally contains its
+`lite-nas-file-writer` helper. These executables are image contents, not host
+runtime dependencies. Stream Service's image supplies FFmpeg with `libx264`
+and `heif-dec` with `libde265`, so neither codec package is required on the
+host. Both services map host-absolute request paths through the deployed
+`host_prefix=/mnt/host` only at filesystem boundaries, preserving host paths
+for RBAC decisions and API responses. Their systemd units map the dedicated
+host UID/GID and only the required supplementary groups through generated
+environment files. Stream Service receives a recursively read-only host-root
+bind; File Service needs a writable host-root bind for authorized file
+mutations, with distinct AppArmor profiles for its main process, fixed
+user-scoped commands, and writer helper. Keep its narrow sudoers rules and
+per-operation RBAC and Unix-identity checks in place; the writable mount alone
+does not authorize an operation. Both final image archives are included in the
+single LiteNAS package, and image deployment refreshes the host AIDE
+image-content rules.
 
 Process Metrics, System Metrics, and Network Metrics read host `/proc` through
 read-only binds under `/mnt/host/proc`; their deployment changes the shared
@@ -313,6 +331,11 @@ application files daily and retains seven days of archives.
 | Postfix | Host account database, `/etc/aliases*`, `/etc/postfix`, `/var/spool/postfix`, `/var/lib/postfix`, `/var/mail`, `/var/log/lite-nas/postfix.log`; host network and user namespaces; listed root capabilities; 100% CPU ceiling | Preserves local delivery, relay configuration, and queued mail. Master starts as root and drops worker identities; the queue, data, aliases, mailboxes, and individual log file are writable host mounts. |
 | Antivirus | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; `/etc/clamav`, `/var/lib/clamav`, host account files, `/run/dbus/system_bus_socket`, `antivirus.log`; host network and user namespace; `CAP_DAC_READ_SEARCH` | ClamAV is preinstalled in the image. The host ClamAV package supplies the mapped account, configuration, and database directory; its daemon is disabled. Scans host mount paths through `host_prefix=/mnt/host`; read-only slave propagation exposes subsequently mounted filesystems. The mapped non-root service can invoke only fixed ClamAV scans and updater D-Bus calls through sudo. AppArmor restricts system-bus access to the systemd peer. The scanner uses the one DAC-read capability because ClamAV's access checks otherwise reject protected host files. The updater uses the same image, writes only the host signature directory, and sends output to the systemd journal. Its systemd timer checks for signature updates hourly; signature data is regenerated rather than backed up. |
 | Auth Service | Host `/etc`, `/var/lib/faillock`, `/var/lib/lite-nas-auth`, read-only CrackLib dictionary, `auth-service.log`; host user namespace and root runtime | Authenticates through host PAM, issues tokens, and owns sessions. Its existing password change RPC uses host PAM; it never creates or removes accounts. Writable `/etc` permits PAM to replace shadow atomically. |
+| RBAC Service | Host `/` mounted recursively read-only at `/mnt/host`; read-only host passwd/group/NSS and sudo policy files; service config, transport identity, and `rbac-service.log`; host network and user namespace | Maps absolute request paths through `host_prefix`, then reads host metadata and ACLs with `stat`, `getfacl`, and `id`. Its `lite-nas-fs-rd` group preserves read/traverse access on provisioned storage; the mount prevents writes but not reads of files that group can access. A separate AppArmor profile confines the setuid `sudo -n -ll -U ...` policy query; its image-local locked shadow entry supports account validation without mounting host password hashes. Sudo does not execute the requested command or access `/mnt/host`. `SETUID`, `SETGID`, and `AUDIT_WRITE` are added for that child profile so sudo can transition and write its audit record; the main profile denies use of all three. |
+| File Service | Host `/` mounted at `/mnt/host`; config, read-only host account/sudo files, transport identity, upload state, `file-service.log`; host network and user namespace | Runs as the mapped non-root File Service account with the `lite-nas` and storage read groups. The host-root bind is writable for operations that pass RBAC, Unix identity, service path policy, sudoers, and AppArmor checks. Its image contains the service and writer helper; neither is installed as a host executable. |
+| Stream Service | Host `/` mounted recursively read-only at `/mnt/host`; config, read-only host account/sudo files, transport identity, `stream-service.log`; host network and user namespace; bounded CPU/memory and private temporary filesystems | Runs as the mapped non-root Stream Service account with required read groups. The image contains FFmpeg/libx264 and HEIC/libde265 support. Host media paths remain host-absolute for authorization and are mapped only for reads. |
+| File Service | Host `/` mounted at `/mnt/host`; config, read-only host account/sudo files, transport identity, upload state, `file-service.log`; host network and user namespace | Runs as the mapped non-root File Service account with the `lite-nas` and storage read groups. The host-root bind is writable for operations that pass RBAC, Unix identity, service path policy, sudoers, and AppArmor checks. Its image contains the service and writer helper; neither is installed as a host executable. |
+| Stream Service | Host `/` mounted recursively read-only at `/mnt/host`; config, read-only host account/sudo files, transport identity, `stream-service.log`; host network and user namespace; bounded CPU/memory and private temporary filesystems | Runs as the mapped non-root Stream Service account with required read groups. The image contains FFmpeg/libx264 and HEIC/libde265 support. Host media paths remain host-absolute for authorization and are mapped only for reads. |
 | ZFS Manager | `/dev/zfs`, host `/dev`, `/proc`, `/sys`; host PID and user namespaces; `SYS_ADMIN` and `SYS_CHROOT`; `zfs-manager.log` | Reaches the host ZFS module and enters the host mount namespace/root to execute host ZFS tools. This is intentional host-level privilege. Its application log is a single writable host file. |
 | Users Manager | Host `/etc`, `/home`, `/var/lib/faillock`, read-only CrackLib dictionary, `users-manager.log`; host user namespace and root runtime | Creates and removes local host accounts and changes passwords through the host PAM policy. `/etc` must be a directory mount so account tools can atomically replace passwd, group, shadow, and gshadow files. AppArmor allows the corresponding fixed lock-file link and cleanup operations without wildcard file-write access under `/etc`. Root with narrow capabilities and AppArmor has direct host account authority; `/home` is writable to create account homes. This is intentional host-level privilege. |
 | Moments API | Config, signing certificate, transport identity/trust, city data, SQLite state, `moments.log` | Reads configuration and trust material; writes only its state and single log-file mounts. |
@@ -321,11 +344,13 @@ application files daily and retains seven days of archives.
 | System/security email notifiers | Config, service transport identity, read-only templates, individual container log directories; host network | Run as mapped non-root identities; send to local SMTP and NATS without a host binary or writable config. |
 | System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories; host network | Run as mapped non-root identities; only their own state and log directory mounts are writable. |
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
+| Journal Manager | Config, transport trust and service identity, auth verification certificate, host machine ID, generated passwd mapping, persistent and runtime journal trees, journald control directory, dedicated log file | Runs as the host journal account with only the LiteNAS configuration and systemd journal supplementary groups. Uses host user namespaces to preserve journal ACLs and host networking for loopback NATS. Query confinement permits read access only. The already authorized vacuum request can invoke a separate sudo AppArmor profile with SETUID and SETGID and journal write access, including the host journald rotation socket. Both journal mounts are writable for vacuum and the container root stays read-only. |
 | Process Metrics | Config, transport identity/trust, host `/proc` mounted read-only at `/mnt/host/proc`, host `/etc/passwd` read-only, dedicated container log file; host network | Collects host process metadata through `host_prefix`; its numeric host identity and `lite-nas` supplementary GID preserve procfs and config access. It receives no extra capabilities, host PID namespace, or host devices. |
 | Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
 | Disk Metrics | Config, transport identity/trust, host `/` mounted recursively read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; host network | Reads host disk statistics, sysfs block topology, device symlink metadata, and filesystem usage. It uses host PID 1's mount table and calls `statfs` beneath `host_prefix`; visibility of host-mounted filesystems is intentionally broad, but no host file is writable. |
 | Sensor Monitor | Config, sensor-name mappings, transport identity/trust, host `/` mounted recursively read-only at `/mnt/host`, dedicated container log file; optional `/dev/vcio` and `/dev/vcio_gencmd` devices plus host `video` GID; host network | Reads host sysfs and firmware model data. The image includes `vcgencmd` on ARM64 only; the host launcher passes only device nodes that exist and the corresponding numeric GID. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
+| Network Security | Config, transport and identity certificates, individual log file; host network and user namespace | Runs as the mapped non-root host identity with only the required `lite-nas` supplementary GID. Host networking preserves loopback NATS access; firewall observations arrive through authorized NATS subscriptions, so no raw sockets, host interfaces, or extra capabilities are needed. Config and certificates are read-only; only its own log file is writable. |
 | System Service Monitor | Config, transport/auth identities, host `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; host network and user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
 | Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `service-watchdog.log`; host network and user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Host Polkit permits `systemctl start` and `stop` for any syntactically valid `.service` unit; Watchdog's config limits its normal recovery targets. A compromised Watchdog identity could start or stop other services. |
 | Services Manager | Config, transport identity, token-signing certificate, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, Watchdog policy directory read/write, `services-manager.log`; host network and user namespace; `SETUID` and `SETGID` | Authenticated administrator RPCs run as the mapped non-root service account. Host Polkit permits start/stop/restart and grants the broader systemd `manage-unit-files` action to this account, with the related unit-management and daemon-reload implications. The dedicated account's broad systemd capability is a documented compromise-impact tradeoff. |
@@ -355,6 +380,20 @@ host root, while AppArmor limits its UNIX IPC and libqb shared-memory paths.
 No host AIDE or USBGuard package is removed. Docker's `no-new-privileges`
 option must remain unset inside these containers because their fixed
 image-local sudoers rules invoke the required privileged tools.
+
+RBAC also omits Docker's `no-new-privileges` option so its image-local setuid
+`sudo` can perform the host-authorized `-n -ll -U` policy query. The host
+sudoers rule permits that listing operation only; RBAC never executes the
+queried command. The service confirms only exact absolute command-path entries
+listed for root or all run-as users; wildcard, `ALL`, negated, digest, or
+argument-bearing entries fail closed. AppArmor transitions `sudo` into a
+separate profile that can read host identity and sudo policy files but cannot
+read the host-root mount.
+The container drops all capabilities except `SETUID`, `SETGID`, and
+`AUDIT_WRITE`; only the sudo child profile permits their use. It also has a
+read-only root filesystem and read-only host mounts. The systemd unit's
+`NoNewPrivileges=yes` confines the Docker client; it does not set
+no-new-privileges on the daemon-created container.
 
 Service Watchdog and Services Manager use the same short-lived root
 `setpriv` entrypoint and UID/GID transition capabilities, then execute their
@@ -411,6 +450,9 @@ from an older installation may have the wrong owner.
 | Antivirus | `lite-nas-antivirus` | Mapped non-root host identity; its account stays locked on the host, with an image-local PAM account exception and exact-command sudoers rules for ClamAV scans and updater control |
 | Antivirus signature updater | `clamav` | Mapped host ClamAV identity; writes only the host signature database |
 | Auth Service | `lite-nas-auth-service` | Numeric non-root image default; runtime explicitly uses host root for PAM and shadow access |
+| RBAC Service | `lite-nas-rbac` | Primary service group; additional `lite-nas`, `lite-nas-fs-rd`, and `lite-nas-rbac-service` for configuration, read-only host ACL traversal, and transport identity |
+| File Service | `lite-nas-file-service` | Primary service group; additional `lite-nas` and `lite-nas-fs-rd`; the writer helper changes to the RBAC-verified non-root account |
+| Stream Service | `lite-nas-stream-service` | Primary service group; additional `lite-nas` and `lite-nas-fs-rd` for read-only storage traversal |
 | Users Manager | `lite-nas-users-manager` | Numeric non-root image default; runtime explicitly uses host root for PAM and account file updates |
 | System email notifier | `lite-nas-sys-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-operator` |
 | Security email notifier | `lite-nas-sec-email-notifier` | Primary service group; additional `lite-nas` and `lite-nas-security` |
@@ -485,6 +527,12 @@ images.
 Moments model installation also uses a temporary root container to place model
 files, then assigns host ownership and permissions before the service starts.
 The long-running model containers use their dedicated service UIDs.
+
+The Journal Manager image selects classic sudo for its image-local policy and
+calls the validated vacuum entrypoint after the RPC role check. The host
+daily journal vacuum timer keeps applying across the host. Regenerate
+`journal-manager.env` and `journal-manager.passwd` through deployment after
+a cross-host restore so runtime IDs match the new host ACLs.
 
 ## Adding another Dockerized service
 

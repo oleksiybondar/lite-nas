@@ -1,0 +1,138 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-file-service flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/authentication>
+
+  capability setgid,
+  capability setuid,
+
+  /usr/libexec/lite-nas/file-service mr,
+  /etc/lite-nas/file-service.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-file-service/** r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/** r,
+  /var/log/file-service.log rw,
+  /var/lib/lite-nas/file-service/ rw,
+  /var/lib/lite-nas/file-service/** rwk,
+  /run/sudo/ rw,
+  /run/sudo/** rwk,
+  /var/db/sudo/** rwk,
+  /var/lib/sudo/** rwk,
+  /mnt/host/ r,
+  /mnt/host/**/ r,
+  /mnt/host/** r,
+
+  /usr/bin/sudo ix,
+  /usr/lib/cargo/bin/sudo ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /bin/cat ix,
+  /usr/bin/cat ix,
+  /usr/lib/cargo/bin/coreutils/cat ix,
+  /bin/rm Cx -> lite-nas-file-operations,
+  /usr/bin/rm Cx -> lite-nas-file-operations,
+  /usr/bin/gnurm Cx -> lite-nas-file-operations,
+  /bin/mkdir Cx -> lite-nas-file-operations,
+  /usr/bin/mkdir Cx -> lite-nas-file-operations,
+  /bin/rmdir Cx -> lite-nas-file-operations,
+  /usr/bin/rmdir Cx -> lite-nas-file-operations,
+  /usr/lib/cargo/bin/coreutils/mkdir Cx -> lite-nas-file-operations,
+  /usr/lib/cargo/bin/coreutils/rmdir Cx -> lite-nas-file-operations,
+  /usr/libexec/lite-nas/lite-nas-file-writer Cx -> lite-nas-file-writer,
+
+  include if exists <local/lite-nas-file-service>
+}
+
+profile lite-nas-file-operations flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+
+  /bin/rm mr,
+  /usr/bin/rm mr,
+  /usr/bin/gnurm mr,
+  /bin/mkdir mr,
+  /usr/bin/mkdir mr,
+  /bin/rmdir mr,
+  /usr/bin/rmdir mr,
+  /usr/lib/cargo/bin/coreutils/mkdir mr,
+  /usr/lib/cargo/bin/coreutils/rmdir mr,
+  /mnt/host/ r,
+  /mnt/host/*/ rw,
+  /mnt/host/*/** rwk,
+  deny /mnt/host/boot/ w,
+  deny /mnt/host/boot/** w,
+  deny /mnt/host/bin/ w,
+  deny /mnt/host/bin/** w,
+  deny /mnt/host/dev/ w,
+  deny /mnt/host/dev/** w,
+  deny /mnt/host/etc/ w,
+  deny /mnt/host/etc/** w,
+  deny /mnt/host/lib/ w,
+  deny /mnt/host/lib/** w,
+  deny /mnt/host/lib64/ w,
+  deny /mnt/host/lib64/** w,
+  deny /mnt/host/proc/ w,
+  deny /mnt/host/proc/** w,
+  deny /mnt/host/root/ w,
+  deny /mnt/host/root/** w,
+  deny /mnt/host/run/ w,
+  deny /mnt/host/run/** w,
+  deny /mnt/host/sbin/ w,
+  deny /mnt/host/sbin/** w,
+  deny /mnt/host/sys/ w,
+  deny /mnt/host/sys/** w,
+  deny /mnt/host/usr/ w,
+  deny /mnt/host/usr/** w,
+  deny /mnt/host/var/lib/ w,
+  deny /mnt/host/var/lib/** w,
+  include if exists <local/lite-nas-file-service-operations>
+}
+
+profile lite-nas-file-writer flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  /usr/libexec/lite-nas/lite-nas-file-writer mr,
+  /dev/stdin r,
+  /dev/stdout w,
+  /dev/stderr w,
+  /mnt/host/ r,
+  /mnt/host/*/ rw,
+  /mnt/host/*/** rwk,
+  deny /mnt/host/boot/ w,
+  deny /mnt/host/boot/** w,
+  deny /mnt/host/bin/ w,
+  deny /mnt/host/bin/** w,
+  deny /mnt/host/dev/ w,
+  deny /mnt/host/dev/** w,
+  deny /mnt/host/etc/ w,
+  deny /mnt/host/etc/** w,
+  deny /mnt/host/lib/ w,
+  deny /mnt/host/lib/** w,
+  deny /mnt/host/lib64/ w,
+  deny /mnt/host/lib64/** w,
+  deny /mnt/host/proc/ w,
+  deny /mnt/host/proc/** w,
+  deny /mnt/host/root/ w,
+  deny /mnt/host/root/** w,
+  deny /mnt/host/run/ w,
+  deny /mnt/host/run/** w,
+  deny /mnt/host/sbin/ w,
+  deny /mnt/host/sbin/** w,
+  deny /mnt/host/sys/ w,
+  deny /mnt/host/sys/** w,
+  deny /mnt/host/usr/ w,
+  deny /mnt/host/usr/** w,
+  deny /mnt/host/var/lib/ w,
+  deny /mnt/host/var/lib/** w,
+  include if exists <local/lite-nas-file-service-writer>
+}

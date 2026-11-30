@@ -168,3 +168,39 @@ func TestDeniedPathsCoverMutations(t *testing.T) {
 		})
 	}
 }
+
+func TestNewPolicyResolvesWriteRootThroughHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	prefix := t.TempDir()
+	writeRoot := filepath.Join(prefix, "home", "alice", "media")
+	if err := os.MkdirAll(writeRoot, 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	policy, err := NewPolicy([]string{"/home/alice/media"}, nil, ReadRules{HostPrefix: prefix})
+	if err != nil {
+		t.Fatalf("NewPolicy() error = %v", err)
+	}
+	if err := policy.AllowMutation("/home/alice/media/video.mp4"); err != nil {
+		t.Fatalf("AllowMutation() error = %v", err)
+	}
+}
+
+func TestNewPolicyKeepsReadRootInHostNamespace(t *testing.T) {
+	t.Parallel()
+
+	prefix := t.TempDir()
+	readRoot := filepath.Join(prefix, "home")
+	if err := os.MkdirAll(readRoot, 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	policy, err := NewPolicy([]string{"/home"}, nil, ReadRules{
+		ReadRoots: []string{"/home"}, HostPrefix: prefix,
+	})
+	if err != nil {
+		t.Fatalf("NewPolicy() error = %v", err)
+	}
+	if len(policy.readRoots) != 1 || policy.readRoots[0] != "/home" {
+		t.Fatalf("read roots = %v, want [/home]", policy.readRoots)
+	}
+}

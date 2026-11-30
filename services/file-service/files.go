@@ -102,7 +102,7 @@ func (s *fileService) resolveReadScope(writer http.ResponseWriter, request *http
 		writeError(writer, http.StatusBadRequest, "invalid_path")
 		return "", filesystem.ReadScope{}, false
 	}
-	resolved, err := fileaccess.ResolveExisting(requested)
+	resolved, err := s.resolveExisting(requested)
 	if err != nil {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return "", filesystem.ReadScope{}, false
@@ -136,7 +136,12 @@ func (s *fileService) download(writer http.ResponseWriter, request *http.Request
 		decisionError(writer, err)
 		return
 	}
-	info, err := os.Stat(resolved)
+	storagePath, err := s.storagePath(resolved)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return
+	}
+	info, err := os.Stat(storagePath)
 	if err != nil || !info.Mode().IsRegular() {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return
@@ -203,7 +208,7 @@ func (s *fileService) download(writer http.ResponseWriter, request *http.Request
 	writer.Header().Set("Accept-Ranges", "bytes")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	writer.Header().Set("Content-Length", strconv.FormatInt(length, 10))
-	writer.Header().Set("Content-Type", safeContentType(resolved, attachment))
+	writer.Header().Set("Content-Type", s.safeContentType(resolved, attachment))
 	disposition := "inline"
 	if attachment || writer.Header().Get("Content-Type") == "application/octet-stream" {
 		disposition = "attachment"
@@ -232,11 +237,25 @@ func parseRange(header string, size int64) (int64, int64, bool, error) {
 
 // safeContentType permits a small passive inline set and attaches everything else.
 func safeContentType(path string, attachment bool) string {
+	return safeContentTypeAt(path, path, attachment)
+}
+
+// safeContentType resolves avatar bytes through the mapped host mount without changing host metadata.
+func (s *fileService) safeContentType(path string, attachment bool) string {
+	storagePath, err := s.storagePath(path)
+	if err != nil {
+		return "application/octet-stream"
+	}
+	return safeContentTypeAt(path, storagePath, attachment)
+}
+
+// safeContentTypeAt separates the public path used for metadata from the path used for host I/O.
+func safeContentTypeAt(path, storagePath string, attachment bool) string {
 	if attachment {
 		return "application/octet-stream"
 	}
 	if filepath.Base(path) == "avatar.image" && filepath.Base(filepath.Dir(path)) == profileDirectoryName {
-		file, err := os.Open(path)
+		file, err := os.Open(storagePath)
 		if err == nil {
 			defer file.Close()
 			var signature [512]byte
@@ -357,7 +376,11 @@ func (s *fileService) list(writer http.ResponseWriter, request *http.Request, su
 	filesOnly := request.URL.Query().Has("files-only")
 	var visit func(string) error
 	visit = func(directory string) error {
-		entries, err := os.ReadDir(directory)
+		storageDirectory, err := s.storagePath(directory)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(storageDirectory)
 		if err != nil {
 			return err
 		}
@@ -413,12 +436,17 @@ func (s *fileService) deleteFile(writer http.ResponseWriter, request *http.Reque
 		writeError(writer, http.StatusBadRequest, "invalid_path")
 		return
 	}
-	requestedInfo, err := os.Lstat(requested)
+	storageRequested, err := s.storagePath(requested)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_path")
+		return
+	}
+	requestedInfo, err := os.Lstat(storageRequested)
 	if err == nil && requestedInfo.Mode()&os.ModeSymlink != 0 {
 		writeError(writer, http.StatusBadRequest, "unsupported_target")
 		return
 	}
-	resolved, err := fileaccess.ResolveExisting(requested)
+	resolved, err := s.resolveExisting(requested)
 	if err != nil {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return
@@ -431,7 +459,12 @@ func (s *fileService) deleteFile(writer http.ResponseWriter, request *http.Reque
 		decisionError(writer, err)
 		return
 	}
-	info, err := os.Lstat(resolved)
+	storageResolved, err := s.storagePath(resolved)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return
+	}
+	info, err := os.Lstat(storageResolved)
 	if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
 		writeError(writer, http.StatusBadRequest, "unsupported_target")
 		return

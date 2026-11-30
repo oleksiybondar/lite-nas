@@ -52,9 +52,9 @@ does not promise browser decoding.
 HEIC/HEIF stills use `GET /s/preview/<absolute-host-path>` for a JPEG browser
 preview. The same Auth, RBAC, path, and inode checks run for every request.
 The original HEIC remains available through File Service for downloading.
-The host `heif-dec` tool with its libde265 plugin composes tiled HEIC images;
+The container image's `heif-dec` tool with its libde265 plugin composes tiled HEIC images;
 conversion writes to a private 64 MiB tmpfs and removes the JPEG after the
-response. The Debian package and local runtime installer include both packages.
+response. The Stream Service image supplies both the decoder and plugin.
 
 Moments derives these routes from its `/f/` file URL in `StreamContext` and
 loads them through standard HTML5 media elements. It displays HEIC/HEIF wall
@@ -68,7 +68,7 @@ three one-second H.264 frames. This is a static video: these HEIC files contain
 no motion frames, and the service cannot reconstruct Live Photo motion without
 a separate movie component. A HEIC video conversion accepts `start=0` only.
 
-The host `/usr/bin/ffmpeg` supplies codecs through the OS package manager.
+The Stream Service image supplies `/usr/bin/ffmpeg` and its codecs.
 The verified Unix user's helper opens the approved inode and gives ffmpeg a
 seekable descriptor for source video. It writes its MP4 to the HTTP response
 through memory pipes. Video sources do not create a temporary media file;
@@ -100,5 +100,9 @@ ACL-capable pool. Existing Unix mode and traversal rights may still allow reads
 without that grant; private paths on an ACL-disabled pool remain inaccessible
 to this non-root service.
 
-Local deployment runs `scripts/install-runtime-dependencies.sh`, which installs
-ffmpeg if missing. The single `lite-nas` Debian package depends on ffmpeg.
+Local and Debian deployment install the Stream Service image, which contains
+FFmpeg, libx264, `heif-dec`, and libde265. These are not host runtime
+dependencies. The service config sets `host_prefix=/mnt/host` in the container;
+host-absolute paths remain the authorization and API paths, and filesystem
+operations use their mapped container paths through a recursively read-only
+host-root bind.

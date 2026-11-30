@@ -22,14 +22,19 @@
   per source, destination, and port, including repeated attempts to one port.
   Alert at the configured threshold with a separate cooldown. This is a
   connection pressure signal, not proof of an application login attack.
-- **network-security/IR-001 — Runtime integration:** Deploy Network Security as
-  a dedicated unprivileged systemd user with its AppArmor profile enforced.
-  Give it only the NATS subscriptions for firewall attempts and network
-  snapshots, and the publish and reply subjects needed for authentication and
-  security alerts. Service Watchdog protects and may restart its unit.
+- **network-security/IR-001 — Runtime integration:** Deploy Network Security in
+  a Stage 0-based image as a dedicated non-root host identity, with no Linux
+  capabilities, a read-only container root, and its AppArmor profile enforced.
+  Host networking is used to reach loopback NATS; firewall observations arrive
+  through the authorized NATS subscription, so the container needs no raw
+  socket, host-interface, or packet-capture access. Give it only the NATS
+  subscriptions for firewall attempts and network snapshots, and the publish
+  and reply subjects needed for authentication and security alerts. Service
+  Watchdog protects and may restart its unit.
 - **network-security/IR-002 — Configuration recovery:** Include the service
-  configuration, systemd unit, AppArmor profile, NATS authorization, and
-  transport and identity certificates in the existing backup specifications.
+  configuration, generated host UID/GID environment, systemd unit, AppArmor
+  profile, NATS authorization, and transport and identity certificates in the
+  existing backup specifications.
 
 ## Software requirements
 

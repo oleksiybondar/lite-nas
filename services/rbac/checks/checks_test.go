@@ -49,7 +49,11 @@ func TestCanSudoExecReturnsTrueOnSuccess(t *testing.T) {
 	t.Parallel()
 
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "--", "/usr/bin/zfs"}},
+		scriptedCall{
+			name:   "sudo",
+			args:   []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"},
+			output: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/usr/bin/zfs\n",
+		},
 	))
 
 	assertCanSudoExecAllowed(t, runner, true)
@@ -59,7 +63,7 @@ func TestCanSudoExecReturnsFalseOnExitError(t *testing.T) {
 	t.Parallel()
 
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "--", "/usr/bin/zfs"}, err: &exec.ExitError{}},
+		scriptedCall{name: "sudo", args: []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"}, err: &exec.ExitError{}},
 	))
 
 	assertCanSudoExecAllowed(t, runner, false)
@@ -70,10 +74,83 @@ func TestCanSudoExecReturnsErrorOnRunnerFailure(t *testing.T) {
 
 	wantErr := errors.New("runner unavailable")
 	runner := newScriptedRunner(append(identityCalls("1002", "testuser", "testgroup", "testgroup wheel"),
-		scriptedCall{name: "sudo", args: []string{"-n", "-l", "-U", "testuser", "--", "/usr/bin/zfs"}, err: wantErr},
+		scriptedCall{name: "sudo", args: []string{"-n", "--", "/usr/bin/sudo", "-n", "-ll", "-U", "testuser"}, err: wantErr},
 	))
 
 	assertCanSudoExecFails(t, runner)
+}
+
+func TestSudoListingAllowsExactRootCommandPath(t *testing.T) {
+	t.Parallel()
+
+	listing := `User alice may run the following commands:
+
+Sudoers entry: /etc/sudoers
+    RunAsUsers: root
+    Options: !authenticate
+    Commands:
+	/usr/bin/zfs
+	/usr/bin/chown
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || !allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want allow", allowed, err)
+	}
+}
+
+func TestSudoListingRejectsUnsupportedCommandForms(t *testing.T) {
+	t.Parallel()
+
+	unsupportedEntries := []string{
+		"ALL",
+		"!/usr/bin/zfs",
+		"/usr/bin/*",
+		"/usr/bin/zfs --help",
+		"sha256:0123456789abcdef /usr/bin/zfs",
+	}
+	for _, entry := range unsupportedEntries {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+
+			listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: root
+    Commands:
+	/usr/bin/zfs
+	` + entry + "\n"
+			allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+			if err != nil || allowed {
+				t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+			}
+		})
+	}
+}
+
+func TestSudoListingRejectsCommandWithNonRootRunAs(t *testing.T) {
+	t.Parallel()
+
+	listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: alice
+    Commands:
+	/usr/bin/zfs
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+	}
+}
+
+func TestSudoListingRejectsNegatedRootRunAs(t *testing.T) {
+	t.Parallel()
+
+	listing := `Sudoers entry: /etc/sudoers
+    RunAsUsers: ALL, !root
+    Commands:
+	/usr/bin/zfs
+`
+	allowed, err := sudoListingAllowsExactCommand(listing, "/usr/bin/zfs")
+	if err != nil || allowed {
+		t.Fatalf("sudoListingAllowsExactCommand() = %v, %v; want deny", allowed, err)
+	}
 }
 
 func TestSharedParseACLDataParsesNamedEntriesAndMask(t *testing.T) {

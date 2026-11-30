@@ -155,6 +155,76 @@ deploy.securityMonitor.deployAntivirus() {
 	log.info "Skipping antivirus enable/start."
 }
 
+deploy.securityMonitor.deployNetworkSecurity() {
+	local source_binary="$1"
+	local should_start="${2:-1}"
+	local image_archive="${3:-${LITE_NAS_NETWORK_SECURITY_IMAGE_ARCHIVE:-}}"
+	local user=lite-nas-network-security
+	local image="${LITE_NAS_NETWORK_SECURITY_IMAGE:-lite-nas/network-security:local}"
+	local config_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/network-security.conf"
+	local config_target=/etc/lite-nas/network-security.conf
+	local unit_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-network-security.service"
+	local rule_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d/network-security.json"
+	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/lite-nas-network-security"
+	local log_file=/var/log/lite-nas/network-security.log
+
+	deploy.securityMonitor.requireTools || return 1
+	deploy.containerizedGoService.requireTools || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] &&
+		[ ! -f "$source_binary" ] && [ -z "$image_archive" ]; then
+		log.error "Missing network-security binary or image archive."
+		return 1
+	fi
+	if [ ! -f "$config_source" ] || [ ! -f "$unit_source" ] ||
+		[ ! -f "$rule_source" ] || [ ! -f "$profile_source" ]; then
+		log.error "Missing Network Security configuration, unit, profile, or Log Analysis rule."
+		return 1
+	fi
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] &&
+		deploy.hasUsableSystemd &&
+		systemctl cat lite-nas-network-security.service >/dev/null 2>&1; then
+		systemctl stop lite-nas-network-security.service || return 1
+	fi
+
+	deploy.securityMonitor.ensureGroup lite-nas
+	deploy.securityMonitor.ensureGroup "$user"
+	deploy.securityMonitor.ensureGroup lite-nas-security
+	if ! id "$user" >/dev/null 2>&1; then
+		useradd --system --no-create-home --home-dir /nonexistent \
+			--shell /usr/sbin/nologin --gid "$user" \
+			--groups "lite-nas,lite-nas-security" "$user" || return 1
+	else
+		usermod --gid "$user" --append --groups "lite-nas,lite-nas-security" "$user" || return 1
+	fi
+
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user" || return 1
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
+	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
+	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
+		/var/log/network-security.log /var/log/lite-nas/network-security.log || return 1
+	deploy.containerizedGoService.prepareLogTarget \
+		"$user" "$user" /var/log/lite-nas "$log_file" || return 1
+	deploy.containerizedGoService.installEnvironment \
+		"$user" "$user" /etc/lite-nas/network-security.env NETWORK_SECURITY "$image" lite-nas || return 1
+	deploy.containerizedGoService.installImage "$source_binary" "$image" \
+		"$LITE_NAS_REPO_ROOT/docker/network-security/Dockerfile" network-security "$image_archive" || return 1
+	deploy.containerizedGoService.removeLegacyProfile \
+		/etc/apparmor.d/usr.libexec.lite-nas.network-security \
+		/usr/libexec/lite-nas/network-security || return 1
+	deploy.containerizedGoService.installProfile lite-nas-network-security || return 1
+	deploy.containerizedGoService.removeHostBinary /usr/libexec/lite-nas/network-security || return 1
+	install -D -m 0644 "$unit_source" /etc/systemd/system/lite-nas-network-security.service || return 1
+	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1
+
+	if [ "$should_start" = "1" ]; then
+		deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
+		deploy.enableAndRefreshService lite-nas-network-security.service
+		return 0
+	fi
+	log.info "Skipping network-security enable/start."
+}
+
 deploy.securityMonitor.deploy() {
 	local name="$1"
 	local source_binary="$2"
@@ -178,6 +248,11 @@ deploy.securityMonitor.deploy() {
 
 	if [ "$name" = "antivirus" ]; then
 		deploy.securityMonitor.deployAntivirus "$source_binary" "$should_start"
+		return $?
+	fi
+	if [ "$name" = "network-security" ]; then
+		deploy.securityMonitor.deployNetworkSecurity \
+			"$source_binary" "$should_start" "${4:-${LITE_NAS_NETWORK_SECURITY_IMAGE_ARCHIVE:-}}"
 		return $?
 	fi
 

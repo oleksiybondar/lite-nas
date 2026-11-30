@@ -4,7 +4,7 @@ DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 
-# Both manager entrypoints pass one fixed service name, not request data.
+# The host manager entrypoint passes a fixed service name.
 deploy.hostManager.requireTools() {
 	local tool
 	for tool in getent groupadd id useradd usermod install chmod realpath systemctl visudo apparmor_parser mktemp rm; do
@@ -42,7 +42,7 @@ deploy.hostManager.deploy() {
 	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.$name"
 
 	case "$name" in
-	session-manager | journal-manager) ;;
+	session-manager) ;;
 	*)
 		log.error "Unknown host manager: $name"
 		return 2

@@ -61,3 +61,35 @@ func TestHostPathKeepsAbsoluteSourceUnderPrefix(t *testing.T) {
 		t.Fatalf("HostPath() = %q, want /mnt/host/sys/block", got)
 	}
 }
+
+func TestHostPathFromRestoresHostPath(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.HostPathFrom("/mnt/host", "/mnt/host/home/alice/photo.jpg")
+	if err != nil {
+		t.Fatalf("HostPathFrom() error = %v", err)
+	}
+	if got != "/home/alice/photo.jpg" {
+		t.Fatalf("HostPathFrom() = %q, want /home/alice/photo.jpg", got)
+	}
+}
+
+func TestHostPathFromAcceptsHostRoot(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.HostPathFrom("/mnt/host", "/mnt/host")
+	if err != nil {
+		t.Fatalf("HostPathFrom() error = %v", err)
+	}
+	if got != "/" {
+		t.Fatalf("HostPathFrom() = %q, want /", got)
+	}
+}
+
+func TestHostPathFromRejectsSiblingPath(t *testing.T) {
+	t.Parallel()
+
+	if _, err := config.HostPathFrom("/mnt/host", "/mnt/hostile/home/alice"); err == nil {
+		t.Fatal("HostPathFrom() accepted a sibling path outside host_prefix")
+	}
+}

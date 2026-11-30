@@ -7,10 +7,10 @@ source "$ENTRYPOINT_DIR/deploy/lite-nas.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/entrypoint.sh"
 # shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
+source "$ENTRYPOINT_DIR/deploy/journal-manager.sh"
 
 deploy.entrypoint.run \
 	"scripts/deploy-journal-manager.sh" "1" "journal-manager" \
-	"build-journal-manager-binary.sh" "deploy.hostManager.requireTools" \
-	"deploy.hostManager.deploy" "Deploying journal-manager service" \
+	"build-journal-manager-binary.sh" "deploy.journalManager.requireTools" \
+	"deploy.journalManager.deploy" "Deploying journal-manager service" \
 	"journal-manager deployment completed." "$@"

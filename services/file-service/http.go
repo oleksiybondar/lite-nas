@@ -40,8 +40,10 @@ func newFileService(cfg serviceConfig, policy filesystem.Policy, auth *fileacces
 	service := &fileService{
 		cfg: cfg, policy: policy, auth: auth, store: store,
 		ranges: newRangeLimiter(16), window: &chunkWindow{},
-		writerCommand: invokeWriter, userCommand: runUserCommand, readerCommand: openCat,
 	}
+	service.writerCommand = service.invokeMappedWriter
+	service.userCommand = service.runMappedUserCommand
+	service.readerCommand = service.openMappedCat
 	service.jobs = newOperationManager(service)
 	return service, nil
 }
@@ -64,7 +66,7 @@ func (s *fileService) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			writeError(writer, http.StatusForbidden, "forbidden")
 			return
 		}
-		resolved, err := fileaccess.ResolveExisting(sourcePath)
+		resolved, err := s.resolveExisting(sourcePath)
 		if err != nil {
 			writeError(writer, http.StatusNotFound, "not_found")
 			return

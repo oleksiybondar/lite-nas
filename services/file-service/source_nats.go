@@ -49,7 +49,7 @@ func (s *fileService) registerSourceReadRPC(server messaging.Server) error {
 func (s *fileService) readSourceChunk(ctx context.Context, request filescontract.SourceReadRequest) (filescontract.SourceReadResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	resolved, err := fileaccess.ResolveExisting(request.Path)
+	resolved, err := s.resolveExisting(request.Path)
 	if err != nil {
 		return filescontract.SourceReadResponse{}, errors.New("caption source unavailable")
 	}
@@ -73,14 +73,18 @@ func (s *fileService) readSourceChunk(ctx context.Context, request filescontract
 		}
 		return filescontract.SourceReadResponse{}, errors.New("caption authorization unavailable")
 	}
-	info, err := os.Stat(resolved)
+	storagePath, err := s.storagePath(resolved)
+	if err != nil {
+		return filescontract.SourceReadResponse{}, errors.New("caption source unavailable")
+	}
+	info, err := os.Stat(storagePath)
 	if err != nil || !info.Mode().IsRegular() || (!request.MetadataOnly && request.Offset >= info.Size()) {
 		return filescontract.SourceReadResponse{}, errors.New("caption source unavailable")
 	}
 	device, inode := fileIdentity(info)
 	result := filescontract.SourceReadResponse{
 		Size: info.Size(), Identity: fmt.Sprintf("%x-%x-%x-%x", device, inode, info.Size(), info.ModTime().UnixNano()),
-		ContentType: safeContentType(resolved, false),
+		ContentType: s.safeContentType(resolved, false),
 	}
 	if request.MetadataOnly {
 		return result, nil
@@ -101,7 +105,7 @@ func (s *fileService) readSourceChunk(ctx context.Context, request filescontract
 	if _, err := io.ReadFull(stream, data); err != nil {
 		return filescontract.SourceReadResponse{}, errors.New("caption source unavailable")
 	}
-	after, err := os.Stat(resolved)
+	after, err := os.Stat(storagePath)
 	if err != nil || !after.Mode().IsRegular() || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
 		return filescontract.SourceReadResponse{}, errors.New("caption source changed during read")
 	}

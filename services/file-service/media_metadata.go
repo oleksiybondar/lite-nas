@@ -35,7 +35,12 @@ func (s *fileService) mediaMetadataResource(writer http.ResponseWriter, request 
 		decisionError(writer, err)
 		return
 	}
-	info, err := os.Stat(resolved)
+	storagePath, err := s.storagePath(resolved)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return
+	}
+	info, err := os.Stat(storagePath)
 	if err != nil || !info.Mode().IsRegular() {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return
@@ -55,7 +60,7 @@ func (s *fileService) mediaMetadataResource(writer http.ResponseWriter, request 
 		}
 		data = readData
 	}
-	result := mediametadata.Extract(resolved, safeContentType(resolved, false), data)
+	result := mediametadata.Extract(resolved, s.safeContentType(resolved, false), data)
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "private, no-store")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")

@@ -1,3 +1,4 @@
+import { PagedLogEntries } from "@components/logging/LogEntriesTable";
 import { useApi } from "@hooks/useApi";
 import { useRbac } from "@hooks/useRbac";
 import { useLanguage } from "@lite-nas/language";
@@ -13,7 +14,6 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { JournalEntryRow } from "@pages/JournalPage/JournalEntryRow";
 import type { JournalEntry } from "@schemas/management/journal";
 import {
   journalQuerySchema,
@@ -24,6 +24,8 @@ import {
 } from "@schemas/management/journal";
 import type { ReactElement } from "react";
 import { useState } from "react";
+import { journalLogEntry } from "./helpers";
+import { JournalUnitBrowser } from "./JournalUnitBrowser";
 
 /** Converts a browser local date-time input into an absolute UTC filter. */
 const utcTime = (value: string): string => (value ? new Date(value).toISOString() : "");
@@ -129,6 +131,7 @@ export const JournalPage = (): ReactElement | null => {
   return (
     <Stack data-testid="journal-page" spacing={3}>
       <Typography variant="h1">{getLabel("navigation.Journal")}</Typography>
+      <JournalUnitBrowser />
       <Paper sx={{ p: 3 }}>
         <Stack spacing={2}>
           <Typography>{getLabel("admin.journal.summary")}</Typography>
@@ -141,7 +144,7 @@ export const JournalPage = (): ReactElement | null => {
                 void load(false);
               }}
             >
-              {getLabel("admin.journal.browse")}
+              {getLabel("admin.journal.globalQuery")}
             </Button>
             <Button
               data-testid="journal-vacuum"
@@ -160,7 +163,7 @@ export const JournalPage = (): ReactElement | null => {
         fullWidth
         maxWidth="lg"
       >
-        <DialogTitle>{getLabel("admin.journal.browse")}</DialogTitle>
+        <DialogTitle>{getLabel("admin.journal.globalQuery")}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Stack direction={{ xs: "column", md: "row" }} spacing={1}>
@@ -227,9 +230,13 @@ export const JournalPage = (): ReactElement | null => {
             {!loading && !error && entries.length === 0 && (
               <Typography>{getLabel("admin.journal.empty")}</Typography>
             )}
-            {entries.map((entry) => (
-              <JournalEntryRow key={entry.cursor} entry={entry} search={search} />
-            ))}
+            {entries.length > 0 && (
+              <PagedLogEntries
+                entries={entries.map((entry) => journalLogEntry(entry, getLabel))}
+                name="journal"
+                search={search}
+              />
+            )}
             {hasMore && (
               <Button
                 data-testid="journal-load-more"

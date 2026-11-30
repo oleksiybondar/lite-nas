@@ -859,19 +859,17 @@ access required to perform its service role.
   files and replacements; the old destination's metadata is not preserved.
 - Required storage and temporary upload permissions are documented and
   installed through LiteNAS deployment/package configuration.
-- The File Service AppArmor profile is packaged as
-  `configs/etc/apparmor.d/usr.libexec.lite-nas.file-service`, attaches to
-  `/usr/libexec/lite-nas/file-service`, and is installed, validated, and loaded
-  in enforce mode by local deployment and Debian install/upgrade flows through
-  the repository's managed AppArmor profile loader.
-  The profile limits access to the service's configured logs, certificates,
-  tmpfs and durable staging, and host file paths needed for authorized
-  operations. Fixed user-scoped remove and directory commands use a confined
-  child profile; the writer has its own enforce-mode profile at
-  `configs/etc/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer` and the
-  transition through `sudo` must keep it confined. The service invokes only
-  fixed commands as the verified non-root Unix user, without a shell; a
-  restricted sudoers rule is not a substitute for path and policy checks.
+- File Service and its writer helper are installed in the
+  `lite-nas/file-service` image; their executables MUST NOT be installed on the
+  host. The container AppArmor policy at
+  `configs/etc/apparmor.d/lite-nas-file-service` is installed and loaded in
+  enforce mode by local deployment and Debian install/upgrade flows. It
+  confines the service, fixed user-scoped commands, and writer helper as
+  separate profiles while granting access only to mounted configuration,
+  credentials, logs, staging data, and the host paths needed for authorized
+  operations. The service invokes fixed commands as the verified non-root Unix
+  user, without a shell; restricted sudoers rules do not replace path and
+  policy checks.
 - Deployment provides a 64 MiB bounded tmpfs available only to the service
   account, with 4 MiB reserved for metadata working files and 60 MiB for
   incoming chunk buffers. Use size-limited `tmpfs` rather than unbounded
@@ -903,8 +901,9 @@ Debian-package workflows.
 
 - Dedicated build, deploy, and test scripts follow existing repository
   conventions and are included in aggregate local workflows.
-- Debian package build includes the service binary, config, systemd unit,
-  AppArmor policy, and required runtime assets.
+- Debian package build includes the final service image archive, config,
+  systemd unit, AppArmor policy, and required runtime assets; the service and
+  writer executables are build inputs only and are not installed on the host.
 - Local deployment and Debian install/upgrade flows create the service account
   and read group and install the restricted user-scoped execution policy
   idempotently. Provision existing storage and newly created ZFS mounts with
@@ -913,10 +912,10 @@ Debian-package workflows.
   before profile writes are expected to create `.lite-nas`.
 - Package and install validation verify that the File Service AppArmor profile
   is installed and loaded in enforce mode.
-- The package includes the root-owned `lite-nas-file-writer` executable,
-  restricted sudoers configuration, and separate AppArmor policy. The writer
-  is a short-lived application with no service/socket unit; the HTTP File
-  Service remains non-root.
+- The final File Service image includes `lite-nas-file-writer`. The container
+  runs with the host-mapped non-root service identity; a narrow sudoers rule
+  permits only the writer's verified non-root execution alongside the fixed
+  file commands. The writer has no separate host service or socket unit.
 - Package analysis, contents validation, PR install validation, and supported
   architecture release workflows include the service.
 - The service remains part of the existing single LiteNAS package.

@@ -193,7 +193,7 @@ func (s *fileService) createDirectory(writer http.ResponseWriter, request *http.
 		writeError(writer, http.StatusBadRequest, "invalid_path")
 		return
 	}
-	path, err := resolveNewDirectory(input.Path)
+	path, err := s.resolveNewDirectory(input.Path)
 	if err != nil {
 		writeError(writer, http.StatusConflict, "invalid_destination")
 		return
@@ -216,26 +216,36 @@ func (s *fileService) createTransfer(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusBadRequest, "invalid_path")
 		return
 	}
-	requestedInfo, err := os.Lstat(input.Source)
+	storageSource, err := s.storagePath(input.Source)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_path")
+		return
+	}
+	requestedInfo, err := os.Lstat(storageSource)
 	if err == nil && requestedInfo.Mode()&os.ModeSymlink != 0 {
 		writeError(writer, http.StatusBadRequest, "unsupported_target")
 		return
 	}
-	source, err := fileaccess.ResolveExisting(input.Source)
+	source, err := s.resolveExisting(input.Source)
 	if err != nil {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return
 	}
-	info, err := os.Lstat(source)
+	storageSource, err = s.storagePath(source)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return
+	}
+	info, err := os.Lstat(storageSource)
 	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
 		writeError(writer, http.StatusBadRequest, "unsupported_target")
 		return
 	}
 	var destination string
 	if info.IsDir() {
-		destination, err = resolveNewDirectory(input.Destination)
+		destination, err = s.resolveNewDirectory(input.Destination)
 	} else {
-		destination, err = fileaccess.ResolveNewFile(input.Destination)
+		destination, err = s.resolveNewFile(input.Destination)
 	}
 	if err != nil {
 		writeError(writer, http.StatusConflict, "invalid_destination")
@@ -315,7 +325,11 @@ func (s *fileService) allowDestination(ctx context.Context, subject fileaccess.S
 	if err := s.policy.AllowSubject(path, subject.Groups); err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
+	storagePath, err := s.storagePath(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(storagePath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -368,33 +382,41 @@ func (s *fileService) runOperation(ctx context.Context, job *operationJob, updat
 			return err
 		}
 	}
-	err := filepath.WalkDir(job.source, func(path string, entry os.DirEntry, walkErr error) error {
+	storageSource, err := s.storagePath(job.source)
+	if err != nil {
+		return err
+	}
+	err = filepath.WalkDir(storageSource, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.Type()&os.ModeSymlink != 0 || (!entry.IsDir() && !entry.Type().IsRegular()) {
 			return fileaccess.ErrInvalidPath
 		}
+		hostPath, err := s.hostPath(path)
+		if err != nil {
+			return err
+		}
 		if job.kind != "delete" {
-			if entry.IsDir() && !scope.AllowsDirectory(path) || entry.Type().IsRegular() && !scope.AllowsFile(path) {
+			if entry.IsDir() && !scope.AllowsDirectory(hostPath) || entry.Type().IsRegular() && !scope.AllowsFile(hostPath) {
 				return fileaccess.ErrDenied
 			}
-			if err := s.authorizeRead(ctx, job.subject, path); err != nil {
+			if err := s.authorizeRead(ctx, job.subject, hostPath); err != nil {
 				return err
 			}
 		}
 		if job.kind == "move" || job.kind == "delete" {
-			if err := s.policy.AllowSubject(path, job.subject.Groups); err != nil {
+			if err := s.policy.AllowSubject(hostPath, job.subject.Groups); err != nil {
 				return err
 			}
-			if err := s.policy.AllowMutation(path); err != nil {
+			if err := s.policy.AllowMutation(hostPath); err != nil {
 				return err
 			}
-			if err := s.auth.Operation(ctx, job.subject, path, rbaccontract.PathOperationDelete); err != nil {
+			if err := s.auth.Operation(ctx, job.subject, hostPath, rbaccontract.PathOperationDelete); err != nil {
 				return err
 			}
 		}
-		relative, err := filepath.Rel(job.source, path)
+		relative, err := filepath.Rel(job.source, hostPath)
 		if err != nil {
 			return err
 		}
@@ -402,7 +424,7 @@ func (s *fileService) runOperation(ctx context.Context, job *operationJob, updat
 		if err != nil {
 			return err
 		}
-		entries = append(entries, operationEntry{path: path, relative: relative, directory: entry.IsDir(), size: info.Size()})
+		entries = append(entries, operationEntry{path: hostPath, relative: relative, directory: entry.IsDir(), size: info.Size()})
 		return nil
 	})
 	if err != nil {
@@ -428,20 +450,24 @@ func (s *fileService) runOperation(ctx context.Context, job *operationJob, updat
 				target = filepath.Join(target, entry.relative)
 			}
 			if entry.directory {
-				resolved, err := resolveNewDirectory(target)
+				resolved, err := s.resolveNewDirectory(target)
 				if err != nil {
 					return err
 				}
 				if err := s.allowDestination(ctx, job.subject, resolved, true); err != nil {
 					return err
 				}
-				if _, err := os.Lstat(resolved); errors.Is(err, os.ErrNotExist) {
+				storageTarget, err := s.storagePath(resolved)
+				if err != nil {
+					return err
+				}
+				if _, err := os.Lstat(storageTarget); errors.Is(err, os.ErrNotExist) {
 					if err := s.userCommand(ctx, job.subject, "/bin/mkdir", s.policy.DirectoryMode(resolved, false), resolved); err != nil {
 						return err
 					}
 				}
 			} else {
-				resolved, err := fileaccess.ResolveNewFile(target)
+				resolved, err := s.resolveNewFile(target)
 				if err != nil {
 					return err
 				}
@@ -493,7 +519,11 @@ func (s *fileService) copyFile(ctx context.Context, job *operationJob, source, d
 		}
 		s.store.mu.Unlock()
 	}()
-	info, err := os.Lstat(destination)
+	storageDestination, err := s.storagePath(destination)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(storageDestination)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

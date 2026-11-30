@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"lite-nas/shared/config"
 	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/roleauth"
 )
@@ -30,6 +31,10 @@ func (p Policy) ReadScope(groups []string) (ReadScope, error) {
 	if err != nil {
 		return ReadScope{}, err
 	}
+	zfsRoots, err = hostZFSRoots(p.hostPrefix, zfsRoots)
+	if err != nil {
+		return ReadScope{}, err
+	}
 	roots := make([]string, 0, len(p.readRoots)+len(p.writeRoots)+len(zfsRoots))
 	for _, root := range append(append(append([]string{}, p.readRoots...), p.writeRoots...), zfsRoots...) {
 		if root == "/" {
@@ -38,6 +43,19 @@ func (p Policy) ReadScope(groups []string) (ReadScope, error) {
 		roots = append(roots, root)
 	}
 	return ReadScope{roots: roots, denied: append(append([]string{}, p.readDeniedAll...), p.readDeniedNonAdmin...)}, nil
+}
+
+// hostZFSRoots converts mountinfo paths back to the host namespace.
+func hostZFSRoots(prefix string, roots []string) ([]string, error) {
+	mapped := make([]string, 0, len(roots))
+	for _, root := range roots {
+		hostRoot, err := config.HostPathFrom(prefix, root)
+		if err != nil {
+			return nil, fmt.Errorf("map mounted storage root: %w", err)
+		}
+		mapped = append(mapped, hostRoot)
+	}
+	return mapped, nil
 }
 
 // AllowsFile permits regular-file reads only within an approved storage tree.

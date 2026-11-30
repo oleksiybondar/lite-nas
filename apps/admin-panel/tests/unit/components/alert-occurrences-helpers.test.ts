@@ -3,7 +3,6 @@ import {
   buildAlertOccurrencesSummary,
   buildSortedNumericAlertOccurrences,
   formatAlertOccurrenceValue,
-  hasNumericAlertOccurrences,
 } from "@components/alerts/AlertOccurrencesDialog/helpers";
 import type { AlertOccurrenceItemDTO } from "@dto/alerts/alerts";
 
@@ -29,14 +28,6 @@ describe("alert occurrence formatting", () => {
     { value: occurrence(), expected: "-" },
   ])("formats $expected", ({ value, expected }) => {
     expect(formatAlertOccurrenceValue(value)).toBe(expected);
-  });
-
-  test.each([
-    { values: [occurrence({ ValueNum: 1 })], expected: true },
-    { values: [occurrence({ ValueNum: 1 }), occurrence()], expected: false },
-    { values: [], expected: false },
-  ])("detects numeric occurrence series", ({ values, expected }) => {
-    expect(hasNumericAlertOccurrences(values)).toBe(expected);
   });
 
   test("summarizes a single chart occurrence", () => {

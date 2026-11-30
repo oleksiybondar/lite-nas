@@ -508,6 +508,13 @@
       "unknown": "Ukendt"
     },
     "journal": {
+      "globalQuery": "Søg i alle journaler",
+      "services": "Tjenestejournaler",
+      "noUnits": "Ingen tjenester fundet.",
+      "clearUnit": "Ryd valgt tjeneste",
+      "openUnits": "Vis tjenester",
+      "searchLoaded": "Søg i indlæste poster",
+      "loadOlder": "Indlæs ældre poster",
       "title": "Systemjournal",
       "summary": "Gennemse og søg i hele værtens journal.",
       "browse": "Gennemse journal",
@@ -668,6 +675,39 @@
       "discardDone": "Flettesessionen er kasseret.",
       "confirmRestore": "Gendan denne kopi til de aktuelle indstillinger?",
       "confirmApply": "Anvend det flettede resultat på de aktuelle indstillinger?"
+    },
+    "logFiles": {
+      "pagination": {
+        "first": "Første side",
+        "previous": "Forrige side",
+        "next": "Næste side",
+        "last": "Sidste side",
+        "range": "{from}–{to} af {count}"
+      },
+      "emergency": "Nødsituation",
+      "alert": "Alarm",
+      "critical": "Kritisk",
+      "error": "Fejl",
+      "warning": "Advarsel",
+      "notice": "Meddelelse",
+      "info": "Info",
+      "debug": "Fejlfinding",
+      "more": "Indlæs flere",
+      "landing": "Gennemse programlogfiler, systemjournalen og automatiserede revisionsregler.",
+      "summary": "Søg og sortér de seneste poster i kendte logfiler.",
+      "file": "Logfil",
+      "search": "Søg i poster",
+      "level": "Alvorlighedsgrad",
+      "allLevels": "Alle niveauer",
+      "refresh": "Opdatér",
+      "time": "Tidspunkt",
+      "source": "Kilde",
+      "message": "Besked",
+      "unavailable": "Denne logfil er ikke tilgængelig på værten.",
+      "forbidden": "Filtjenesten afviste adgang til denne logfil.",
+      "failed": "Logfilen kunne ikke indlæses.",
+      "empty": "Ingen matchende poster.",
+      "recent": "Viser de seneste poster fra de sidste 512 KiB."
     },
     "logAudit": {
       "search": "Søg i revisionsregler",
@@ -1438,6 +1478,8 @@
     "confirmDestination": "til {path}"
   },
   "navigation": {
+    "Logging": "Logning",
+    "Log Files": "Logfiler",
     "Accounts": "Konti",
     "Users": "Brugere",
     "System users": "Systembrugere",

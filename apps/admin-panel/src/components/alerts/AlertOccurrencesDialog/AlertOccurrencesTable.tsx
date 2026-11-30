@@ -23,7 +23,7 @@ import type { AlertOccurrencesTableProps } from "./types";
 const defaultOccurrencesPageSize = 25;
 
 /**
- * Searchable and paginated table view for non-numeric alert occurrences.
+ * Searchable and paginated occurrence history for alerts with a nonnumeric latest value.
  */
 export const AlertOccurrencesTable = ({
   occurrences,

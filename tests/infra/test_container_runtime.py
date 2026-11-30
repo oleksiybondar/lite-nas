@@ -52,6 +52,99 @@ def test_apt_build_steps_have_an_overall_deadline(cli_client: CLIClient, image: 
 
 
 @pytest.mark.infra
+@pytest.mark.FileService
+def test_file_service_image_contains_service_and_writer(cli_client: CLIClient) -> None:
+    """Test case: File Service and its privileged helper are installed in the image.
+
+    Preparation:
+    - The File Service container is running from the packaged image.
+
+    Action:
+    - Check both executable paths inside the container.
+
+    Expected result:
+    - The service and writer helper are executable in the image.
+    """
+    cli_client.execute(
+        "docker exec lite-nas-file-service "
+        "test -x /usr/libexec/lite-nas/file-service "
+        "&& docker exec lite-nas-file-service "
+        "test -x /usr/libexec/lite-nas/lite-nas-file-writer"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.FileService
+@pytest.mark.StreamService
+def test_file_and_stream_binaries_are_not_installed_on_host(cli_client: CLIClient) -> None:
+    """Test case: File and Stream Service application code is not retained on the host.
+
+    Preparation:
+    - The LiteNAS package upgrade has completed.
+
+    Action:
+    - Check the former host service and writer executable paths.
+
+    Expected result:
+    - The host has no File Service, Stream Service, or writer executable.
+    """
+    cli_client.execute(
+        "test ! -e /usr/libexec/lite-nas/file-service "
+        "&& test ! -e /usr/libexec/lite-nas/stream-service "
+        "&& test ! -e /usr/libexec/lite-nas/lite-nas-file-writer "
+        "&& test ! -e /usr/bin/lite-nas-file-writer"
+    )
+    cli_client.assert_exit_code(0)
+
+
+@pytest.mark.infra
+@pytest.mark.FileService
+def test_file_service_host_mount_is_writable(cli_client: CLIClient) -> None:
+    """Test case: File Service receives a writable host mount for its scoped helpers.
+
+    Preparation:
+    - File Service is running under its container AppArmor profile.
+
+    Action:
+    - Inspect the host-root mount's Docker read/write flag.
+
+    Expected result:
+    - The mount is writable for the confined user-scoped operations.
+    """
+    cli_client.execute(
+        "docker inspect --format='{{range .Mounts}}"
+        '{{if eq .Destination "/mnt/host"}}'
+        "{{.RW}}{{end}}{{end}}' "
+        "lite-nas-file-service"
+    )
+    cli_client.assert_output_contains("true")
+
+
+@pytest.mark.infra
+@pytest.mark.StreamService
+def test_stream_service_host_mount_is_read_only(cli_client: CLIClient) -> None:
+    """Test case: Stream Service cannot write through its host mount.
+
+    Preparation:
+    - Stream Service is running from the packaged image.
+
+    Action:
+    - Inspect the host-root mount's Docker read/write flag.
+
+    Expected result:
+    - The recursive host mount is read-only.
+    """
+    cli_client.execute(
+        "docker inspect --format='{{range .Mounts}}"
+        '{{if eq .Destination "/mnt/host"}}'
+        "{{.RW}}{{end}}{{end}}' "
+        "lite-nas-stream-service"
+    )
+    cli_client.assert_output_contains("false")
+
+
+@pytest.mark.infra
 @pytest.mark.Nginx
 def test_nginx_container_drops_to_its_runtime_user_with_bind_capability(
     cli_client: CLIClient,
@@ -658,6 +751,12 @@ def test_zfs_service_images_include_shared_zfs_tools(
             marks=pytest.mark.LogAnalysis,
             id="log-analysis",
         ),
+        pytest.param(
+            "lite-nas/network-security:local",
+            "10001:10001",
+            marks=pytest.mark.NetworkSecurity,
+            id="network-security",
+        ),
     ],
 )
 def test_service_images_default_to_non_root_numeric_users(
@@ -682,10 +781,11 @@ def test_service_images_default_to_non_root_numeric_users(
 
 @pytest.mark.infra
 @pytest.mark.parametrize(
-    ("service", "host_user", "prefix"),
+    ("env_name", "container_name", "host_user", "prefix"),
     [
         pytest.param(
             "system-email-notifier",
+            "lite-nas-system-email-notifier",
             "lite-nas-sys-email-notifier",
             "SYSTEM_EMAIL_NOTIFIER",
             marks=pytest.mark.SystemEmailNotifier,
@@ -693,6 +793,7 @@ def test_service_images_default_to_non_root_numeric_users(
         ),
         pytest.param(
             "security-email-notifier",
+            "lite-nas-security-email-notifier",
             "lite-nas-sec-email-notifier",
             "SECURITY_EMAIL_NOTIFIER",
             marks=pytest.mark.SecurityEmailNotifier,
@@ -700,6 +801,7 @@ def test_service_images_default_to_non_root_numeric_users(
         ),
         pytest.param(
             "system-logging-manager",
+            "lite-nas-system-logging-manager",
             "lite-nas-sys-log-mgr",
             "SYSTEM_LOGGING_MANAGER",
             marks=pytest.mark.SystemLoggingManager,
@@ -707,6 +809,7 @@ def test_service_images_default_to_non_root_numeric_users(
         ),
         pytest.param(
             "security-logging-manager",
+            "lite-nas-security-logging-manager",
             "lite-nas-sec-log-mgr",
             "SECURITY_LOGGING_MANAGER",
             marks=pytest.mark.SecurityLoggingManager,
@@ -715,12 +818,14 @@ def test_service_images_default_to_non_root_numeric_users(
         pytest.param(
             "system-metrics",
             "lite-nas-system-metrics",
+            "lite-nas-system-metrics",
             "SYSTEM_METRICS",
             marks=pytest.mark.SystemMetrics,
             id="system-metrics",
         ),
         pytest.param(
             "network-metrics",
+            "lite-nas-network-metrics",
             "lite-nas-network-metrics",
             "NETWORK_METRICS",
             marks=pytest.mark.NetworkMetrics,
@@ -729,14 +834,55 @@ def test_service_images_default_to_non_root_numeric_users(
         pytest.param(
             "log-analysis",
             "lite-nas-log-analysis",
+            "lite-nas-log-analysis",
             "LOG_ANALYSIS",
             marks=pytest.mark.LogAnalysis,
             id="log-analysis",
         ),
+        pytest.param(
+            "network-security",
+            "lite-nas-network-security",
+            "lite-nas-network-security",
+            "NETWORK_SECURITY",
+            marks=pytest.mark.NetworkSecurity,
+            id="network-security",
+        ),
+        pytest.param(
+            "file-service",
+            "lite-nas-file-service",
+            "lite-nas-file-service",
+            "FILE_SERVICE",
+            marks=pytest.mark.FileService,
+            id="file-service",
+        ),
+        pytest.param(
+            "stream-service",
+            "lite-nas-stream-service",
+            "lite-nas-stream-service",
+            "STREAM_SERVICE",
+            marks=pytest.mark.StreamService,
+            id="stream-service",
+        ),
+        pytest.param(
+            "process-metrics",
+            "lite-nas-process-metrics",
+            "lite-nas-process-metrics",
+            "PROCESS_METRICS",
+            marks=pytest.mark.ProcessMetrics,
+            id="process-metrics",
+        ),
+        pytest.param(
+            "rbac-service",
+            "lite-nas-rbac",
+            "lite-nas-rbac",
+            "RBAC",
+            marks=pytest.mark.RBAC,
+            id="rbac-service",
+        ),
     ],
 )
 def test_container_identity_matches_host_service_account(
-    cli_client: CLIClient, service: str, host_user: str, prefix: str
+    cli_client: CLIClient, env_name: str, container_name: str, host_user: str, prefix: str
 ) -> None:
     """Test case: a running service container uses its generated host UID/GID mapping.
 
@@ -747,24 +893,34 @@ def test_container_identity_matches_host_service_account(
     - Compare its host account, environment file, and effective Docker user.
 
     Expected result:
-    - All three refer to the same numeric non-root account and primary group.
+    - The container receives the host UID, primary GID, and exactly the
+      supplementary GIDs listed in its generated identity file.
     """
-    script = """import pwd, subprocess, sys
-service, host_user, prefix = sys.argv[1:]
-with open(f'/etc/lite-nas/{service}.env', encoding='utf-8') as env_file:
+    script = """import json, pwd, subprocess, sys
+env_name, container_name, host_user, prefix = sys.argv[1:]
+with open(f'/etc/lite-nas/{env_name}.env', encoding='utf-8') as env_file:
     values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
 account = pwd.getpwnam(host_user)
 expected = f'{account.pw_uid}:{account.pw_gid}'
-actual = subprocess.check_output(
-    ['docker', 'inspect', '--format={{.Config.User}}', f'lite-nas-{service}'],
+actual_user = subprocess.check_output(
+    ['docker', 'inspect', '--format={{.Config.User}}', container_name],
     text=True,
 ).strip()
+actual_groups = json.loads(subprocess.check_output(
+    ['docker', 'inspect', '--format={{json .HostConfig.GroupAdd}}', container_name],
+    text=True,
+))
+expected_groups = sorted(
+    value for key, value in values.items()
+    if key.startswith(prefix + '_') and key.endswith('_GID') and key != prefix + '_GID'
+)
 assert account.pw_uid != 0
-assert f'{values[prefix + "_UID"]}:{values[prefix + "_GID"]}' == expected == actual
+assert f'{values[prefix + "_UID"]}:{values[prefix + "_GID"]}' == expected == actual_user
+assert sorted(actual_groups) == expected_groups
 """
     cli_client.execute(
-        f"python3 -c {shlex.quote(script)} {shlex.quote(service)} "
-        f"{shlex.quote(host_user)} {shlex.quote(prefix)}"
+        f"python3 -c {shlex.quote(script)} {shlex.quote(env_name)} "
+        f"{shlex.quote(container_name)} {shlex.quote(host_user)} {shlex.quote(prefix)}"
     )
     cli_client.assert_exit_code(0)
 
@@ -780,6 +936,7 @@ assert f'{values[prefix + "_UID"]}:{values[prefix + "_GID"]}' == expected == act
         pytest.param("system-metrics", marks=pytest.mark.SystemMetrics),
         pytest.param("network-metrics", marks=pytest.mark.NetworkMetrics),
         pytest.param("log-analysis", marks=pytest.mark.LogAnalysis),
+        pytest.param("network-security", marks=pytest.mark.NetworkSecurity),
     ],
 )
 def test_container_runtime_has_service_security_baseline(
@@ -807,6 +964,46 @@ def test_container_runtime_has_service_security_baseline(
     cli_client.assert_output_contains("ALL")
     cli_client.assert_output_contains(f"lite-nas-{service}")
     cli_client.assert_output_contains("no-new-privileges")
+
+
+@pytest.mark.infra
+@pytest.mark.NetworkSecurity
+def test_network_security_uses_host_network_without_extra_mounts_or_capabilities(
+    cli_client: CLIClient,
+) -> None:
+    """Test case: Network Security uses only its loopback network and scoped host files.
+
+    Preparation:
+    - Network Security is running from its packaged container under its AppArmor profile.
+
+    Action:
+    - Inspect Docker's network mode, capabilities, and bind-mount destinations.
+
+    Expected result:
+    - The container uses host networking, drops all capabilities, and mounts only
+      its config, certificates, and individual log file.
+    """
+    script = """import json, subprocess
+container = json.loads(subprocess.check_output(
+    ['docker', 'inspect', 'lite-nas-network-security'], text=True
+))[0]
+mounts = {mount['Destination']: mount['RW'] for mount in container['Mounts']}
+expected_mounts = {
+    '/etc/lite-nas/network-security.conf': False,
+    '/etc/lite-nas/certificates/transport/root-ca.crt': False,
+    '/etc/lite-nas/certificates/transport/lite-nas-network-security': False,
+    '/etc/lite-nas/certificates/identities/root-ca.crt': False,
+    '/etc/lite-nas/certificates/identities/lite-nas-network-security': False,
+    '/var/log/network-security.log': True,
+}
+assert (
+    container['HostConfig']['NetworkMode'] == 'host'
+    and container['HostConfig']['CapDrop'] == ['ALL']
+    and mounts == expected_mounts
+)
+"""
+    cli_client.execute(f"python3 -c {shlex.quote(script)}")
+    cli_client.assert_exit_code(0)
 
 
 @pytest.mark.infra

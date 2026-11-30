@@ -30,13 +30,13 @@ def readable_media(operator_cli_client: CLIClient) -> Generator[str, None, None]
 
 @pytest.fixture
 def valid_avi(operator_cli_client: CLIClient) -> Generator[str, None, None]:
-    """Generate a short private AVI for the installed OS transcoder check."""
+    """Generate a short private AVI using the Stream Service image's encoder."""
     path = f"/home/{SYSTEM_LOGGING_MANAGER_OPERATOR_LOGIN}/.lite-nas-transcode-{uuid4().hex}.avi"
     quoted = shlex.quote(path)
     operator_cli_client.execute(
-        "ffmpeg -nostdin -loglevel error -y -f lavfi "
-        "-i color=c=blue:s=64x64:r=1 -t 1 -c:v mpeg4 -f avi "
-        f"{quoted} && chmod 0600 {quoted}"
+        "docker exec lite-nas-stream-service /usr/bin/ffmpeg -nostdin -loglevel error "
+        "-y -f lavfi -i color=c=blue:s=64x64:r=1 -t 1 -c:v mpeg4 -f avi pipe:1 "
+        f"> {quoted} && chmod 0600 {quoted}"
     )
     operator_cli_client.assert_exit_code(0)
     try:

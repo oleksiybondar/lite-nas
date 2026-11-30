@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestHostZFSRootsRestoresHostPaths(t *testing.T) {
+	t.Parallel()
+
+	got, err := hostZFSRoots("/mnt/host", []string{"/mnt/host/tank/media"})
+	if err != nil {
+		t.Fatalf("hostZFSRoots() error = %v", err)
+	}
+	if len(got) != 1 || got[0] != "/tank/media" {
+		t.Fatalf("hostZFSRoots() = %v, want [/tank/media]", got)
+	}
+}
+
 // TestReadScopeEnforcesStorageBoundary covers file-service-svc/FR-003 and FR-008.
 func TestReadScopeEnforcesStorageBoundary(t *testing.T) {
 	storage := t.TempDir()

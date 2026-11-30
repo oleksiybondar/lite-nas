@@ -26,6 +26,11 @@ APPARMOR_PROFILE_CASES = [
         marks=pytest.mark.LogAnalysis,
         id="log-analysis-profile",
     ),
+    pytest.param(
+        "lite-nas-network-security",
+        marks=pytest.mark.NetworkSecurity,
+        id="network-security-profile",
+    ),
     pytest.param("lite-nas-zfs-metrics", marks=pytest.mark.ZFSMetrics, id="zfs-metrics-profile"),
     pytest.param(
         "lite-nas-system-logging-manager",
@@ -74,15 +79,15 @@ APPARMOR_PROFILE_CASES = [
     ),
     pytest.param("/usr/libexec/lite-nas/web-gateway", id="web-gateway-profile"),
     pytest.param(
-        "/usr/libexec/lite-nas/stream-service",
+        "lite-nas-stream-service",
         marks=pytest.mark.StreamService,
         id="stream-service-profile",
     ),
     pytest.param("/usr/libexec/lite-nas/system-metrics-cli", id="system-metrics-cli-profile"),
     pytest.param(
-        "/usr/libexec/lite-nas/lite-nas-file-writer",
-        marks=pytest.mark.FileWriter,
-        id="file-writer-profile",
+        "lite-nas-file-service",
+        marks=pytest.mark.FileService,
+        id="file-service-container-profile",
     ),
     pytest.param("/usr/libexec/lite-nas/zfs-metrics-cli", id="zfs-metrics-cli-profile"),
     pytest.param(

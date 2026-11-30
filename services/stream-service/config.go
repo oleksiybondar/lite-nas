@@ -17,6 +17,7 @@ type serviceConfig struct {
 	Address     string
 	Messaging   sharedconfig.MessagingConfig
 	Logging     sharedconfig.LoggingConfig
+	HostPrefix  string
 	ReadRoots   []string
 	DeniedPaths []string
 	ACLPolicy   fileaccess.ReadACLPolicy
@@ -38,6 +39,10 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 		return serviceConfig{}, errors.New("stream-service requires TLS NATS credentials")
 	}
 	logging, err := sharedconfig.LoadLoggingConfig(file)
+	if err != nil {
+		return serviceConfig{}, err
+	}
+	hostPrefix, err := sharedconfig.HostPrefix(file.Section("filesystem"))
 	if err != nil {
 		return serviceConfig{}, err
 	}
@@ -69,5 +74,8 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 		}
 		denied[i] = path
 	}
-	return serviceConfig{Address: address, Messaging: messaging, Logging: logging, ReadRoots: roots, DeniedPaths: denied, ACLPolicy: aclPolicy}, nil
+	return serviceConfig{
+		Address: address, Messaging: messaging, Logging: logging,
+		HostPrefix: hostPrefix, ReadRoots: roots, DeniedPaths: denied, ACLPolicy: aclPolicy,
+	}, nil
 }

@@ -19,8 +19,8 @@ System tests are grouped into four top-level categories:
   Browser UI, visual, and end-to-end administration flows.
 
 Within `api/`, `cli/`, and `ui/`, service or app suites live in named folders,
-for example `api/web_gateway/test_auth.py`, `api/file_service/`,
-`cli/file_writer/`, and `ui/admin_panel/`. Shared logging manager and email
+for example `api/web_gateway/test_auth.py`, `api/file_service/`, and
+`ui/admin_panel/`. Shared logging manager and email
 notifier CLI suites cover both system and security variants in their family
 folders. Cross-service host checks remain directly under `infra/`.
 UI page objects stay under `ui/page_objects/` and are imported by the UI suites.

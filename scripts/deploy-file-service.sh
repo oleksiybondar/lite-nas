@@ -8,12 +8,27 @@ source "$SCRIPT_DIR/deploy/lite-nas.sh"
 source "$SCRIPT_DIR/deploy/file-service.sh"
 
 source_binary=""
+writer_binary=""
+temporary_paths=()
+trap 'rm -f -- "${temporary_paths[@]}"' EXIT
 should_start=1
 should_bootstrap=1
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--binary)
+		if [ -z "${2:-}" ] || [[ "$2" == -* ]]; then
+			printf '%s\n' 'Missing or invalid value for --binary' >&2
+			exit 2
+		fi
 		source_binary="$2"
+		shift 2
+		;;
+	--writer-binary)
+		if [ -z "${2:-}" ] || [[ "$2" == -* ]]; then
+			printf '%s\n' 'Missing or invalid value for --writer-binary' >&2
+			exit 2
+		fi
+		writer_binary="$2"
 		shift 2
 		;;
 	--no-start)
@@ -25,7 +40,7 @@ while [ "$#" -gt 0 ]; do
 		shift
 		;;
 	-h | --help)
-		printf '%s\n' 'Usage: scripts/deploy-file-service.sh [--binary PATH] [--no-start] [--skip-bootstrap]'
+		printf '%s\n' 'Usage: scripts/deploy-file-service.sh [--binary PATH] [--writer-binary PATH] [--no-start] [--skip-bootstrap]'
 		exit 0
 		;;
 	*)
@@ -40,7 +55,12 @@ if [ "$should_bootstrap" = "1" ]; then
 fi
 if [ -z "$source_binary" ]; then
 	source_binary="$(mktemp)"
-	trap 'rm -f "$source_binary"' EXIT
+	temporary_paths+=("$source_binary")
 	"$SCRIPT_DIR/build-file-service-binary.sh" --output="$source_binary"
 fi
-deploy.fileService.deploy "$source_binary" "$should_start"
+if [ -z "$writer_binary" ]; then
+	writer_binary="$(mktemp)"
+	temporary_paths+=("$writer_binary")
+	"$SCRIPT_DIR/build-file-writer-binary.sh" --output="$writer_binary"
+fi
+deploy.fileService.deploy "$source_binary" "$should_start" "" "$writer_binary"

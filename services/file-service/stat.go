@@ -21,7 +21,12 @@ func (s *fileService) statResource(writer http.ResponseWriter, request *http.Req
 	if !ok {
 		return
 	}
-	info, err := os.Stat(resolved)
+	storagePath, err := s.storagePath(resolved)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return
+	}
+	info, err := os.Stat(storagePath)
 	if err != nil {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return

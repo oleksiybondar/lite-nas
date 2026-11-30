@@ -18,7 +18,7 @@ deploy.containerizedGoService.requireTools() {
 
 # Build or load the final image from a binary or packaged archive, then verify its identity.
 deploy.containerizedGoService.installImage() {
-	local binary="$1" image="$2" dockerfile="$3" binary_name="$4" archive="${5:-}" build_dir
+	local binary="$1" image="$2" dockerfile="$3" binary_name="$4" archive="${5:-}" secondary_binary="${6:-}" build_dir
 	local image_user image_origin
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
 		[ -z "$archive" ] || [ -f "$archive" ] || {
@@ -44,6 +44,7 @@ deploy.containerizedGoService.installImage() {
 				--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" \
 				"$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
 			! install -m 0755 -- "$binary" "$build_dir/$binary_name" ||
+			{ [ -z "$secondary_binary" ] || install -m 0755 -- "$secondary_binary" "$build_dir/lite-nas-file-writer"; } ||
 			! docker build --tag "$image" --file "$dockerfile" "$build_dir"; then
 			rm -rf -- "$build_dir"
 			return 1

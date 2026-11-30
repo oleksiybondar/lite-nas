@@ -1,7 +1,16 @@
 {
+  "sources": [
+    {
+      "id": "container_stream_service",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-stream-service"]
+    }
+  ],
   "instances": [
     {
-      "id": "file_access_probing",
+      "id": "stream_service_access_probing",
       "enabled": true,
       "type": "keyed_threshold",
       "threshold": 51,
@@ -10,23 +19,23 @@
       "idle": "1h",
       "key_by": "account",
       "max_keys": 2048,
-      "event_id_prefix": "secfile"
+      "event_id_prefix": "secstrm"
     }
   ],
   "rules": [
     {
-      "id": "file_access_denied",
+      "id": "container_stream_service_access_denied",
       "enabled": true,
-      "source": "file_access",
+      "source": "container_stream_service",
       "category": "file_access_probing",
       "pattern": "(?:^| )access_denied user=[^ ]+",
       "account_pattern": "(?:^| )access_denied user=([^ ]+)",
-      "instance": "file_access_probing",
+      "instance": "stream_service_access_probing",
       "severity": "critical",
       "email": true,
       "lockdown": false,
-      "name": "Repeated file access denials",
-      "explanation": "Detects repeated denied file access by one account within five minutes.",
+      "name": "Repeated Stream Service access denials",
+      "explanation": "Detects repeated denied Stream Service access by one account within five minutes.",
       "possible_reactions": [
         "Review the account and requested files for unauthorized probing.",
         "Correct permissions only after confirming the access is legitimate."

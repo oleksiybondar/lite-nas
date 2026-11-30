@@ -7,9 +7,10 @@ filesystem paths and expected identities supplied as command parameters.
 It has no daemon, HTTP listener, or NATS identity.
 
 Run `lite-nas-file-writer --help` or invoke it without arguments for readable
-usage. The installed executable is
-`/usr/libexec/lite-nas/lite-nas-file-writer`; `/usr/bin/lite-nas-file-writer`
-is a convenience symlink. File Service must invoke the fixed libexec path.
+usage. The executable is included at
+`/usr/libexec/lite-nas/lite-nas-file-writer` inside the File Service image.
+It is not installed or exposed as a host command. File Service invokes this
+fixed image path.
 
 ## CLI contract
 
@@ -68,29 +69,21 @@ failure after rename returns `publish_sync_failed` with
 
 ## Deployment and confinement
 
-`scripts/build-file-writer-binary.sh` builds the executable.
-`scripts/deploy-file-writer.sh` installs the root-owned binary, sudoers rule,
-and AppArmor profile. The single LiteNAS package includes them as well.
-The sudoers rule allows only the `lite-nas-file-service` account to invoke
-the fixed writer path as a non-root user; the writer also rejects effective
-UID 0.
+`scripts/build-file-writer-binary.sh` builds the executable as a temporary
+File Service image input. `scripts/deploy-file-service.sh` and the Debian
+package build place it in the final File Service image; deployment does not
+install a host binary or symlink. The host sudoers file permits only the
+`lite-nas-file-service` account to invoke the fixed writer path inside the
+container as a verified non-root user. The writer also rejects effective UID
+0.
 
-The AppArmor profile grants write access under `/home` by default. File
-Service deployment must provision each additional ZFS write root in
-`/etc/apparmor.d/local/usr.libexec.lite-nas.lite-nas-file-writer` and reload
-the profile with `apparmor_parser -r
-/etc/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer` whenever roots
-change. For a provisioned `/tank/uploads` root, the local include contains:
-
-```text
-/tank/uploads/ r,
-/tank/uploads/** rw,
-owner /tank/uploads/**.upload k,
-```
-
-The profile stays separate from File Service's profile. The writer
-does not read or interpret File Service's write-root or protected-path policy;
-File Service validates those rules before invoking it.
+The container AppArmor policy is
+`configs/etc/apparmor.d/lite-nas-file-service`. It gives the service, fixed
+file-operation commands, and writer helper distinct profiles. Host paths are
+visible under `/mnt/host`; the helper's profile excludes system-critical host
+trees from writes. The writer does not read or interpret File Service's
+write-root or protected-path policy; File Service validates those rules and
+the caller's Unix identity before invoking it.
 
 The File Service implementation and its user-identity/RBAC integration remain
 in the [File Service requirements](../../services/file-service/requirements.md).

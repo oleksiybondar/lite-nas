@@ -49,8 +49,6 @@ source "$PACKAGE_ROOT/scripts/deploy/network-metrics-cli.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/zfs-metrics-cli.sh"
 # shellcheck disable=SC1091
-source "$PACKAGE_ROOT/scripts/deploy/file-writer.sh"
-# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/file-service.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/stream-service.sh"
@@ -73,6 +71,9 @@ source "$PACKAGE_ROOT/scripts/deploy/nginx-container.sh"
 export LITE_NAS_NGINX_IMAGE_ARCHIVE="$PACKAGE_ROOT/nginx-image.tar"
 export LITE_NAS_NATS_IMAGE_ARCHIVE="$PACKAGE_ROOT/nats-image.tar"
 export LITE_NAS_POSTFIX_IMAGE_ARCHIVE="$PACKAGE_ROOT/postfix-image.tar"
+export LITE_NAS_RBAC_IMAGE_ARCHIVE="$PACKAGE_ROOT/rbac-service-image.tar"
+export LITE_NAS_FILE_SERVICE_IMAGE_ARCHIVE="$PACKAGE_ROOT/file-service-image.tar"
+export LITE_NAS_STREAM_SERVICE_IMAGE_ARCHIVE="$PACKAGE_ROOT/stream-service-image.tar"
 export LITE_NAS_ZFS_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/zfs-metrics-image.tar"
 export LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-email-notifier-image.tar"
 export LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE_ARCHIVE="$PACKAGE_ROOT/security-email-notifier-image.tar"
@@ -92,6 +93,8 @@ export LITE_NAS_SERVICE_WATCHDOG_IMAGE_ARCHIVE="$PACKAGE_ROOT/service-watchdog-i
 export LITE_NAS_SERVICES_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/services-manager-image.tar"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
+# shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/journal-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/usb-manager.sh"
 # shellcheck disable=SC1091
@@ -122,14 +125,13 @@ MSG
 }
 
 deploy_runtime_files_without_start() {
-	local load_writer_profile="$1"
 	local api_image_tag=""
 	local processor_image_tag=""
 	local captions_image_tag=""
 	local vectors_image_tag=""
 	local translate_image_tag=""
 	deploy.authService.deploy "" 0 "$PACKAGE_ROOT/auth-service-image.tar"
-	deploy.rbacService.deploy "$PACKAGE_ROOT/rbac-service" 0
+	deploy.rbacService.deploy "" 0 "$PACKAGE_ROOT/rbac-service-image.tar"
 	deploy.systemLoggingManager.deploy "$PACKAGE_ROOT/system-logging-manager" 0
 	deploy.securityLoggingManager.deploy "$PACKAGE_ROOT/security-logging-manager" 0
 	deploy.systemEmailNotifier.deploy "$PACKAGE_ROOT/system-email-notifier" 0
@@ -147,9 +149,8 @@ deploy_runtime_files_without_start() {
 	deploy.systemMetricsCLI.deploy "$PACKAGE_ROOT/system-metrics-cli"
 	deploy.networkMetricsCLI.deploy "$PACKAGE_ROOT/network-metrics-cli"
 	deploy.zfsMetricsCLI.deploy "$PACKAGE_ROOT/zfs-metrics-cli"
-	deploy.fileWriter.deploy "$PACKAGE_ROOT/lite-nas-file-writer" "$load_writer_profile"
-	deploy.fileService.deploy "$PACKAGE_ROOT/file-service" 0
-	deploy.streamService.deploy "$PACKAGE_ROOT/stream-service" 0
+	deploy.fileService.deploy "" 0 "$PACKAGE_ROOT/file-service-image.tar"
+	deploy.streamService.deploy "" 0 "$PACKAGE_ROOT/stream-service-image.tar"
 	deploy.webGateway.deploy "$PACKAGE_ROOT/web-gateway" 0
 	api_image_tag="$(cat "$PACKAGE_ROOT/moments-image-tag")"
 	processor_image_tag="$(cat "$PACKAGE_ROOT/moments-media-processor-image-tag")"
@@ -175,10 +176,10 @@ deploy_runtime_files_without_start() {
 	deploy.zfsManager.deploy "$PACKAGE_ROOT/zfs-manager" 0 "$PACKAGE_ROOT/zfs-manager-image.tar"
 	deploy.usersManager.deploy "$PACKAGE_ROOT/users-manager" 0 "$PACKAGE_ROOT/users-manager-image.tar"
 	deploy.hostManager.deploy "session-manager" "$PACKAGE_ROOT/session-manager" 0
-	deploy.hostManager.deploy "journal-manager" "$PACKAGE_ROOT/journal-manager" 0
+	deploy.journalManager.deploy "" 0 "$PACKAGE_ROOT/journal-manager-image.tar"
 	deploy.usbManager.deploy "" 0 "$PACKAGE_ROOT/usb-manager-image.tar"
 	deploy.securityMonitor.deploy "log-analysis" "$PACKAGE_ROOT/log-analysis" 0
-	deploy.securityMonitor.deploy "network-security" "$PACKAGE_ROOT/network-security" 0
+	deploy.securityMonitor.deploy "network-security" "" 0 "$PACKAGE_ROOT/network-security-image.tar"
 	deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0
 	deploy.securityMonitor.deploy "operational-safety-automation" "$PACKAGE_ROOT/operational-safety-automation" 0
 }
@@ -243,7 +244,6 @@ deploy.systemMetricsCLI.requireTools
 deploy.networkMetricsCLI.requireTools
 deploy.sensorMonitor.requireTools
 deploy.zfsMetricsCLI.requireTools
-deploy.fileWriter.requireTools
 deploy.fileService.requireTools
 deploy.streamService.requireTools
 deploy.webGateway.requireTools
@@ -260,7 +260,7 @@ if [ "$run_mode" = "validate" ]; then
 	deploy.infrastructure.nats "$LITE_NAS_NATS_IMAGE_ARCHIVE"
 	deploy.infrastructure.postfix "$LITE_NAS_POSTFIX_IMAGE_ARCHIVE"
 	deploy.postfix.installConfig
-	deploy_runtime_files_without_start 0
+	deploy_runtime_files_without_start
 	deploy.normalizeEtcPermissions /etc
 	log.popTask
 	log.info "LiteNAS package runtime validation deployment completed."
@@ -275,7 +275,7 @@ log.popTask
 export LITE_NAS_WEB_GATEWAY_ASSETS_SOURCE="$PACKAGE_ROOT/admin-panel-assets"
 
 log.pushTask "Deploying LiteNAS runtime files without service start"
-deploy_runtime_files_without_start 1
+deploy_runtime_files_without_start
 log.popTask
 
 log.pushTask "Normalizing deployed LiteNAS permissions"

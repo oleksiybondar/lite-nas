@@ -104,7 +104,7 @@ func validateCreateInput(input createInput) bool {
 
 // uploadPermission resolves and authorizes the current destination state.
 func (s *fileService) uploadPermission(ctx context.Context, subject fileaccess.Subject, requested string) (string, bool, uint64, uint64, error) {
-	target, err := fileaccess.ResolveNewFile(requested)
+	target, err := s.resolveNewFile(requested)
 	if err != nil {
 		return "", false, 0, 0, err
 	}
@@ -114,7 +114,11 @@ func (s *fileService) uploadPermission(ctx context.Context, subject fileaccess.S
 	if err := s.policy.AllowSubject(target, subject.Groups); err != nil {
 		return "", false, 0, 0, err
 	}
-	info, err := os.Lstat(target)
+	storageTarget, err := s.storagePath(target)
+	if err != nil {
+		return "", false, 0, 0, err
+	}
+	info, err := os.Lstat(storageTarget)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", false, 0, 0, err
 	}

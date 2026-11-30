@@ -1,45 +1,55 @@
 [Unit]
-Description=LiteNAS journal manager
+Description=LiteNAS Journal Manager container
 AssertSecurity=apparmor
-After=network-online.target nats-server.service systemd-logind.service lite-nas-before-startup.service
-Requires=nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target systemd-journald.service nats-server.service lite-nas-before-startup.service
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=lite-nas-journal-manager
-Group=lite-nas-journal-manager
-SupplementaryGroups=systemd-journal
-ExecStart=/usr/libexec/lite-nas/journal-manager
-AppArmorProfile=/usr/libexec/lite-nas/journal-manager
+EnvironmentFile=/etc/lite-nas/journal-manager.env
+# The confined sudo helper needs write access to vacuum archived journals.
+# Only the helper's AppArmor profile can reach the host journald control socket.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-journal-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-journal-manager \
+    --user=${JOURNAL_UID}:${JOURNAL_GID} \
+    --group-add=${JOURNAL_LITE_NAS_GID} \
+    --group-add=${JOURNAL_SYSTEMD_JOURNAL_GID} \
+    --tmpfs /run/sudo:rw,nosuid,nodev,noexec,mode=0700 \
+    --mount type=bind,src=/etc/lite-nas/journal-manager.passwd,dst=/etc/passwd,readonly \
+    --mount type=bind,src=/etc/machine-id,dst=/etc/machine-id,readonly \
+    --mount type=bind,src=/etc/lite-nas/journal-manager.conf,dst=/etc/lite-nas/journal-manager.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-journal-manager,dst=/etc/lite-nas/certificates/transport/lite-nas-journal-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --volume /var/log/journal:/var/log/journal:rw \
+    --volume /run/log/journal:/run/log/journal:rw \
+    --mount type=bind,src=/run/systemd/journal,dst=/run/systemd/journal,readonly \
+    --mount type=bind,src=/var/log/lite-nas/journal-manager.log,dst=/var/log/journal-manager.log \
+    ${JOURNAL_IMAGE}
+ExecStop=/usr/bin/docker stop --time 25 lite-nas-journal-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-journal-manager
 Restart=on-failure
 RestartSec=5s
-# sudo needs its setuid transition; the capability set remains limited below.
-NoNewPrivileges=no
-PrivateDevices=yes
+NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectClock=yes
+PrivateDevices=yes
 ProtectHome=yes
-ProtectHostname=yes
-ProtectKernelLogs=yes
 ProtectSystem=strict
-ProtectControlGroups=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectProc=invisible
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-IPAddressDeny=any
-IPAddressAllow=127.0.0.1
-IPAddressAllow=::1
-RestrictNamespaces=yes
-RestrictRealtime=yes
-SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
-AmbientCapabilities=
+CapabilityBoundingSet=
 UMask=0027
-ReadWritePaths=/var/log/lite-nas/journal-manager.log -/run/sudo -/var/lib/sudo -/var/db/sudo -/var/log/journal -/run/log/journal
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

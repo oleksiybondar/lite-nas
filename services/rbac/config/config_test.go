@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	sharedconfig "lite-nas/shared/config"
 	"lite-nas/shared/testutil/configtest"
 	"lite-nas/shared/testutil/fileiotest"
 )
@@ -25,6 +26,9 @@ func TestLoadConfigDoesNotRequireAuthSection(t *testing.T) {
 	if cfg.Messaging.ClientName != "rbac-service" {
 		t.Fatalf("cfg.Messaging.ClientName = %q", cfg.Messaging.ClientName)
 	}
+	if cfg.HostPrefix != sharedconfig.DefaultHostPrefix {
+		t.Fatalf("cfg.HostPrefix = %q", cfg.HostPrefix)
+	}
 	assertDefaultCacheConfig(t, cfg)
 }
 
@@ -37,6 +41,28 @@ func TestLoadConfigAppliesCacheDefaultsWhenSectionMissing(t *testing.T) {
 	}
 
 	assertDefaultCacheConfig(t, cfg)
+}
+
+func TestLoadConfigUsesConfiguredHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	data := validConfigWithoutAuthSection() + "\n[rbac]\nhost_prefix=/host-root\n"
+	cfg, err := LoadConfig(fileiotest.Reader{Data: []byte(data)})
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	if cfg.HostPrefix != "/host-root" {
+		t.Fatalf("cfg.HostPrefix = %q", cfg.HostPrefix)
+	}
+}
+
+func TestLoadConfigRejectsRelativeHostPrefix(t *testing.T) {
+	t.Parallel()
+
+	data := validConfigWithoutAuthSection() + "\n[rbac]\nhost_prefix=host-root\n"
+	if _, err := LoadConfig(fileiotest.Reader{Data: []byte(data)}); err == nil {
+		t.Fatalf("LoadConfig() accepted a relative host_prefix")
+	}
 }
 
 func assertDefaultCacheConfig(t *testing.T, cfg Config) {

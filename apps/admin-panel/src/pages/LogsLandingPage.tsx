@@ -2,10 +2,11 @@ import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage"
 import { useRbac } from "@hooks/useRbac";
 import { useLanguage } from "@lite-nas/language";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
+import FolderOpenIcon from "@mui/icons-material/FolderOpen";
 import TableRowsIcon from "@mui/icons-material/TableRows";
 import type { ReactElement } from "react";
 
-/** Presents the journal and automated detection catalog to security users. */
+/** Presents the journal, file viewer, and automated detection catalog to security users. */
 export const LogsLandingPage = (): ReactElement | null => {
   const { requireSecurity } = useRbac();
   const { getLabel } = useLanguage();
@@ -17,19 +18,24 @@ export const LogsLandingPage = (): ReactElement | null => {
         {
           description: getLabel("admin.landing.securityJournal"),
           icon: <TableRowsIcon />,
-          path: "/security/logs/journal",
+          path: "/logging/journal",
           title: getLabel("navigation.Journal"),
+        },
+        {
+          description: getLabel("admin.logFiles.summary"),
+          icon: <FolderOpenIcon />,
+          path: "/logging/files",
+          title: getLabel("navigation.Log Files"),
         },
         {
           description: getLabel("admin.logAudit.summary"),
           icon: <FactCheckIcon />,
-          path: "/security/logs/automated-audit",
+          path: "/logging/automated-audit",
           title: getLabel("navigation.Automated Audit"),
         },
       ]}
-      overline={getLabel("navigation.Security")}
-      summary={getLabel("admin.landing.securityLogs")}
-      title={getLabel("navigation.Logs")}
+      summary={getLabel("admin.logFiles.landing")}
+      title={getLabel("navigation.Logging")}
     />
   );
 };

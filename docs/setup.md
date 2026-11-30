@@ -303,21 +303,22 @@ The `lite-nas` package currently installs:
 - `system-metrics-cli`
 - `network-metrics-cli`
 - `zfs-metrics-cli`
-- `lite-nas-file-writer`
-- `file-service`
+- `lite-nas-file-service`
+- `lite-nas-stream-service`
 - `web-gateway`
 - packaged `admin-panel` assets
 
-File Service is implemented and available in local deployment and the
-single-package build. Deploy it with
-`sudo ./scripts/deploy-file-service.sh`; use `--skip-bootstrap` when refreshing
-an already bootstrapped system. The script builds the binary, installs its
-systemd unit, sudoers rule, AppArmor profile, and config, then restarts the
-service. It uses `lite-nas-file-writer` for user-scoped upload
+File Service and Stream Service run from their packaged Docker images. Deploy
+File Service locally with `sudo ./scripts/deploy-file-service.sh`; use
+`--skip-bootstrap` when refreshing an already bootstrapped system. The image
+contains both File Service and its `lite-nas-file-writer` helper; neither
+executable is installed on the host. The helper performs user-scoped upload
 stage creation, bounded writes, inspection, checksum, truncation, publication,
-and cleanup. The writer's command contract is in
-`apps/file-writer/README.md` and `apps/file-writer/requirements.md`.
-Stream Service is implemented in `services/stream-service/`.
+and cleanup through the service's narrow sudo and AppArmor policy. The writer's
+command contract remains documented in `apps/file-writer/README.md` and
+`apps/file-writer/requirements.md`. Stream Service is implemented in
+`services/stream-service/` and its image includes the FFmpeg and HEIC decoding
+tools required for media responses.
 
 File Service listens on `127.0.0.1:8082`. Nginx includes its separate
 `lite-nas-file-service.conf` snippet in the LiteNAS server blocks and exposes
@@ -382,7 +383,13 @@ an existing regular file; a failed rename leaves the old file intact and
 triggers staged-file cleanup. Uploads and deletes are denied under configured
 `filesystem.protected_paths`.
 
-File Service runs non-root; Stream Service is designed to do the same.
+File Service and Stream Service run with host-mapped non-root identities. Their
+unit-generated UID/GID environment files are backed up and regenerated when
+restoring to a different host. File Service has a writable host-root bind for
+its authorized, user-scoped file operations; Stream Service has a recursively
+read-only host-root bind. The RBAC
+service also uses `lite-nas-fs-rd` to inspect ACLs and metadata for these paths
+while evaluating access decisions; it does not modify files.
 `lite-nas-fs-rd` grants file read and directory read plus search/traverse in
 provisioned file-backed storage
 roots, with no write permission. Neither service has a general host write

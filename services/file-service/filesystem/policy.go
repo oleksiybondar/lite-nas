@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"lite-nas/shared/config"
 	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/roleauth"
 )
@@ -30,6 +31,7 @@ type Policy struct {
 	readDeniedNonAdmin   []string
 	readDeniedAll        []string
 	knownPathDirectories []string
+	hostPrefix           string
 }
 
 // ReadRules names configured caller exclusions and known-path directory masks.
@@ -38,6 +40,7 @@ type ReadRules struct {
 	NonAdminDenied       []string
 	AllDenied            []string
 	KnownPathDirectories []string
+	HostPrefix           string
 }
 
 // NewPolicy validates configured path roots and caller-specific rules.
@@ -46,20 +49,24 @@ func NewPolicy(writeRoots []string, protectedPaths []string, rules ...ReadRules)
 	if len(writeRoots) == 0 {
 		return Policy{}, errors.New("at least one write root is required")
 	}
-	canonicalWrite, err := canonicalDirectories(writeRoots)
-	if err != nil {
-		return Policy{}, fmt.Errorf("write roots: %w", err)
-	}
-	canonicalProtected, err := canonicalProtectedRoots(protectedPaths)
-	if err != nil {
-		return Policy{}, fmt.Errorf("protected paths: %w", err)
-	}
-	policy := Policy{writeRoots: canonicalWrite, protectedRoots: canonicalProtected}
 	if len(rules) > 1 {
 		return Policy{}, errors.New("only one read rule set is allowed")
 	}
+	prefix := string(filepath.Separator)
+	if len(rules) == 1 && rules[0].HostPrefix != "" {
+		prefix = rules[0].HostPrefix
+	}
+	canonicalWrite, err := canonicalDirectoriesAtPrefix(writeRoots, prefix)
+	if err != nil {
+		return Policy{}, fmt.Errorf("write roots: %w", err)
+	}
+	canonicalProtected, err := canonicalProtectedRootsAtPrefix(protectedPaths, prefix)
+	if err != nil {
+		return Policy{}, fmt.Errorf("protected paths: %w", err)
+	}
+	policy := Policy{writeRoots: canonicalWrite, protectedRoots: canonicalProtected, hostPrefix: prefix}
 	if len(rules) == 1 {
-		canonicalRead, err := canonicalDirectories(rules[0].ReadRoots)
+		canonicalRead, err := canonicalDirectoriesAtPrefix(rules[0].ReadRoots, prefix)
 		if err != nil {
 			return Policy{}, fmt.Errorf("read roots: %w", err)
 		}
@@ -149,12 +156,18 @@ func (p Policy) AllowMutation(target string) error {
 
 // canonicalDirectories requires each writable root to exist as a directory.
 func canonicalDirectories(paths []string) ([]string, error) {
+	return canonicalDirectoriesAtPrefix(paths, string(filepath.Separator))
+}
+
+// canonicalDirectoriesAtPrefix verifies mapped directories and stores their host-namespace paths.
+func canonicalDirectoriesAtPrefix(paths []string, prefix string) ([]string, error) {
 	roots := make([]string, 0, len(paths))
 	for _, path := range paths {
 		if err := fileaccess.ValidateHostPath(path); err != nil {
 			return nil, err
 		}
-		resolved, err := filepath.EvalSymlinks(path)
+		mapped := config.HostPath(prefix, path)
+		resolved, err := filepath.EvalSymlinks(mapped)
 		if err != nil {
 			return nil, err
 		}
@@ -165,31 +178,45 @@ func canonicalDirectories(paths []string) ([]string, error) {
 		if !info.IsDir() {
 			return nil, errors.New("root is not a directory")
 		}
-		roots = append(roots, resolved)
+		hostPath, err := config.HostPathFrom(prefix, resolved)
+		if err != nil {
+			return nil, err
+		}
+		roots = append(roots, hostPath)
 	}
 	return roots, nil
 }
 
 // canonicalProtectedRoots resolves existing paths and retains absent future roots.
 func canonicalProtectedRoots(paths []string) ([]string, error) {
+	return canonicalProtectedRootsAtPrefix(paths, string(filepath.Separator))
+}
+
+// canonicalProtectedRootsAtPrefix resolves mapped paths while retaining host spellings.
+func canonicalProtectedRootsAtPrefix(paths []string, prefix string) ([]string, error) {
 	roots := make([]string, 0, len(paths))
 	for _, path := range paths {
 		if err := fileaccess.ValidateHostPath(path); err != nil {
 			return nil, err
 		}
-		resolved, err := filepath.EvalSymlinks(path)
+		mapped := config.HostPath(prefix, path)
+		resolved, err := filepath.EvalSymlinks(mapped)
 		if errors.Is(err, os.ErrNotExist) {
-			parent, parentErr := filepath.EvalSymlinks(filepath.Dir(path))
+			parent, parentErr := filepath.EvalSymlinks(filepath.Dir(mapped))
 			if parentErr != nil {
 				return nil, parentErr
 			}
-			resolved = filepath.Join(parent, filepath.Base(path))
+			resolved = filepath.Join(parent, filepath.Base(mapped))
 			err = nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		roots = append(roots, resolved)
+		hostPath, err := config.HostPathFrom(prefix, resolved)
+		if err != nil {
+			return nil, err
+		}
+		roots = append(roots, hostPath)
 	}
 	return roots, nil
 }

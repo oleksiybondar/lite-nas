@@ -4,17 +4,6 @@ import type { AlertOccurrenceItemDTO } from "@dto/alerts/alerts";
 const fallbackOccurrenceValue = "-";
 
 /**
- * Returns whether the supplied occurrences should be rendered as a numeric chart.
- */
-export const hasNumericAlertOccurrences = (occurrences: AlertOccurrenceItemDTO[]): boolean => {
-  if (occurrences.length === 0) {
-    return false;
-  }
-
-  return occurrences.every((occurrence) => occurrence.ValueNum !== null);
-};
-
-/**
  * Formats one occurrence value for table cells, tooltips, and summaries.
  */
 export const formatAlertOccurrenceValue = (occurrence: AlertOccurrenceItemDTO): string => {

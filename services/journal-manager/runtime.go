@@ -25,6 +25,7 @@ import (
 	securitycontract "lite-nas/shared/contracts/securityloggingmanager"
 	"lite-nas/shared/eventmanager"
 	"lite-nas/shared/fileio"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/loggingmanager/enum"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
@@ -110,6 +111,7 @@ type commandResult struct {
 // RPC callbacks produce jobs (capacity 32); one worker consumes them. The
 // channel stays open while callbacks may still send during NATS drain.
 type manager struct {
+	logger    logger.Logger
 	verifier  authtoken.Verifier
 	validator *validator.Validate
 	runner    commandRunner
@@ -138,7 +140,7 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 		return err
 	}
 	defer infra.Close()
-	service := &manager{verifier: verifier, validator: validator.New(validator.WithRequiredStructEnabled()), runner: runner, client: infra.Client, jobs: make(chan commandJob, 32), ctx: ctx}
+	service := &manager{logger: infra.Logger, verifier: verifier, validator: validator.New(validator.WithRequiredStructEnabled()), runner: runner, client: infra.Client, jobs: make(chan commandJob, 32), ctx: ctx}
 	if err := service.register(infra.Server); err != nil {
 		return err
 	}
@@ -181,13 +183,24 @@ func loadVerifier(settings config.AuthTokenConfig) (authtoken.Verifier, error) {
 
 // register binds the fixed RPC subjects to authenticated handlers.
 func (m *manager) register(server messaging.Server) error {
-	if err := server.RegisterRPC(contract.QuerySubject, m.query); err != nil {
+	if err := server.RegisterRPC(contract.QuerySubject, m.logRPCFailure(contract.QuerySubject, m.query)); err != nil {
 		return err
 	}
-	if err := server.RegisterRPC(contract.UnitsSubject, m.units); err != nil {
+	if err := server.RegisterRPC(contract.UnitsSubject, m.logRPCFailure(contract.UnitsSubject, m.units)); err != nil {
 		return err
 	}
-	return server.RegisterRPC(contract.VacuumSubject, m.vacuum)
+	return server.RegisterRPC(contract.VacuumSubject, m.logRPCFailure(contract.VacuumSubject, m.vacuum))
+}
+
+// logRPCFailure records handled failures without logging request content or token claims.
+func (m *manager) logRPCFailure(subject string, handler messaging.RPCHandler) messaging.RPCHandler {
+	return func(ctx context.Context, envelope messaging.Envelope) (any, error) {
+		result, err := handler(ctx, envelope)
+		if err != nil && m.logger != nil {
+			m.logger.Warn("journal RPC failed", "subject", subject)
+		}
+		return result, err
+	}
 }
 
 // decode checks complete JSON, schema, and security authorization before work.
@@ -198,6 +211,9 @@ func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope,
 	}
 	claims, err := authtoken.VerifyLive(ctx, m.client, m.verifier, token(request))
 	if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementSecurity) {
+		if m.logger != nil {
+			m.logger.Warn("security_audit event=authorization_denied")
+		}
 		return request, "", fmt.Errorf("security authorization required")
 	}
 	return request, claims.Login, nil

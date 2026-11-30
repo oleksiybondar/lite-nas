@@ -5,6 +5,7 @@ import { accountsRoutes } from "@routes/accounts/routes";
 import { alertsRoutes } from "@routes/alerts/routes";
 import { applicationsRoutes } from "@routes/applications/routes";
 import { containersRoutes } from "@routes/containers/routes";
+import { loggingRoutes } from "@routes/logging/routes";
 import { preferencesRoutes } from "@routes/preferences/routes";
 import { securityRoutes } from "@routes/security/routes";
 import { storageRoutes } from "@routes/storage/routes";
@@ -28,6 +29,7 @@ export const rootRoutes: RouteObject[] = [
       ...storageRoutes,
       ...systemRoutes,
       ...securityRoutes,
+      ...loggingRoutes,
       { element: <BackupRestorePage />, path: "/backup-restore" },
       ...preferencesRoutes,
       {

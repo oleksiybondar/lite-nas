@@ -233,13 +233,16 @@ describe("buildAppNavigationItems", () => {
 
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: Each case checks one role-specific navigation rule.
 describe("sessions navigation", () => {
-  test("places automated audit under Security and Logs for security officers", () => {
-    const security = buildAppNavigationItems({
+  test("places the journal, file viewer, and audit under Logging for security officers", () => {
+    const logging = buildAppNavigationItems({
       requireOperator: () => false,
       requireSecurity: () => true,
-    }).find((item) => item.path === "/security");
-    const logs = security?.children?.find((item) => item.path === "/security/logs");
-    expect(logs?.children?.map((item) => item.path)).toContain("/security/logs/automated-audit");
+    }).find((item) => item.path === "/logging");
+    expect(logging?.children?.map((item) => item.path)).toEqual([
+      "/logging/journal",
+      "/logging/files",
+      "/logging/automated-audit",
+    ]);
   });
 
   test("shows sessions to security officers", () => {

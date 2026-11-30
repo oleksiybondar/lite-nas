@@ -1,10 +1,11 @@
 import { AlertOccurrencesChart } from "@components/alerts/AlertOccurrencesDialog/AlertOccurrencesChart";
 import { AlertOccurrencesDialogLayout } from "@components/alerts/AlertOccurrencesDialog/AlertOccurrencesDialogLayout";
 import { AlertOccurrencesTable } from "@components/alerts/AlertOccurrencesDialog/AlertOccurrencesTable";
-import { hasNumericAlertOccurrences } from "@components/alerts/AlertOccurrencesDialog/helpers";
 import { useAlertOccurrences } from "@domain/alerts/hooks/useAlertOccurrences";
 import type { AlertOccurrenceItemDTO } from "@dto/alerts/alerts";
 import { useLanguage } from "@lite-nas/language";
+import ListAltIcon from "@mui/icons-material/ListAlt";
+import ShowChartIcon from "@mui/icons-material/ShowChart";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -19,7 +20,7 @@ import type { AlertOccurrencesDialogProps } from "./types";
 export const AlertOccurrencesDialog = ({
   domain,
   eventId,
-  triggerIcon,
+  isNumericValue,
   triggerLabel,
 }: AlertOccurrencesDialogProps): ReactElement => {
   const { getLabel } = useLanguage();
@@ -29,10 +30,14 @@ export const AlertOccurrencesDialog = ({
     onClose: dialogState.closeDialog,
     onOpen: dialogState.openDialog,
     open: dialogState.open,
-    triggerIcon,
+    isNumericValue,
     triggerLabel,
     body: dialogState.open ? (
-      <AlertOccurrencesDialogContent domain={domain} eventId={eventId} />
+      <AlertOccurrencesDialogContent
+        domain={domain}
+        eventId={eventId}
+        isNumericValue={isNumericValue}
+      />
     ) : null,
     eventId,
     getLabel,
@@ -66,10 +71,10 @@ type RenderAlertOccurrencesDialogInput = {
   body: ReactElement | null;
   eventId: string;
   getLabel: (key: string) => string;
+  isNumericValue: boolean;
   onClose: () => void;
   onOpen: () => void;
   open: boolean;
-  triggerIcon: AlertOccurrencesDialogProps["triggerIcon"];
   triggerLabel: string;
 };
 
@@ -80,17 +85,19 @@ const renderAlertOccurrencesDialog = ({
   body,
   eventId,
   getLabel,
+  isNumericValue,
   onClose,
   onOpen,
   open,
-  triggerIcon,
   triggerLabel,
 }: RenderAlertOccurrencesDialogInput): ReactElement => {
   return (
     <>
       <Button
         data-testid={`alert-occurrences-trigger-${eventId}`}
-        endIcon={triggerIcon}
+        endIcon={
+          isNumericValue ? <ShowChartIcon fontSize="inherit" /> : <ListAltIcon fontSize="inherit" />
+        }
         onClick={onOpen}
         size="small"
         sx={alertOccurrencesTriggerButtonSx}
@@ -119,6 +126,10 @@ type AlertOccurrencesDialogContentProps = {
    * Event identifier used by the occurrences endpoint and dialog copy.
    */
   eventId: string;
+  /**
+   * Display mode advertised by the trigger, based on the latest value.
+   */
+  isNumericValue: boolean;
 };
 
 /**
@@ -127,6 +138,7 @@ type AlertOccurrencesDialogContentProps = {
 const AlertOccurrencesDialogContent = ({
   domain,
   eventId,
+  isNumericValue,
 }: AlertOccurrencesDialogContentProps): ReactElement => {
   const { getLabel } = useLanguage();
   const occurrencesQuery = useAlertOccurrences({
@@ -141,6 +153,7 @@ const AlertOccurrencesDialogContent = ({
     eventId,
     isError: occurrencesQuery.isError,
     isLoading: occurrencesQuery.isLoading,
+    isNumericValue,
     occurrences,
     getLabel,
   });
@@ -164,7 +177,11 @@ type RenderAlertOccurrencesDialogBodyInput = {
    */
   isLoading: boolean;
   /**
-   * Loaded occurrence rows used to choose table or chart mode.
+   * Whether the trigger advertises a numeric chart.
+   */
+  isNumericValue: boolean;
+  /**
+   * Loaded occurrence rows.
    */
   occurrences: AlertOccurrenceItemDTO[];
   getLabel: (key: string) => string;
@@ -178,6 +195,7 @@ const renderAlertOccurrencesDialogBody = ({
   eventId,
   isError,
   isLoading,
+  isNumericValue,
   occurrences,
   getLabel,
 }: RenderAlertOccurrencesDialogBodyInput): ReactElement => {
@@ -216,7 +234,7 @@ const renderAlertOccurrencesDialogBody = ({
     );
   }
 
-  if (hasNumericAlertOccurrences(occurrences)) {
+  if (isNumericValue) {
     return <AlertOccurrencesChart occurrences={occurrences} />;
   }
 

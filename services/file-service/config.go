@@ -19,6 +19,7 @@ type serviceConfig struct {
 	Address             string
 	Messaging           sharedconfig.MessagingConfig
 	Logging             sharedconfig.LoggingConfig
+	HostPrefix          string
 	WriteRoots          []string
 	ProtectedPaths      []string
 	ReadRules           filesystem.ReadRules
@@ -42,6 +43,10 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 		return serviceConfig{}, err
 	}
 	logging, err := sharedconfig.LoadLoggingConfig(file)
+	if err != nil {
+		return serviceConfig{}, err
+	}
+	hostPrefix, err := sharedconfig.HostPrefix(file.Section("filesystem"))
 	if err != nil {
 		return serviceConfig{}, err
 	}
@@ -73,6 +78,7 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 		NonAdminDenied:       configPaths(file.Section("filesystem").Key("non_admin_denied_paths").String()),
 		AllDenied:            configPaths(file.Section("filesystem").Key("all_denied_paths").String()),
 		KnownPathDirectories: configPaths(file.Section("filesystem").Key("known_path_directories").String()),
+		HostPrefix:           hostPrefix,
 	}
 	listingIgnoredNames, err := parseListingIgnoredNames(file.Section("filesystem").Key("listing_ignored_names").String())
 	if err != nil {
@@ -105,6 +111,7 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 	}
 	return serviceConfig{
 		Address: address, Messaging: messaging, Logging: logging,
+		HostPrefix: hostPrefix,
 		WriteRoots: writeRoots, ProtectedPaths: protected,
 		ReadRules: readRules, ListingIgnoredNames: listingIgnoredNames,
 		MetadataDir: metadataDir, ChunkSize: int64(chunkMiB) << 20,

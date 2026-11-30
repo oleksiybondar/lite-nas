@@ -1,0 +1,43 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-stream-service flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/authentication>
+
+  capability setgid,
+  capability setuid,
+
+  /usr/libexec/lite-nas/stream-service mrix,
+  /etc/lite-nas/stream-service.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-stream-service/** r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/** r,
+  /var/log/stream-service.log rw,
+  /run/sudo/ rw,
+  /run/sudo/** rwk,
+  /var/db/sudo/** rwk,
+  /var/lib/sudo/** rwk,
+  /mnt/host/ r,
+  /mnt/host/**/ r,
+  /mnt/host/** r,
+  /usr/bin/sudo ix,
+  /usr/lib/cargo/bin/sudo ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /usr/bin/ffmpeg ix,
+  /usr/bin/heif-dec ix,
+  /tmp/ rw,
+  /tmp/lite-nas-preview-*/ rw,
+  /tmp/lite-nas-preview-*/** rw,
+
+  include if exists <local/lite-nas-stream-service>
+}

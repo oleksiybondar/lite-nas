@@ -81,7 +81,6 @@ const denyAllNavigationRbac: AppNavigationRbac = {
  * Material-only draft can be replaced by `DashboardLayout` later without
  * changing route ownership.
  */
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: The navigation tree is kept together so its role gates remain visible.
 export const buildAppNavigationItems = (
   rbac: AppNavigationRbac,
   momentsAvailable = false,
@@ -95,59 +94,10 @@ export const buildAppNavigationItems = (
     buildSystemNavigationItem(requireAdmin),
     ...buildStorageNavigationItems(requireAdmin),
     ...buildContainersNavigationItems(requireDocker),
-    ...(requireSecurity() || requireAdmin?.()
-      ? [
-          {
-            children: [
-              {
-                icon: <SupervisorAccountIcon />,
-                path: "/security/sessions",
-                title: "Sessions",
-                children: [
-                  {
-                    icon: <SupervisorAccountIcon />,
-                    path: "/security/sessions/loginctl",
-                    title: "Loginctl",
-                  },
-                  ...(requireAdmin?.()
-                    ? [
-                        {
-                          icon: <SupervisorAccountIcon />,
-                          path: "/security/sessions/litenas-auth",
-                          title: "LiteNAS Auth",
-                        },
-                      ]
-                    : []),
-                ],
-              },
-              {
-                icon: <TableRowsIcon />,
-                path: "/security/logs",
-                title: "Logs",
-                children: [
-                  { icon: <TableRowsIcon />, path: "/security/logs/journal", title: "Journal" },
-                  {
-                    icon: <FactCheckIcon />,
-                    path: "/security/logs/automated-audit",
-                    title: "Automated Audit",
-                  },
-                ],
-              },
-              { icon: <UsbIcon />, path: "/security/usb-devices", title: "USBDevices" },
-              { icon: <SecurityIcon />, path: "/security/integrity", title: "Integrity" },
-              { icon: <CoronavirusIcon />, path: "/security/antivirus", title: "Antivirus" },
-              {
-                icon: <PrecisionManufacturingIcon />,
-                path: "/security/automation",
-                title: "Automation",
-              },
-            ],
-            icon: <SecurityIcon />,
-            path: "/security",
-            title: "Security",
-          },
-        ]
-      : []),
+    ...buildSecurityNavigationItems(
+      requireSecurity() || Boolean(requireAdmin?.()),
+      Boolean(requireAdmin?.()),
+    ),
     ...(requireAdmin?.()
       ? [{ icon: <BackupRoundedIcon />, path: "/backup-restore", title: "Backup and restore" }]
       : []),
@@ -429,6 +379,62 @@ const buildProcessesNavigationItems = (): AppNavigationItem[] => [
     title: "Services",
   },
 ];
+
+/** Builds the top-level logging navigation for security officers and administrators. */
+const buildLoggingNavigationItem = (): AppNavigationItem => ({
+  icon: <TableRowsIcon />,
+  path: "/logging",
+  title: "Logging",
+  children: [
+    { icon: <TableRowsIcon />, path: "/logging/journal", title: "Journal" },
+    { icon: <FolderOpenIcon />, path: "/logging/files", title: "Log Files" },
+    { icon: <FactCheckIcon />, path: "/logging/automated-audit", title: "Automated Audit" },
+  ],
+});
+
+/** Returns the logging and security branches when the user can access security features. */
+const buildSecurityNavigationItems = (allowed: boolean, isAdmin: boolean): AppNavigationItem[] => {
+  if (!allowed) return [];
+  return [
+    buildLoggingNavigationItem(),
+    {
+      children: [
+        {
+          icon: <SupervisorAccountIcon />,
+          path: "/security/sessions",
+          title: "Sessions",
+          children: [
+            {
+              icon: <SupervisorAccountIcon />,
+              path: "/security/sessions/loginctl",
+              title: "Loginctl",
+            },
+            ...(isAdmin
+              ? [
+                  {
+                    icon: <SupervisorAccountIcon />,
+                    path: "/security/sessions/litenas-auth",
+                    title: "LiteNAS Auth",
+                  },
+                ]
+              : []),
+          ],
+        },
+        { icon: <UsbIcon />, path: "/security/usb-devices", title: "USBDevices" },
+        { icon: <SecurityIcon />, path: "/security/integrity", title: "Integrity" },
+        { icon: <CoronavirusIcon />, path: "/security/antivirus", title: "Antivirus" },
+        {
+          icon: <PrecisionManufacturingIcon />,
+          path: "/security/automation",
+          title: "Automation",
+        },
+      ],
+      icon: <SecurityIcon />,
+      path: "/security",
+      title: "Security",
+    },
+  ];
+};
 
 /**
  * Default admin navigation used in static selection logic and tests.

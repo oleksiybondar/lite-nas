@@ -508,6 +508,13 @@
       "unknown": "Unknown"
     },
     "journal": {
+      "globalQuery": "Query all journals",
+      "services": "Service journals",
+      "noUnits": "No services found.",
+      "clearUnit": "Clear selected service",
+      "openUnits": "Show services",
+      "searchLoaded": "Search loaded entries",
+      "loadOlder": "Load older entries",
       "title": "System journal",
       "summary": "Browse and search the full host journal.",
       "browse": "Browse journal",
@@ -668,6 +675,39 @@
       "discardDone": "Merge session discarded.",
       "confirmRestore": "Restore this backup to current settings?",
       "confirmApply": "Apply the merged result to current settings?"
+    },
+    "logFiles": {
+      "pagination": {
+        "first": "First page",
+        "previous": "Previous page",
+        "next": "Next page",
+        "last": "Last page",
+        "range": "{from}–{to} of {count}"
+      },
+      "emergency": "Emergency",
+      "alert": "Alert",
+      "critical": "Critical",
+      "error": "Error",
+      "warning": "Warning",
+      "notice": "Notice",
+      "info": "Info",
+      "debug": "Debug",
+      "more": "Load more",
+      "landing": "Browse application logs, the system journal, and automated audit rules.",
+      "summary": "Search and sort recent entries from known log files.",
+      "file": "Log file",
+      "search": "Search entries",
+      "level": "Severity",
+      "allLevels": "All severities",
+      "refresh": "Refresh",
+      "time": "Timestamp",
+      "source": "Source",
+      "message": "Message",
+      "unavailable": "This log file is unavailable on this host.",
+      "forbidden": "File Service denied access to this log file.",
+      "failed": "Could not load the log file.",
+      "empty": "No matching entries.",
+      "recent": "Showing recent entries from the last 512 KiB."
     },
     "logAudit": {
       "search": "Search audit rules",
@@ -1438,6 +1478,8 @@
     "confirmDestination": "to {path}"
   },
   "navigation": {
+    "Logging": "Logging",
+    "Log Files": "Log Files",
     "Accounts": "Accounts",
     "Users": "Users",
     "System users": "System users",

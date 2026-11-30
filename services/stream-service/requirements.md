@@ -8,8 +8,9 @@ implementation changes can trace back to their source.
 
 The Stream Service delivers authorized media files in their original formats
 and supports pause, resume, and seeking. Where codec processing is needed for
-playback compatibility, it uses codecs installed and maintained by the host OS
-where practical, rather than codec implementations bundled in Go. It validates
+playback compatibility, it uses codecs installed and maintained in the Stream
+Service image rather than codec implementations bundled in Go or packages
+installed on the host. It validates
 the caller's LiteNAS access token and delegates every file permission decision
 to RBAC. It runs as a non-root service and uses shared LiteNAS infrastructure
 and native Linux/Unix facilities where appropriate.
@@ -135,8 +136,9 @@ resume, and seeking without requiring the entire file to be buffered first.
 The service MUST deliver media without rejecting a file only because its
 container, codec, image format, or extension is unfamiliar. Original-byte
 delivery is the default. When a documented playback requirement calls for
-codec processing or transcoding, the service MUST prefer compatible codecs
-provided by the host OS over codec implementations bundled into the Go binary.
+codec processing or transcoding, the service MUST use compatible OS-maintained
+codecs installed in its container image rather than embedding them in the Go
+binary or requiring them on the host.
 
 #### stream-service-svc/FR-005 Input
 
@@ -154,13 +156,12 @@ provided by the host OS over codec implementations bundled into the Go binary.
 - HEIC/HEIF images, HEVC/H.265 video, and QuickTime MOV video can be served in
   their original representation.
 - If codec processing is needed to make a format playable, the implementation
-  uses OS-maintained codec packages where practical and documents supported
-  input/output formats.
-- Codec libraries or tools are installed and updated through the supported OS
-  package manager where practical; Go releases do not bundle codec updates.
-  Application releases are required when codec integration or the playback
-  contract changes incompatibly, not for compatible security/bug-fix updates
-  to installed OS codec packages.
+  uses OS-maintained codec packages in the Stream Service image and documents
+  supported input/output formats.
+- Codec libraries or tools are installed and updated through the image build;
+  Go releases do not bundle codec updates. Rebuilding the image is required
+  for codec package updates, while an application change is required only when
+  codec integration or the playback contract changes incompatibly.
 - Codec processing runs without root, is bounded for CPU, memory, and temporary
   storage, and is only started after authentication and RBAC authorization.
 - Original-file byte ranges remain the baseline pause/resume and seek contract.
@@ -332,13 +333,14 @@ access required for its service role.
   mount ACL provisioning before implementation. RBAC remains the
   caller-specific decision maker; service group access does not authorize a
   caller.
-- The Stream Service AppArmor profile is packaged as
-  `configs/etc/apparmor.d/usr.libexec.lite-nas.stream-service`, attaches to
-  `/usr/libexec/lite-nas/stream-service`, and is installed, validated, and
-  loaded in enforce mode by local deployment and Debian install/upgrade flows
-  through the repository's managed AppArmor profile loader. The profile limits
-  access to configured logs, certificates, required codec tools/libraries, and
-  host media paths needed for authorized reads.
+- The Stream Service image contains the service executable, FFmpeg with
+  `libx264`, and `heif-dec` with `libde265`; these are not host runtime
+  dependencies. The container AppArmor profile is packaged as
+  `configs/etc/apparmor.d/lite-nas-stream-service` and is installed, validated,
+  and loaded in enforce mode by local deployment and Debian install/upgrade
+  flows. The service runs with the generated host UID/GID and receives a
+  recursively read-only host-root bind at `/mnt/host`; AppArmor further limits
+  access to configuration, certificates, logs, codec tools, and media paths.
 - Host permissions do not replace per-request RBAC authorization.
 - File access uses race-resistant descriptor-relative or equivalent path
   handling supported by the target Linux platform.
@@ -356,9 +358,9 @@ Debian-package workflows.
 
 - Dedicated build, deploy, and test scripts follow existing repository
   conventions and are included in aggregate local workflows.
-- Debian package build includes the service binary, config, systemd unit,
-  AppArmor policy, required runtime assets, and declared OS codec runtime
-  dependencies when codec processing is enabled.
+- Debian package build includes the final Stream Service image archive, config,
+  systemd unit, AppArmor policy, and required runtime assets. The service
+  executable and codec tools are installed only in the image.
 - Local deployment and Debian install/upgrade flows create the service account
   and provision its read/search group idempotently, without granting host
   write access.
@@ -409,18 +411,18 @@ shared LiteNAS infrastructure.
 
 The service SHOULD use native Linux/Unix facilities and mainstream Go libraries
 for service logic. Codec processing SHOULD use compatible codecs installed and
-updated as host OS packages where practical.
+updated as OS packages in the Stream Service image.
 
 #### stream-service-svc/IR-004 Acceptance Criteria
 
 - The Go standard library and native file/process facilities are used for
   service logic where they safely meet the requirements.
 - Codec libraries/tools are not embedded in the Go binary when equivalent
-  maintained system packages are suitable. Runtime OS package dependencies are
-  declared and installed through LiteNAS's supported package workflow.
-- A compatible OS codec package update does not by itself require a new LiteNAS
-  application release. An application release is required for incompatible
-  changes to the codec integration or service playback contract.
+  maintained packages are suitable. Required codec packages are declared in
+  the Stream Service image build and updated by rebuilding the image.
+- A compatible codec package update requires rebuilding and packaging the
+  Stream Service image, but not changing its Go application unless the codec
+  integration or playback contract changes.
 - Additional Go dependencies remain simple, mainstream, maintained, and
   minimal. A media server or transcoder is introduced only for a documented
   playback need, and its codec dependency follows the same OS-package policy.

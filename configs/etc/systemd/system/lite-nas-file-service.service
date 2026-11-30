@@ -1,30 +1,62 @@
 [Unit]
-Description=LiteNAS file service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+Description=LiteNAS File Service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-file-service
-Group=lite-nas-file-service
-SupplementaryGroups=lite-nas lite-nas-fs-rd
-ExecStart=/usr/libexec/lite-nas/file-service
+EnvironmentFile=/etc/lite-nas/file-service.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-file-service \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-file-service \
+    --user=${FILE_SERVICE_UID}:${FILE_SERVICE_GID} \
+    --group-add=${FILE_SERVICE_LITE_NAS_GID} \
+    --group-add=${FILE_SERVICE_LITE_NAS_FS_RD_GID} \
+    --mount type=bind,src=/etc/lite-nas/file-service.conf,dst=/etc/lite-nas/file-service.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-file-service,dst=/etc/lite-nas/certificates/transport/lite-nas-file-service,readonly \
+    --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly \
+    --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
+    --mount type=bind,src=/etc/nsswitch.conf,dst=/etc/nsswitch.conf,readonly \
+    --mount type=bind,src=/etc/sudo.conf,dst=/etc/sudo.conf,readonly \
+    --mount type=bind,src=/etc/sudoers,dst=/etc/sudoers,readonly \
+    --mount type=bind,src=/etc/sudoers.d,dst=/etc/sudoers.d,readonly \
+    --mount type=bind,src=/,dst=/mnt/host,bind-propagation=rslave \
+    --mount type=bind,src=/var/lib/lite-nas/file-service,dst=/var/lib/lite-nas/file-service \
+    --mount type=bind,src=/var/log/lite-nas/file-service.log,dst=/var/log/file-service.log \
+    --tmpfs /run/sudo:rw,noexec,nosuid,nodev,size=8m,mode=0700 \
+    ${FILE_SERVICE_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-file-service
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-file-service
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
-NoNewPrivileges=no
+NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
 ProtectControlGroups=yes
+ProtectHome=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectProc=invisible
-ProtectSystem=full
+ProtectSystem=strict
 LockPersonality=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 IPAddressDeny=any
 IPAddressAllow=127.0.0.1
@@ -32,13 +64,10 @@ IPAddressAllow=::1
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-# sudo must be able to become the RBAC-verified Unix user for file reads and writes.
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-TemporaryFileSystem=/run/lite-nas-file-service:rw,size=64M,mode=0700
-ReadWritePaths=/home /var/lib/lite-nas/file-service /var/log/lite-nas/file-service.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

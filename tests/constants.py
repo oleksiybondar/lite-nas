@@ -20,9 +20,6 @@ DEPENDENCY_PACKAGES: list[str] = [
     "acl",
     "aide",
     "apparmor",
-    "ffmpeg",
-    "libheif-examples",
-    "libheif-plugin-libde265",
     "sudo",
     "zfsutils-linux",
 ]
@@ -30,10 +27,6 @@ DEPENDENCY_PACKAGES: list[str] = [
 SYSTEM_METRICS_CLI_BINARY: str = os.environ.get(
     "LITENAS_SYSTEM_METRICS_CLI_BINARY",
     "/usr/bin/system-metrics-cli",
-)
-FILE_WRITER_BINARY: str = os.environ.get(
-    "LITENAS_FILE_WRITER_BINARY",
-    "/usr/bin/lite-nas-file-writer",
 )
 BACKUP_RESTORE_CLI_BINARY: str = os.environ.get(
     "LITENAS_BACKUP_RESTORE_CLI_BINARY",

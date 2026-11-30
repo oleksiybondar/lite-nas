@@ -6,6 +6,7 @@ import (
 
 	rbaccache "lite-nas/services/rbac/cache"
 	rbacchecks "lite-nas/services/rbac/checks"
+	sharedconfig "lite-nas/shared/config"
 )
 
 type decisionService struct {
@@ -13,6 +14,7 @@ type decisionService struct {
 	runner                rbacchecks.Runner
 	realUserTTL           time.Duration
 	nonInteractiveUserTTL time.Duration
+	hostPrefix            string
 }
 
 func newDecisionService(
@@ -20,12 +22,14 @@ func newDecisionService(
 	runner rbacchecks.Runner,
 	realUserTTL time.Duration,
 	nonInteractiveUserTTL time.Duration,
+	hostPrefix string,
 ) *decisionService {
 	return &decisionService{
 		cache:                 cache,
 		runner:                runner,
 		realUserTTL:           realUserTTL,
 		nonInteractiveUserTTL: nonInteractiveUserTTL,
+		hostPrefix:            hostPrefix,
 	}
 }
 
@@ -38,24 +42,48 @@ func (service *decisionService) GetSubjectRoles(ctx context.Context, username st
 }
 
 func (service *decisionService) CanRead(ctx context.Context, uid string, path string) bool {
-	allowed, err := rbacchecks.CanRead(ctx, service.runner, uid, path)
+	hostPath, ok := service.hostPath(uid, path)
+	if !ok {
+		return false
+	}
+	allowed, err := rbacchecks.CanRead(ctx, service.runner, uid, hostPath)
 	return err == nil && allowed
 }
 
 func (service *decisionService) CanWrite(ctx context.Context, uid string, path string) bool {
-	allowed, err := rbacchecks.CanWrite(ctx, service.runner, uid, path)
+	hostPath, ok := service.hostPath(uid, path)
+	if !ok {
+		return false
+	}
+	allowed, err := rbacchecks.CanWrite(ctx, service.runner, uid, hostPath)
 	return err == nil && allowed
 }
 
 func (service *decisionService) CanExec(ctx context.Context, uid string, path string) bool {
-	allowed, err := rbacchecks.CanExec(ctx, service.runner, uid, path)
+	hostPath, ok := service.hostPath(uid, path)
+	if !ok {
+		return false
+	}
+	allowed, err := rbacchecks.CanExec(ctx, service.runner, uid, hostPath)
 	return err == nil && allowed
 }
 
 // CheckPathOperation answers a path mutation or traversal decision for one UID.
 func (service *decisionService) CheckPathOperation(ctx context.Context, uid string, path string, operation string) bool {
-	allowed, err := rbacchecks.CheckPathOperation(ctx, service.runner, uid, path, operation)
+	hostPath, ok := service.hostPath(uid, path)
+	if !ok {
+		return false
+	}
+	allowed, err := rbacchecks.CheckPathOperation(ctx, service.runner, uid, hostPath, operation)
 	return err == nil && allowed
+}
+
+// hostPath maps a validated host path into the mounted host root.
+func (service *decisionService) hostPath(uid string, path string) (string, bool) {
+	if !validPathRequest(uid, path) {
+		return "", false
+	}
+	return sharedconfig.HostPath(service.hostPrefix, path), true
 }
 
 func (service *decisionService) CanSudoExec(ctx context.Context, uid string, command string) bool {

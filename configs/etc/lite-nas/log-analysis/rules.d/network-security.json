@@ -1,0 +1,13 @@
+{
+  "sources": [
+    {
+      "id": "container_network_security",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-network-security"]
+    }
+  ],
+  "instances": [],
+  "rules": []
+}

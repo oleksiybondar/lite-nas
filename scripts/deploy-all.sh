@@ -79,6 +79,8 @@ source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/journal-manager.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/usb-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/systemd-management-services.sh"
@@ -722,7 +724,6 @@ deploy.securityLoggingManagerCLI.requireTools
 deploy.systemMetricsCLI.requireTools
 deploy.networkMetricsCLI.requireTools
 deploy.zfsMetricsCLI.requireTools
-deploy.fileWriter.requireTools
 deploy.fileService.requireTools
 deploy.webGateway.requireTools
 deploy.resourcesMonitor.requireTools
@@ -1156,12 +1157,8 @@ log.pushTask "Deploying zfs-metrics-cli app"
 deploy.zfsMetricsCLI.deploy "$zfs_metrics_cli_binary"
 log.popTask
 
-log.pushTask "Deploying file-writer app"
-deploy.fileWriter.deploy "$file_writer_binary"
-log.popTask
-
 log.pushTask "Deploying file-service"
-deploy.fileService.deploy "$file_service_binary" "$should_start"
+deploy.fileService.deploy "$file_service_binary" "$should_start" "" "$file_writer_binary"
 log.popTask
 
 log.pushTask "Deploying stream-service"
@@ -1209,7 +1206,7 @@ deploy.hostManager.deploy "session-manager" "$session_manager_binary" "$should_s
 log.popTask
 
 log.pushTask "Deploying journal-manager service"
-deploy.hostManager.deploy "journal-manager" "$journal_manager_binary" "$should_start"
+deploy.journalManager.deploy "$journal_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying usb-manager service"

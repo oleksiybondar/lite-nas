@@ -65,7 +65,7 @@ func (s *fileService) serveSharedAvatar(writer http.ResponseWriter, request *htt
 		writeError(writer, http.StatusNotFound, "not_found")
 		return true
 	}
-	ownedDirectory, directoryErr := profileDirectoryOwnedBy(filepath.Dir(path), fileaccess.Subject{UID: account.Uid})
+	ownedDirectory, directoryErr := s.profileDirectoryOwnedBy(filepath.Dir(path), fileaccess.Subject{UID: account.Uid})
 	if directoryErr != nil || !ownedDirectory {
 		writeError(writer, http.StatusNotFound, "not_found")
 		return true
@@ -75,7 +75,12 @@ func (s *fileService) serveSharedAvatar(writer http.ResponseWriter, request *htt
 		writeError(writer, http.StatusNotFound, "not_found")
 		return true
 	}
-	fd, err := unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
+	storagePath, err := s.storagePath(path)
+	if err != nil {
+		writeError(writer, http.StatusNotFound, "not_found")
+		return true
+	}
+	fd, err := unix.Openat2(unix.AT_FDCWD, storagePath, &unix.OpenHow{
 		Flags:   unix.O_RDONLY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS,
 	})
@@ -134,7 +139,7 @@ func (s *fileService) profileResource(writer http.ResponseWriter, request *http.
 		return
 	}
 	if request.Method == http.MethodGet || request.Method == http.MethodHead {
-		exists, directoryErr := profileDirectoryOwnedBy(filepath.Dir(path), subject)
+		exists, directoryErr := s.profileDirectoryOwnedBy(filepath.Dir(path), subject)
 		if directoryErr != nil {
 			decisionError(writer, directoryErr)
 			return
@@ -205,21 +210,57 @@ func validAvatar(data []byte) bool {
 
 // ensureProfileDirectory creates the owner's known-path directory once as that Unix user.
 func (s *fileService) ensureProfileDirectory(request *http.Request, subject fileaccess.Subject, directory string) error {
-	exists, err := profileDirectoryOwnedBy(directory, subject)
+	exists, err := s.profileDirectoryOwnedBy(directory, subject)
 	if err != nil || exists {
 		return err
 	}
-	resolved, err := resolveNewDirectory(directory)
+	resolved, err := s.resolveNewDirectory(directory)
 	if err != nil || resolved != directory {
-		return profileDirectoryRaceResult(directory, subject, fileaccess.ErrInvalidPath)
+		return s.profileDirectoryRaceResult(directory, subject, fileaccess.ErrInvalidPath)
 	}
 	if err := s.allowDestination(request.Context(), subject, directory, true); err != nil {
 		return err
 	}
 	if err := s.userCommand(request.Context(), subject, "/bin/mkdir", s.policy.DirectoryMode(directory, false), directory); err != nil {
-		return profileDirectoryRaceResult(directory, subject, err)
+		return s.profileDirectoryRaceResult(directory, subject, err)
 	}
 	return nil
+}
+
+// profileDirectoryOwnedBy checks a host-visible profile directory through its mapped path.
+func (s *fileService) profileDirectoryOwnedBy(directory string, subject fileaccess.Subject) (bool, error) {
+	storagePath, err := s.storagePath(directory)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Lstat(storagePath)
+	if err == nil {
+		resolved, resolveErr := fileaccess.ResolveExisting(storagePath)
+		resolvedHost, hostErr := s.hostPath(resolved)
+		uid, parseErr := strconv.ParseUint(subject.UID, 10, 32)
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !info.IsDir() || !ok || resolveErr != nil || hostErr != nil || resolvedHost != directory ||
+			parseErr != nil || uint64(stat.Uid) != uid {
+			return false, fileaccess.ErrDenied
+		}
+		return true, nil
+	}
+	if !os.IsNotExist(err) {
+		return false, err
+	}
+	return false, nil
+}
+
+// profileDirectoryRaceResult accepts another request's matching mapped directory.
+func (s *fileService) profileDirectoryRaceResult(directory string, subject fileaccess.Subject, original error) error {
+	exists, err := s.profileDirectoryOwnedBy(directory, subject)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	return original
 }
 
 // profileDirectoryOwnedBy accepts only a real directory owned by the current Unix user.

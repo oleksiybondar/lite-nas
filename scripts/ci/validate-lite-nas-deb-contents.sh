@@ -127,9 +127,9 @@ assert_cmd "package does not depend on host postfix" assert_depends_not_contains
 assert_cmd "package does not depend on host NATS" assert_depends_not_contains "nats-server"
 assert_cmd "package depends on sudo" assert_depends_contains "sudo"
 assert_cmd "package depends on AppArmor" assert_depends_contains "apparmor"
-assert_cmd "package depends on OS ffmpeg" assert_depends_contains "ffmpeg"
-assert_cmd "package depends on HEIC decoder tools" assert_depends_contains "libheif-examples"
-assert_cmd "package depends on HEIC HEVC plugin" assert_depends_contains "libheif-plugin-libde265"
+assert_cmd "package does not depend on host FFmpeg" assert_depends_not_contains "ffmpeg"
+assert_cmd "package does not depend on host HEIC decoder" assert_depends_not_contains "libheif-examples"
+assert_cmd "package does not depend on host HEIC HEVC plugin" assert_depends_not_contains "libheif-plugin-libde265"
 assert_cmd "package does not install a host PyTorch runtime for model containers" assert_depends_not_contains "python3-torch"
 assert_cmd "package does not install a host ONNX runtime for model containers" assert_depends_not_contains "python3-onnxruntime"
 assert_cmd "package depends on aide" assert_depends_contains "aide"
@@ -144,9 +144,8 @@ assert_cmd "auth-service host binary omitted" assert_file_absent usr/libexec/lit
 assert_cmd "auth-service image packaged" assert_file usr/libexec/lite-nas/auth-service-image.tar
 assert_cmd "auth container unit packaged" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-auth.service" 'apparmor=lite-nas-auth-container'
 assert_cmd "auth container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.auth-container"
-assert_cmd "rbac-service binary packaged" assert_executable usr/libexec/lite-nas/rbac-service
 for containerized_service in \
-	system-email-notifier security-email-notifier \
+	rbac-service system-email-notifier security-email-notifier \
 	system-logging-manager security-logging-manager \
 	system-metrics network-metrics process-metrics disk-metrics sensor-monitor log-analysis; do
 	assert_cmd "$containerized_service image packaged" \
@@ -162,6 +161,19 @@ for containerized_service in \
 		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$containerized_service.conf" \
 		"path=/etc/lite-nas/$containerized_service.env"
 done
+assert_cmd "rbac-service image packaged" assert_file usr/libexec/lite-nas/rbac-service-image.tar
+assert_cmd "rbac-service host binary omitted" assert_file_absent usr/libexec/lite-nas/rbac-service
+assert_cmd "rbac-service host prefix defaults to native root" \
+	assert_file_contains "$packaged_config_root/lite-nas/rbac-service.conf" 'host_prefix=/'
+assert_cmd "rbac-service policy query sudoers rule packaged" \
+	assert_file_contains "$packaged_config_root/sudoers.d/lite-nas-rbac" \
+	'/usr/bin/sudo -n -ll -U *'
+assert_cmd "rbac-service transport identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/rbac-service.conf" \
+	'path=/etc/lite-nas/certificates/transport/lite-nas-rbac-service'
+assert_cmd "rbac-service image load wired into package deployment" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	"deploy.rbacService.deploy \"\" 0 \"\$PACKAGE_ROOT/rbac-service-image.tar\""
 assert_cmd "antivirus host binary omitted" assert_file_absent usr/libexec/lite-nas/antivirus
 assert_cmd "antivirus image packaged" assert_file usr/libexec/lite-nas/antivirus-image.tar
 assert_cmd "antivirus container profile packaged" \
@@ -198,7 +210,7 @@ assert_cmd "litenas-integrity image packaged" assert_file usr/libexec/lite-nas/l
 assert_cmd "usb-manager image packaged" assert_file usr/libexec/lite-nas/usb-manager-image.tar
 assert_cmd "litenas-integrity host executable omitted" assert_file_absent usr/libexec/lite-nas/litenas-integrity
 assert_cmd "usb-manager host executable omitted" assert_file_absent usr/libexec/lite-nas/usb-manager
-for security_service in mount-monitor log-analysis network-security; do
+for security_service in mount-monitor log-analysis; do
 	assert_cmd "$security_service config packaged" assert_file "$packaged_config_root/lite-nas/$security_service.conf"
 	assert_cmd "$security_service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$security_service.service"
 	assert_cmd "$security_service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$security_service"
@@ -248,15 +260,13 @@ assert_cmd "antivirus rsyslog forwarding packaged" \
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
 assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-security-automation"
 assert_cmd "mount-monitor binary packaged" assert_executable usr/libexec/lite-nas/mount-monitor
-for manager in session-manager journal-manager; do
-	assert_cmd "$manager binary packaged" assert_executable "usr/libexec/lite-nas/$manager"
-	assert_cmd "$manager config packaged" assert_file "$packaged_config_root/lite-nas/$manager.conf"
-	assert_cmd "$manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager.service"
-	assert_cmd "$manager sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-$manager"
-	assert_cmd "$manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$manager"
-	assert_cmd "$manager unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" 'AssertSecurity=apparmor'
-	assert_cmd "$manager unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$manager.service" "AppArmorProfile=/usr/libexec/lite-nas/$manager"
-done
+assert_cmd "session-manager binary packaged" assert_executable "usr/libexec/lite-nas/session-manager"
+assert_cmd "session-manager config packaged" assert_file "$packaged_config_root/lite-nas/session-manager.conf"
+assert_cmd "session-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-session-manager.service"
+assert_cmd "session-manager sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-session-manager"
+assert_cmd "session-manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.session-manager"
+assert_cmd "session-manager unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-session-manager.service" 'AssertSecurity=apparmor'
+assert_cmd "session-manager unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-session-manager.service" "AppArmorProfile=/usr/libexec/lite-nas/session-manager"
 assert_cmd "Services Manager legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-services-manager"
 assert_cmd "Watchdog legacy host sudoers omitted" \
@@ -340,12 +350,18 @@ assert_cmd "journal-manager NATS authorization packaged" assert_file_contains "$
 assert_cmd "journal-manager certificate rotation packaged" assert_file_contains usr/libexec/lite-nas/scripts/rotate-nats-certificates.sh 'lite-nas-journal-manager}'
 # Match the packaged script's literal variable reference.
 # shellcheck disable=SC2016
-assert_cmd "journal-manager package deployment packaged" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.hostManager.deploy "journal-manager" "$PACKAGE_ROOT/journal-manager" 0'
+assert_cmd "journal-manager package deployment packaged" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.journalManager.deploy "" 0 "$PACKAGE_ROOT/journal-manager-image.tar"'
 assert_cmd "journal-manager package start packaged" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.enableAndRefreshService "lite-nas-journal-manager.service"'
 # Match the host manager's literal user variable reference.
 # shellcheck disable=SC2016
 assert_cmd "host-manager creates its NATS identity" assert_file_contains usr/libexec/lite-nas/scripts/deploy/host-manager.sh 'rotate-nats-certificates.sh" --if-missing --user "$user"'
-assert_cmd "journal-manager journal access packaged" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-journal-manager.service" 'SupplementaryGroups=systemd-journal'
+assert_cmd "journal-manager image packaged" assert_file usr/libexec/lite-nas/journal-manager-image.tar
+assert_cmd "journal-manager host binary omitted" assert_file_absent usr/libexec/lite-nas/journal-manager
+assert_cmd "journal-manager host sudoers omitted" assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-journal-manager"
+assert_cmd "journal-manager config packaged" assert_file "$packaged_config_root/lite-nas/journal-manager.conf"
+assert_cmd "journal-manager container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-journal-manager"
+assert_cmd "journal-manager journal group packaged" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-journal-manager.service" 'JOURNAL_SYSTEMD_JOURNAL_GID'
+assert_cmd "journal-manager Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/journal-manager.json"
 assert_cmd "host manager deploy loads AppArmor profiles" assert_file_contains usr/libexec/lite-nas/scripts/deploy/host-manager.sh 'apparmor_parser -r'
 assert_cmd "users-manager binary packaged" assert_executable usr/libexec/lite-nas/users-manager
 assert_cmd "docker-manager image packaged" assert_file usr/libexec/lite-nas/docker-manager-image.tar
@@ -365,7 +381,41 @@ assert_cmd "users-manager image packaged" assert_file usr/libexec/lite-nas/users
 assert_cmd "users-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-users-manager.service"
 assert_cmd "users-manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.users-manager-container"
 assert_cmd "users-manager backup target packaged" assert_file "$packaged_config_root/lite-nas/backup.d/users-manager.conf"
-assert_cmd "network-security binary packaged" assert_executable usr/libexec/lite-nas/network-security
+assert_cmd "network-security image packaged" assert_file usr/libexec/lite-nas/network-security-image.tar
+assert_cmd "network-security host binary omitted" assert_file_absent usr/libexec/lite-nas/network-security
+assert_cmd "network-security config packaged" assert_file "$packaged_config_root/lite-nas/network-security.conf"
+assert_cmd "network-security unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-network-security.service"
+assert_cmd "network-security container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-network-security"
+assert_cmd "network-security container AppArmor profile backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" \
+	'path=/etc/apparmor.d/lite-nas-network-security'
+assert_cmd "network-security legacy host AppArmor profile omitted" \
+	assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.network-security"
+assert_cmd "network-security identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/network-security.conf" \
+	'path=/etc/lite-nas/network-security.env'
+assert_cmd "network-security NATS certificate backup targets packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/network-security.conf" \
+	'path=/etc/lite-nas/certificates/transport/lite-nas-network-security'
+assert_cmd "network-security container profile selected" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-network-security.service" \
+	'--security-opt=apparmor=lite-nas-network-security'
+# shellcheck disable=SC2016 # The expected script contains a literal variable reference.
+assert_cmd "network-security package image deployment wired" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	'deploy.securityMonitor.deploy "network-security" "" 0 "$PACKAGE_ROOT/network-security-image.tar"'
+assert_cmd "network-security Log Analysis source packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/network-security.json"
+assert_cmd "network-security file logging forwarded" \
+	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" \
+	'File="/var/log/lite-nas/network-security.log" Tag="lite-nas-network-security"'
+# shellcheck disable=SC2016 # The expected rsyslog selector contains a literal variable reference.
+assert_cmd "network-security rsyslog tag selected" \
+	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" \
+	'$programname == "lite-nas-network-security"'
+assert_cmd "network-security rsyslog AppArmor access packaged" \
+	assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" \
+	'/var/log/lite-nas/network-security.log r,'
 assert_cmd "security-automation binary packaged" assert_executable usr/libexec/lite-nas/security-automation
 assert_cmd "security-automation config packaged" assert_file "$packaged_config_root/lite-nas/security-automation.conf"
 assert_cmd "security-automation rules packaged" assert_file "$packaged_config_root/lite-nas/security-automation/rules.d/authentication.json"
@@ -384,7 +434,6 @@ assert_cmd "security-automation CLI package deployment wired" assert_file_contai
 assert_cmd "security-automation CLI backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/security-automation-cli.conf"
 assert_cmd "network-security backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/network-security.conf"
 assert_cmd "network-security unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-network-security.service" 'AssertSecurity=apparmor'
-assert_cmd "network-security unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-network-security.service" 'AppArmorProfile=/usr/libexec/lite-nas/network-security'
 assert_cmd "system-logging-manager-cli binary packaged" assert_executable usr/libexec/lite-nas/system-logging-manager-cli
 assert_cmd "security-logging-manager-cli binary packaged" assert_executable usr/libexec/lite-nas/security-logging-manager-cli
 assert_cmd "system-metrics-cli binary packaged" assert_executable usr/libexec/lite-nas/system-metrics-cli
@@ -394,9 +443,11 @@ assert_cmd "ZFS Metrics container image archive packaged" assert_file usr/libexe
 assert_cmd "ZFS Metrics host executable is not packaged" assert_file_absent usr/libexec/lite-nas/zfs-metrics
 assert_cmd "ZFS Metrics image is loaded during package deployment" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'zfs-metrics-image.tar'
 assert_cmd "ZFS Metrics deploy builds the shared ZFS stage" assert_file_contains usr/libexec/lite-nas/scripts/deploy/zfs-metrics.sh 'docker/lite-nas-zfs/Dockerfile'
-assert_cmd "file-writer binary packaged" assert_executable usr/libexec/lite-nas/lite-nas-file-writer
-assert_cmd "file-service binary packaged" assert_executable usr/libexec/lite-nas/file-service
-assert_cmd "stream-service binary packaged" assert_executable usr/libexec/lite-nas/stream-service
+assert_cmd "File Service image archive packaged" assert_file usr/libexec/lite-nas/file-service-image.tar
+assert_cmd "File Service host executable omitted" assert_file_absent usr/libexec/lite-nas/file-service
+assert_cmd "File Writer host executable omitted" assert_file_absent usr/libexec/lite-nas/lite-nas-file-writer
+assert_cmd "Stream Service image archive packaged" assert_file usr/libexec/lite-nas/stream-service-image.tar
+assert_cmd "Stream Service host executable omitted" assert_file_absent usr/libexec/lite-nas/stream-service
 assert_cmd "web-gateway binary packaged" assert_executable usr/libexec/lite-nas/web-gateway
 assert_cmd "Moments service image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
 assert_cmd "legacy Moments host binary absent" assert_file_absent usr/libexec/lite-nas/moments
@@ -416,23 +467,28 @@ assert_cmd "Moments offline city data packaged" assert_file usr/share/lite-nas/m
 assert_cmd "Moments city data attribution packaged" assert_file usr/share/lite-nas/moments/GEONAMES-ATTRIBUTION.md
 assert_cmd "package runtime deploy entrypoint packaged" assert_executable usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh
 assert_cmd "containerized Go service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/containerized-go-service.sh
-assert_cmd "file-writer deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-writer.sh
 assert_cmd "file-service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/file-service.sh
 assert_cmd "stream-service deploy helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/stream-service.sh
 assert_cmd "stream-service sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-stream-service-read"
 assert_cmd "stream-service preview helper is permitted" assert_file_contains "$packaged_config_root/sudoers.d/lite-nas-stream-service-read" '--preview-file *'
 assert_cmd "file-service deploy provisions read ACLs" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-service.sh 'deploy.fileService.provisionReadACL'
 assert_cmd "file-service deploy rotates its NATS certificate" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-service.sh 'rotate-nats-certificates.sh'
-assert_cmd "file-writer deploy installs the AppArmor profile" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-writer.sh "LITE_NAS_FILE_WRITER_PROFILE_TARGET=\"\${LITE_NAS_FILE_WRITER_PROFILE_TARGET:-/etc/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer}\""
-assert_cmd "file-writer deploy reloads the AppArmor profile" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-writer.sh 'apparmor_parser -r'
-assert_cmd "file-writer deploy validates sudoers" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-writer.sh 'deploy.validateSudoersDropIn'
 assert_cmd "deploy configs entrypoint packaged" assert_executable usr/libexec/lite-nas/scripts/deploy-configs.sh
 assert_cmd "service-admin kill helper packaged" assert_executable usr/libexec/lite-nas/scripts/helpers/lite-nas-kill-pid.sh
 assert_cmd "deploy configs installs service-admin kill helper" assert_file_contains usr/libexec/lite-nas/scripts/deploy-configs.sh "kill_helper_target=\"\${LITE_NAS_KILL_HELPER_TARGET:-/usr/libexec/lite-nas/lite-nas-kill-pid}\""
 assert_cmd "package deploy applies configs with NATS preservation option" assert_file_contains usr/libexec/lite-nas/scripts/deploy/lite-nas.sh "\"\$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh\" \"\${config_deploy_args[@]}\""
-assert_cmd "package postinstall deploys file writer" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.fileWriter.deploy \"\$PACKAGE_ROOT/lite-nas-file-writer\" \"\$load_writer_profile\""
-assert_cmd "package postinstall deploys file service" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.fileService.deploy \"\$PACKAGE_ROOT/file-service\" 0"
-assert_cmd "package postinstall deploys stream service" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.streamService.deploy \"\$PACKAGE_ROOT/stream-service\" 0"
+# shellcheck disable=SC2016 # Match literal variable references in packaged scripts.
+assert_cmd "package postinstall deploys File Service image" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.fileService.deploy "" 0 "$PACKAGE_ROOT/file-service-image.tar"'
+# shellcheck disable=SC2016 # Match literal variable references in packaged scripts.
+assert_cmd "package postinstall deploys Stream Service image" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.streamService.deploy "" 0 "$PACKAGE_ROOT/stream-service-image.tar"'
+# shellcheck disable=SC2016 # Match literal variable references in the deployment helper.
+assert_cmd "File Service image contains writer build input" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-service.sh 'file-service "$image_archive" "$writer_binary"'
+assert_cmd "File Service Log Analysis drop-in packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/file-service.json"
+assert_cmd "Stream Service Log Analysis drop-in packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/stream-service.json"
+assert_cmd "File Service rsyslog tag packaged" assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-file-service"'
+assert_cmd "Stream Service rsyslog tag packaged" assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-stream-service"'
+assert_cmd "File Service logs readable by rsyslog" assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" '/var/log/lite-nas/file-service.log r,'
+assert_cmd "Stream Service logs readable by rsyslog" assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" '/var/log/lite-nas/stream-service.log r,'
 assert_cmd "NATS preservation skips only NATS config entries" assert_file_contains usr/libexec/lite-nas/scripts/deploy-configs.sh "[ \"\$config_name\" = \"nats-server.conf\" ]"
 assert_cmd "resources-monitor deploy script packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/resources-monitor.sh
 assert_cmd "etc permission normalizer packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/normalize-etc-permissions.sh
@@ -443,7 +499,7 @@ assert_cmd "security-logging-manager-cli symlink packaged" assert_symlink_target
 assert_cmd "system-metrics-cli symlink packaged" assert_symlink_target usr/bin/system-metrics-cli /usr/libexec/lite-nas/system-metrics-cli
 assert_cmd "network-metrics-cli symlink packaged" assert_symlink_target usr/bin/network-metrics-cli /usr/libexec/lite-nas/network-metrics-cli
 assert_cmd "zfs-metrics-cli symlink packaged" assert_symlink_target usr/bin/zfs-metrics-cli /usr/libexec/lite-nas/zfs-metrics-cli
-assert_cmd "file-writer symlink packaged" assert_symlink_target usr/bin/lite-nas-file-writer /usr/libexec/lite-nas/lite-nas-file-writer
+assert_cmd "File Writer host command omitted" assert_file_absent usr/bin/lite-nas-file-writer
 
 assert_cmd "packaged lite-nas config directory exists" assert_dir "$packaged_config_root/lite-nas"
 assert_cmd "lite-nas backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/lite-nas.conf"
@@ -579,8 +635,26 @@ assert_cmd "security logging manager unit template packaged" assert_file "$packa
 assert_cmd "system email notifier unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-system-email-notifier.service"
 assert_cmd "security email notifier unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-security-email-notifier.service"
 assert_cmd "rbac unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-rbac.service"
-assert_cmd "rbac unit can inspect home ACLs read-only" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" 'ProtectHome=read-only'
-assert_cmd "rbac unit joins storage read group" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" 'SupplementaryGroups=lite-nas lite-nas-fs-rd'
+assert_cmd "rbac unit joins storage read group" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	"--group-add=\${RBAC_LITE_NAS_FS_RD_GID}"
+assert_cmd "rbac container uses recursive read-only host root" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'bind-recursive=readonly'
+assert_cmd "rbac container uses its constrained sudo AppArmor profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'apparmor=lite-nas-rbac-service'
+assert_cmd "rbac sudo child receives setuid capability" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'--cap-add=SETUID'
+assert_cmd "rbac sudo child receives setgid capability" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'--cap-add=SETGID'
+assert_cmd "rbac sudo child can write sudo audit records" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-rbac.service" \
+	'--cap-add=AUDIT_WRITE'
+assert_cmd "rbac container policy source packaged" \
+	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/rbac-service.json"
 assert_cmd "network-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-network-metrics.service"
 assert_cmd "disk-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service"
 assert_cmd "disk metrics container mounts host root recursively read-only" \
@@ -601,9 +675,18 @@ assert_cmd "litenas-integrity mounts host root read-only" \
 	'--volume /:/mnt/host:ro,rslave'
 assert_cmd "file-service unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-file-service.service"
 assert_cmd "stream-service unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-stream-service.service"
-assert_cmd "stream-service unit runs as dedicated user" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'User=lite-nas-stream-service'
-assert_cmd "stream-service unit has no file write grant" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'ReadWritePaths=/var/log/lite-nas/stream-service.log'
-assert_cmd "stream-service preview uses bounded private tmpfs" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'TemporaryFileSystem=/tmp:rw,size=64M,mode=1777'
+# shellcheck disable=SC2016 # Match literal systemd environment-variable references.
+assert_cmd "file-service unit uses generated host identity" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" '--user=${FILE_SERVICE_UID}:${FILE_SERVICE_GID}'
+# shellcheck disable=SC2016 # Match literal systemd environment-variable references.
+assert_cmd "stream-service unit uses generated host identity" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" '--user=${STREAM_SERVICE_UID}:${STREAM_SERVICE_GID}'
+assert_cmd "file-service identity environment backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/file-service.conf" 'path=/etc/lite-nas/file-service.env'
+assert_cmd "file-service upload metadata backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/file-service.conf" 'path=/var/lib/lite-nas/file-service/uploads'
+assert_cmd "stream-service identity environment backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/stream-service.conf" 'path=/etc/lite-nas/stream-service.env'
+assert_cmd "file-service container user namespace is host" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" '--userns host'
+assert_cmd "stream-service container user namespace is host" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" '--userns host'
+assert_cmd "file-service host root is writable for service operations" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" 'src=/,dst=/mnt/host,bind-propagation=rslave'
+assert_cmd "stream-service host root is read-only" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" 'src=/,dst=/mnt/host,readonly,bind-propagation=rslave,bind-recursive=readonly'
+assert_cmd "stream-service preview uses bounded private tmpfs" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-stream-service.service" '--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777'
 
 assert_cmd "postfix main.cf template packaged" assert_file "$packaged_config_root/postfix/main.cf"
 assert_cmd "postfix master.cf template packaged" assert_file "$packaged_config_root/postfix/master.cf"
@@ -715,14 +798,16 @@ assert_cmd "web-gateway AppArmor profile packaged" assert_file "$packaged_config
 assert_cmd "system-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-metrics-cli"
 assert_cmd "network-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.network-metrics-cli"
 assert_cmd "zfs-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics-cli"
-assert_cmd "file-writer AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer"
-assert_cmd "file-service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service"
-assert_cmd "stream-service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.stream-service"
-assert_cmd "stream-service profile confines installed binary" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.stream-service" 'profile /usr/libexec/lite-nas/stream-service'
-assert_cmd "stream-service profile permits HEIC decoder" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.stream-service" '/usr/bin/heif-dec ix,'
-assert_cmd "file-service AppArmor permits sudo UID changes" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service" 'capability setuid,'
-assert_cmd "file-service AppArmor permits sudo GID changes" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service" 'capability setgid,'
-assert_cmd "file-service AppArmor permits sudo PAM reads" assert_file_contains "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service" 'include <abstractions/authentication>'
+assert_cmd "File Service container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-file-service"
+assert_cmd "Stream Service container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-stream-service"
+assert_cmd "File Writer confined by container AppArmor profile" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-file-service" 'profile lite-nas-file-writer'
+assert_cmd "File Service host prefix confined by AppArmor" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-file-service" '/mnt/host/**'
+assert_cmd "Stream Service host prefix confined by AppArmor" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-stream-service" '/mnt/host/** r,'
+assert_cmd "File Service AppArmor profile backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" 'path=/etc/apparmor.d/lite-nas-file-service'
+assert_cmd "Stream Service AppArmor profile backed up" assert_file_contains "$packaged_config_root/lite-nas/backup.d/apparmor.conf" 'path=/etc/apparmor.d/lite-nas-stream-service'
+assert_cmd "File Service legacy AppArmor profile omitted" assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.file-service"
+assert_cmd "Stream Service legacy AppArmor profile omitted" assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.stream-service"
+assert_cmd "File Writer legacy AppArmor profile omitted" assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer"
 assert_cmd "system-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-logging-manager-cli"
 assert_cmd "security-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.security-logging-manager-cli"
 assert_cmd "nginx container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.nginx-container"
@@ -768,13 +853,14 @@ assert_cmd "auth Docker runtime permits PAM helper transition" assert_file_lacks
 assert_cmd "users manager Docker runtime permits PAM helper transition" assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-users-manager.service" '--security-opt=no-new-privileges'
 assert_cmd "auth unit mounts host account database" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-auth.service" '--volume /etc:/etc:rw'
 assert_cmd "auth defaults to traceable conversation logging" assert_file_contains "$packaged_config_root/lite-nas/auth.conf" 'level=info'
-assert_cmd "file-service unit bounds sudo identity capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID'
+assert_cmd "file-service container grants only sudo identity capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" '--cap-add=SETUID'
+assert_cmd "file-service container grants only sudo group capabilities" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-file-service.service" '--cap-add=SETGID'
 assert_cmd "zfs admin sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-zfs-adm"
 assert_cmd "rbac sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-rbac"
 assert_cmd "litenas-integrity legacy sudoers omitted" assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-integrity"
-assert_cmd "file-writer sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-file-writer"
 assert_cmd "file-service sudoers template packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-file-service-commands"
-assert_cmd "file-writer sudoers excludes root" assert_file_contains "$packaged_config_root/sudoers.d/lite-nas-file-writer" 'ALL=(ALL,!root,!#0) NOPASSWD: /usr/libexec/lite-nas/lite-nas-file-writer *'
+assert_cmd "File Service sudoers permits only image writer command" assert_file_contains "$packaged_config_root/sudoers.d/lite-nas-file-service-commands" '/usr/libexec/lite-nas/lite-nas-file-writer *'
+assert_cmd "File Writer host sudoers omitted" assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-file-writer"
 
 assert_cmd "web-gateway index.html packaged" assert_file usr/share/lite-nas/web-gateway/assets/index.html
 assert_cmd "web-gateway index.css packaged" assert_file usr/share/lite-nas/web-gateway/assets/index.css

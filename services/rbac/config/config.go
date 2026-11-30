@@ -20,9 +20,10 @@ type CacheConfig struct {
 }
 
 type Config struct {
-	Messaging sharedconfig.MessagingConfig
-	Logging   sharedconfig.LoggingConfig
-	Cache     CacheConfig
+	Messaging  sharedconfig.MessagingConfig
+	Logging    sharedconfig.LoggingConfig
+	Cache      CacheConfig
+	HostPrefix string
 }
 
 func LoadConfig(reader fileio.Reader) (Config, error) {
@@ -39,6 +40,10 @@ func LoadConfig(reader fileio.Reader) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	hostPrefix, err := sharedconfig.HostPrefix(cfgFile.Section("rbac"))
+	if err != nil {
+		return Config{}, err
+	}
 
 	cacheSection := cfgFile.Section("cache")
 	invalidateInterval := cacheSection.Key("invalidate_interval").MustDuration(defaultInvalidateInterval)
@@ -46,8 +51,9 @@ func LoadConfig(reader fileio.Reader) (Config, error) {
 	nonInteractiveUserTTL := cacheSection.Key("non_interactive_user_ttl").MustDuration(defaultNonInteractiveUserTTL)
 
 	return Config{
-		Messaging: messagingConfig,
-		Logging:   loggingConfig,
+		Messaging:  messagingConfig,
+		Logging:    loggingConfig,
+		HostPrefix: hostPrefix,
 		Cache: CacheConfig{
 			InvalidateInterval:    invalidateInterval,
 			RealUserTTL:           realUserTTL,

@@ -1,4 +1,5 @@
 import { AlertsTable } from "@components/alerts/AlertsTable";
+import type { AlertOccurrenceItemDTO } from "@dto/alerts/alerts";
 import { fireEvent, screen } from "@testing-library/react";
 import {
   AlertsProvidersTestHarness,
@@ -7,6 +8,35 @@ import {
 } from "@tests/unit/test-utils/alerts";
 import { renderWithLanguage as render } from "@tests/unit/test-utils/language";
 import { TestMemoryRouter } from "@tests/unit/test-utils/router";
+
+vi.mock("@domain/alerts/hooks/useAlertOccurrences", () => ({
+  useAlertOccurrences: () => ({ data: mixedOccurrenceHistory }),
+}));
+
+const mixedOccurrenceHistory: AlertOccurrenceItemDTO[] = [
+  {
+    EventID: "evt-42",
+    EventRecID: 42,
+    RecID: 1,
+    Timestamp: "2026-06-06T08:00:00Z",
+    ValueBool: null,
+    ValueNum: null,
+    ValueText: "Sensor warming up",
+    ValueType: "text",
+    ValueUnit: null,
+  },
+  {
+    EventID: "evt-42",
+    EventRecID: 42,
+    RecID: 2,
+    Timestamp: "2026-06-06T08:05:00Z",
+    ValueBool: null,
+    ValueNum: 82.5,
+    ValueText: null,
+    ValueType: "float",
+    ValueUnit: "C",
+  },
+];
 
 describe("AlertsTable", () => {
   test("renders the reordered table headers with compact severity and priority labels first", () => {
@@ -54,6 +84,18 @@ describe("AlertsTable rows", () => {
     expectCellTone("Power", "warning");
     expectCellTone("open", "warning");
     expectCellTone("testoperator", "primary");
+  });
+});
+
+describe("AlertsTable occurrence history", () => {
+  test("opens a chart for a decimal alert with an older text occurrence", async () => {
+    const value = createAlertsContextValue("system", "all");
+    value.items = [{ ...createSystemAlertRow(), LastValueNum: 82.5, LastValueType: "float" }];
+
+    renderAlertsTable(value);
+    fireEvent.click(screen.getByTestId("alert-occurrences-trigger-evt-42"));
+
+    expect(await screen.findByTestId("alert-occurrences-chart")).toBeInTheDocument();
   });
 });
 

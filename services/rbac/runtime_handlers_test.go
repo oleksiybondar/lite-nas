@@ -134,7 +134,7 @@ func TestRegisterRPCHandlersReturnsRegisterError(t *testing.T) {
 	err := registerRPCHandlers(
 		&rpcTestServer{registerErr: wantErr},
 		validator.New(validator.WithRequiredStructEnabled()),
-		newDecisionService(rbaccache.NewStore(make(chan struct{}, 1)), scriptedRunner{}, time.Minute, time.Minute),
+		newDecisionService(rbaccache.NewStore(make(chan struct{}, 1)), scriptedRunner{}, time.Minute, time.Minute, "/"),
 	)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("registerRPCHandlers() error = %v, want %v", err, wantErr)
@@ -209,12 +209,15 @@ func mustRegisterHandlersWithFixtures(t *testing.T) (*rpcTestServer, string) {
 				"getfacl\x00-p\x00--\x00" + resolvedPath: {
 					output: "# owner: root\n# group: testgroup\nuser::rwx\ngroup::r--\nother::---\n",
 				},
-				"sudo\x00-n\x00-l\x00-U\x00testuser\x00--\x00/usr/bin/zfs": {output: "ok\n"},
-				"getent\x00passwd\x001002":                                 {output: "testuser:x:1002:100::/home/testuser:/bin/bash\n"},
+				"sudo\x00-n\x00--\x00/usr/bin/sudo\x00-n\x00-ll\x00-U\x00testuser": {
+					output: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/usr/bin/zfs\n",
+				},
+				"getent\x00passwd\x001002": {output: "testuser:x:1002:100::/home/testuser:/bin/bash\n"},
 			},
 		},
 		time.Hour,
 		24*time.Hour,
+		"/",
 	)
 
 	if err = registerRPCHandlers(server, validatorInstance, service); err != nil {

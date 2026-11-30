@@ -89,7 +89,7 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway file-service stream-service backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis network-security operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -146,7 +146,7 @@ log.pushTask "Validating Network Security AppArmor profile"
 	trap 'rm -rf "$profile_cache"' EXIT
 	apparmor_parser -Q -W -L "$profile_cache" \
 		-I configs/etc/apparmor.d -I /etc/apparmor.d \
-		configs/etc/apparmor.d/usr.libexec.lite-nas.network-security
+		configs/etc/apparmor.d/lite-nas-network-security
 )
 log.popTask
 

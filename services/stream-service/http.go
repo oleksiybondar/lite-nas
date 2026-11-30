@@ -96,12 +96,17 @@ func (s *streamService) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		http.NotFound(writer, request)
 		return
 	}
-	resolved, err := fileaccess.ResolveExisting(path)
+	resolved, err := s.resolveExisting(path)
 	if err != nil || !s.inReadScope(resolved, roots) {
 		http.NotFound(writer, request)
 		return
 	}
-	before, err := os.Stat(resolved)
+	storagePath, err := s.storagePath(resolved)
+	if err != nil {
+		http.NotFound(writer, request)
+		return
+	}
+	before, err := os.Stat(storagePath)
 	if err != nil || !before.Mode().IsRegular() {
 		http.NotFound(writer, request)
 		return
@@ -132,17 +137,17 @@ func (s *streamService) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		}
 	}
 	if transcode {
-		s.transcodeFile(writer, request, subject, resolved, before, start)
+		s.transcodeFile(writer, request, subject, storagePath, before, start)
 		return
 	}
 	if preview {
-		s.previewFile(writer, request, subject, resolved, before)
+		s.previewFile(writer, request, subject, storagePath, before)
 		return
 	}
-	file, err := s.open(resolved, before)
+	file, err := s.open(storagePath, before)
 	if err != nil {
 		if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
-			s.serveUserOriginal(writer, request, subject, resolved, before)
+			s.serveUserOriginal(writer, request, subject, storagePath, before)
 			return
 		}
 		http.NotFound(writer, request)
@@ -260,6 +265,13 @@ func (s *streamService) readRoots() ([]string, error) {
 	zfsRoots, err := fileaccess.MountedZFSRoots()
 	if err != nil {
 		return nil, err
+	}
+	for index, root := range zfsRoots {
+		hostRoot, err := s.hostPath(root)
+		if err != nil {
+			return nil, err
+		}
+		zfsRoots[index] = hostRoot
 	}
 	return append(append([]string(nil), s.cfg.ReadRoots...), zfsRoots...), nil
 }

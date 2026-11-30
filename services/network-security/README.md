@@ -16,13 +16,20 @@ cannot identify scans because they do not contain source-to-port attempts.
 
 Build with `./scripts/build-network-security-binary.sh`. Local deployment uses
 `./scripts/deploy-network-security.sh` after shared LiteNAS infrastructure and
-the updated NATS authorization configuration are installed. Log Analysis must
-also be redeployed to publish the new firewall event.
+the updated NATS authorization configuration are installed. Deployment builds
+the final image from `docker/network-security/Dockerfile`; the application
+executable is packaged in that image and removed from the host. Log Analysis
+must also be redeployed to publish the new firewall event.
 
-The service runs as `lite-nas-network-security` with no Linux capabilities and
-an enforced AppArmor profile. Service Watchdog monitors and can restart it.
-The single Debian package includes its binary, configuration, unit, and profile;
-the normal backup specifications include those files and the NATS credentials.
+The service runs as `lite-nas-network-security` with its generated host UID/GID,
+the required `lite-nas` read group, no Linux capabilities, a read-only container
+root, and an enforced container AppArmor profile. Host networking is used only
+to reach the existing loopback NATS endpoint; firewall observations arrive over
+the authorized NATS subscription, so the container does not inspect interfaces
+or require raw-socket privileges. Service Watchdog monitors and can restart it.
+The single Debian package includes the final image archive, configuration,
+unit, and profile; backup specifications include the generated identity file
+and its transport and identity certificates.
 UFW blocked TCP logging, rsyslog `imklog`, Log Analysis, NATS, Auth, and Security
 Logging Manager must be running for alerts to reach Security Logging Manager.
 
