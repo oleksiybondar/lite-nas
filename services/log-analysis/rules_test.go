@@ -40,6 +40,14 @@ func TestSampleRulesSelectSecurityRecords(t *testing.T) {
 	t.Parallel()
 	cases := []sampleRuleCase{
 		{
+			name: "Nginx token-refresh 401 is not an alert", rule: "container_nginx_access_denied", want: false,
+			message: `127.0.0.1 [30/Nov/2026:13:45:34 +0000] "GET /api/scans/active" 401 134`,
+		},
+		{
+			name: "Nginx forbidden response is an alert", rule: "container_nginx_access_denied", want: true,
+			message: `127.0.0.1 [30/Nov/2026:13:45:34 +0000] "GET /api/scans/active" 403 134`,
+		},
+		{
 			name: "NATS publish permission violation", rule: "container_nats_permission_violation", want: true,
 			message: "[ERR] Publish Violation - User lite-nas-client, Subject unauthorized.subject",
 		},

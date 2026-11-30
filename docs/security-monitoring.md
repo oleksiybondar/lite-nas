@@ -111,6 +111,10 @@ that rule; `source` does the same per source address. For `global`, there is
 one state entry per rule. An observation for one entry cannot advance or reset
 another entry.
 
+The packaged Nginx access-denied rule alerts on HTTP 403 responses, not 401
+responses. A 401 can be a normal expired-access-token response immediately
+followed by a successful token refresh and retry.
+
 Each rule also has a human-readable `name`, an `explanation` of what it detects,
 and `possible_reactions` containing operator response guidance. These fields
 are provided for the packaged rules. Older custom rules without metadata
