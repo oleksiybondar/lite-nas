@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"time"
 
 	sharedcontracts "lite-nas/shared/contracts"
@@ -22,6 +25,7 @@ import (
 
 const (
 	packagedMountConfig = "/etc/lite-nas/mount-monitor.conf"
+	hostMountInfoPath   = "/mnt/host/mountinfo"
 	mountQueueCapacity  = 8
 )
 
@@ -55,12 +59,17 @@ func run(ctx context.Context) error {
 	defer infra.Close()
 	return runMountPipeline(ctx, cfg.PollInterval, cfg.ExcludedMountPrefixes, infra.Client,
 		loggingmanagerauth.NewClient(infra.Client, infra.AuthTokenManager, loggingmanagerauth.InjectAlertAccessToken),
-		infra.Logger, readCurrentMounts)
+		infra.Logger, readHostMounts)
 }
 
-// readCurrentMounts reads the process mount namespace without privileges.
-func readCurrentMounts() (map[uint64]mountRecord, error) {
-	return mountinfo.ReadCurrent()
+// readHostMounts reopens the bind of host PID 1's mount table for each poll.
+func readHostMounts() (map[uint64]mountRecord, error) {
+	file, err := os.Open(hostMountInfoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return mountinfo.Parse(file)
 }
 
 // runMountPipeline owns both bounded channels. The poller alone closes
@@ -100,6 +109,9 @@ func pollMounts(ctx context.Context, ticks <-chan struct{}, out chan<- mountSnap
 		case <-ticks:
 			mounts, err := read()
 			if err != nil {
+				if errors.Is(err, fs.ErrPermission) {
+					log.Warn("security_audit event=mountinfo_access_denied")
+				}
 				log.Error("mountinfo read failed", "error", err)
 				continue
 			}

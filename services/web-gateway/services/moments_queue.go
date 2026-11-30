@@ -7,7 +7,7 @@ import (
 	"lite-nas/shared/messaging"
 )
 
-// MomentsQueueService exposes the administrative Moments worker queue operations.
+// MomentsQueueService exposes Moments worker queue reads and clearing.
 type MomentsQueueService interface {
 	List(context.Context, string) (momentscontract.QueueListResponse, error)
 	Clear(context.Context, string) (momentscontract.QueueClearResponse, error)
@@ -20,7 +20,7 @@ func NewMomentsQueueService(client messaging.Client) MomentsQueueService {
 	return momentsQueueService{client: client}
 }
 
-// List requests the current queue snapshot with the administrator's access token.
+// List requests the current queue snapshot with the caller's access token.
 func (service momentsQueueService) List(ctx context.Context, token string) (momentscontract.QueueListResponse, error) {
 	var response momentscontract.QueueListResponse
 	err := service.client.Request(ctx, momentscontract.QueueListRPCSubject, momentscontract.QueueListRequest{AccessToken: token}, &response)

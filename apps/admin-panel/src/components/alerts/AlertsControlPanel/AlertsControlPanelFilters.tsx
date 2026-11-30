@@ -3,7 +3,6 @@ import { AlertsControlPanelMultiValueFilter } from "@components/alerts/AlertsCon
 import type { AlertSeverity, AlertsControlPanelOption } from "@dto/alerts/alerts";
 import { useAlertsControlPanel } from "@hooks/useAlertsControlPanel";
 import { useLanguage } from "@lite-nas/language";
-import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import type { ReactElement } from "react";
 
@@ -16,11 +15,11 @@ export const AlertsControlPanelFilters = (): ReactElement => {
 
   return (
     <Stack
-      alignItems={{ md: "flex-end", xs: "stretch" }}
+      alignItems="center"
       data-testid="alerts-filters-control"
       direction="row"
       flexWrap="wrap"
-      gap={2}
+      gap={1}
       useFlexGap
     >
       {renderCategoryFilter({
@@ -47,22 +46,9 @@ export const AlertsControlPanelFilters = (): ReactElement => {
         severityFilter: filters.severityFilter,
         getLabel,
       })}
-      {renderClearFiltersButton(filters.clearFilters, getLabel)}
     </Stack>
   );
 };
-
-/** Renders the action that resets every alert filter. */
-const renderClearFiltersButton = (
-  clearFilters: () => void,
-  getLabel: (key: string) => string,
-): ReactElement => (
-  <Stack alignItems="flex-end" direction="row" justifyContent="flex-end">
-    <Button data-testid="alerts-clear-filters-button" onClick={clearFilters} variant="text">
-      {getLabel("admin.alerts.clearFilters")}
-    </Button>
-  </Stack>
-);
 
 /**
  * Inputs required to render the category autocomplete filter.

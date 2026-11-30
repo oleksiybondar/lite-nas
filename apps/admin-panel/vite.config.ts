@@ -37,6 +37,7 @@ export default defineConfig(() => {
           changeOrigin: true,
           target: gatewayOrigin,
         },
+        "/ls/": { target: fileServiceOrigin },
         "/f/": {
           target: fileServiceOrigin,
           rewrite: (path) => path.slice(2),

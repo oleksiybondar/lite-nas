@@ -1,5 +1,6 @@
 import { useAcknowledgeAlert } from "@domain/alerts/hooks/useAcknowledgeAlert";
 import { useAlertsList } from "@domain/alerts/hooks/useAlertsList";
+import type { AlertCategory } from "@dto/alerts/alerts";
 import { useAlerts } from "@hooks/useAlerts";
 import { AlertsProvider } from "@providers/AlertsProvider";
 import {
@@ -39,12 +40,12 @@ describe("AlertsProvider", () => {
     renderAlertsProvider();
 
     expect(screen.getByTestId("alerts-domain")).toHaveTextContent("system");
-    expect(screen.getByTestId("alerts-category")).toHaveTextContent("unacknowledged");
+    expect(screen.getByTestId("alerts-category")).toHaveTextContent("active-unacknowledged");
     expect(screen.getByTestId("alerts-api-path")).toHaveTextContent(
       "/api/alerts/system/unacknowledged?page=1&size=20",
     );
     expect(screen.getByTestId("alerts-route-path")).toHaveTextContent(
-      "/alerts/system/unacknowledged",
+      "/alerts/system/active-unacknowledged",
     );
     expect(screen.getByTestId("alerts-total-count")).toHaveTextContent("3");
     expect(screen.getByTestId("alerts-total-pages")).toHaveTextContent("2");
@@ -88,6 +89,17 @@ describe("AlertsProvider", () => {
   });
 });
 
+test("requests unacknowledged alerts across all statuses using the list filter", () => {
+  mockAlertsList();
+  mockAcknowledgeAlert();
+  renderAlertsProvider("unacknowledged");
+
+  const path = screen.getByTestId("alerts-api-path").textContent ?? "";
+  expect(decodeURIComponent(path)).toBe(
+    '/api/alerts/system?page=1&size=20&filters={"key":"acknowledged","condition":"eq","values":["false"]}',
+  );
+});
+
 /**
  * Test-only consumer that exposes shared alerts context through stable selectors.
  */
@@ -123,10 +135,10 @@ const AlertsContextProbe = (): ReactElement => {
 /**
  * Renders the alerts provider around the shared test probe.
  */
-const renderAlertsProvider = (): void => {
+const renderAlertsProvider = (category: AlertCategory = "active-unacknowledged"): void => {
   render(
     <QueryClientProvider client={queryClient}>
-      <AlertsProvider category="unacknowledged" domain="system">
+      <AlertsProvider category={category} domain="system">
         <AlertsContextProbe />
       </AlertsProvider>
     </QueryClientProvider>,

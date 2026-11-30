@@ -1,5 +1,15 @@
 import { LanguageSelector, useLanguage } from "@lite-nas/language";
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import {
+  Alert,
+  Box,
+  CircularProgress,
+  IconButton,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import { canManageZFS, listItems } from "./api";
 import type { ZFSItem, ZFSView } from "./schemas";
@@ -56,17 +66,19 @@ const useAccess = (): "checking" | "allowed" | "denied" => {
   return access;
 };
 
-/** Displays the route title, refresh action, and language selector. */
+/** Displays the route title, language selector, and authorized inventory actions. */
 const WorkspaceHeader = ({
   view,
-  canRefresh,
+  canManage,
   loading,
   refresh,
+  onCreate,
 }: {
   view: ZFSView;
-  canRefresh: boolean;
+  canManage: boolean;
   loading: boolean;
   refresh: () => Promise<void>;
+  onCreate: () => void;
 }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
@@ -75,10 +87,30 @@ const WorkspaceHeader = ({
         {getLabel(`zfs.${view}`)}
       </Typography>
       <LanguageSelector />
-      {canRefresh && (
-        <Button onClick={() => void refresh()} disabled={loading}>
-          {getLabel("zfs.refresh")}
-        </Button>
+      {canManage && (
+        <Stack direction="row" spacing={0.5}>
+          <Tooltip title={getLabel("zfs.refresh")}>
+            <span>
+              <IconButton
+                aria-label={getLabel("zfs.refresh")}
+                onClick={() => void refresh()}
+                disabled={loading}
+              >
+                <RefreshIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={getLabel("zfs.create")}>
+            <IconButton
+              aria-label={getLabel("zfs.create")}
+              color="primary"
+              onClick={onCreate}
+              data-testid="zfs-create-button"
+            >
+              <AddIcon />
+            </IconButton>
+          </Tooltip>
+        </Stack>
       )}
     </Box>
   );
@@ -95,9 +127,10 @@ export const Workspace = ({ view }: { view: ZFSView }): ReactElement => {
     <Stack spacing={2} sx={{ p: 2 }} data-testid="zfs-manager-app">
       <WorkspaceHeader
         view={view}
-        canRefresh={access === "allowed"}
+        canManage={access === "allowed"}
         loading={loading}
         refresh={refresh}
+        onCreate={() => setCreating(true)}
       />
       {access === "checking" && <CircularProgress aria-label={getLabel("zfs.loading")} />}
       {access === "denied" && <Alert severity="error">{getLabel("zfs.forbidden")}</Alert>}
@@ -108,13 +141,6 @@ export const Workspace = ({ view }: { view: ZFSView }): ReactElement => {
       )}
       {access === "allowed" && (
         <>
-          <Button
-            variant="contained"
-            onClick={() => setCreating(true)}
-            data-testid="zfs-create-button"
-          >
-            {getLabel("zfs.create")}
-          </Button>
           {loading && <CircularProgress aria-label={getLabel("zfs.loading")} />}
           <ZFSInventory
             items={items}
@@ -128,6 +154,7 @@ export const Workspace = ({ view }: { view: ZFSView }): ReactElement => {
       )}
       <ZFSCreateDialog
         open={creating}
+        items={items}
         onClose={() => setCreating(false)}
         kind={kindForView[view]}
         view={view}

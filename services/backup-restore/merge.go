@@ -91,7 +91,8 @@ func (runtime *Runtime) mergeStart(_ context.Context, envelope messaging.Envelop
 		if entry.header.Size > mergeFileLimit || len(files) >= mergeFileCountLimit {
 			return nil, fmt.Errorf("merge file limit exceeded")
 		}
-		if err := rejectSymlinkParents(entry.path); err != nil {
+		livePath := runtime.store.hostPath(entry.path)
+		if err := rejectSymlinkParents(livePath); err != nil {
 			return nil, err
 		}
 		snapshot, err := os.ReadFile(entry.stage)
@@ -111,7 +112,7 @@ func (runtime *Runtime) mergeStart(_ context.Context, envelope messaging.Envelop
 		if spec.Plugin == "ufw" {
 			current, err = runtime.store.UFW.Export()
 		} else {
-			current, err = boundedLiveFile(entry.path)
+			current, err = boundedLiveFile(livePath)
 		}
 		if err != nil {
 			return nil, err
@@ -119,7 +120,7 @@ func (runtime *Runtime) mergeStart(_ context.Context, envelope messaging.Envelop
 		if !mergeText(snapshot) || !mergeText(current) {
 			return nil, fmt.Errorf("merge requires UTF-8 text: %s", entry.path)
 		}
-		_, statErr := os.Lstat(entry.path)
+		_, statErr := os.Lstat(livePath)
 		if spec.Plugin == "ufw" {
 			statErr = nil
 		} else if statErr != nil && !os.IsNotExist(statErr) {
@@ -344,7 +345,7 @@ func (runtime *Runtime) mergeApply(ctx context.Context, envelope messaging.Envel
 		if session.spec.Plugin == "ufw" {
 			current, err = runtime.store.UFW.Export()
 		} else {
-			current, err = boundedLiveFile(path)
+			current, err = boundedLiveFile(runtime.store.hostPath(path))
 		}
 		if err != nil {
 			session.applyFailed = true
@@ -357,7 +358,7 @@ func (runtime *Runtime) mergeApply(ctx context.Context, envelope messaging.Envel
 			}
 			continue
 		}
-		_, statErr := os.Lstat(path)
+		_, statErr := os.Lstat(runtime.store.hostPath(path))
 		if statErr != nil && !os.IsNotExist(statErr) {
 			session.applyFailed = true
 			return nil, statErr
@@ -395,10 +396,10 @@ func (runtime *Runtime) mergeApply(ctx context.Context, envelope messaging.Envel
 			writeErr = closeErr
 		}
 		if writeErr == nil {
-			writeErr = rejectSymlinkParents(path)
+			writeErr = rejectSymlinkParents(runtime.store.hostPath(path))
 		}
 		if writeErr == nil {
-			writeErr = restoreRegular(stagedEntry{header: file.header, path: path, stage: stage.Name()})
+			writeErr = restoreRegular(stagedEntry{header: file.header, path: runtime.store.hostPath(path), stage: stage.Name()})
 		}
 		_ = os.Remove(stage.Name())
 		if writeErr != nil {

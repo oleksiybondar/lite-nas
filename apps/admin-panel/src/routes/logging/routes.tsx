@@ -1,5 +1,6 @@
 import { AutomatedAuditPage } from "@pages/AutomatedAuditPage";
-import { JournalPage } from "@pages/JournalPage";
+import { JournalPage, JournalUnitPage } from "@pages/JournalPage";
+import { LogFileDetailPage } from "@pages/LogFileDetailPage";
 import { LogFilesPage } from "@pages/LogFilesPage";
 import { LogsLandingPage } from "@pages/LogsLandingPage";
 import { AutomatedAuditProvider } from "@providers/AutomatedAuditProvider";
@@ -10,6 +11,8 @@ export const loggingRoutes: RouteObject[] = [
   { element: <LogsLandingPage />, path: "/logging" },
   { element: <JournalPage />, path: "/logging/journal" },
   { element: <LogFilesPage />, path: "/logging/files" },
+  { element: <LogFileDetailPage />, path: "/logging/files/view" },
+  { element: <JournalUnitPage />, path: "/logging/journal/:unit" },
   {
     element: (
       <AutomatedAuditProvider>

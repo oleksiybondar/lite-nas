@@ -28,13 +28,13 @@
       "enabled": true,
       "source": "container_nginx",
       "category": "container_security_rejection",
-      "pattern": "^\\S+ \\[[^]]+\\] [^ ]+ [^ ]+ (?:401|403) ",
+      "pattern": "^\\S+ \\[[^]]+\\] [^ ]+ [^ ]+ 403 ",
       "instance": "nginx_denial",
       "severity": "warning",
       "email": true,
       "lockdown": false,
       "name": "Nginx access denied",
-      "explanation": "Nginx returned an explicit 401 or 403 response.",
+      "explanation": "Nginx returned an explicit HTTP 403 authorization-denied response.",
       "possible_reactions": [
         "Review the Nginx access log and the corresponding service request.",
         "Investigate repeated denials from an unexpected address."

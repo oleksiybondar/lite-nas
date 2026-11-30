@@ -205,7 +205,11 @@ func (runtime *Runtime) backupOne(spec Spec, name, description, createdBy string
 	present := true
 	switch spec.Plugin {
 	case "ufw":
-		for _, path := range []string{"/usr/sbin/ufw", "/etc/ufw/ufw.conf", "/etc/default/ufw"} {
+		if runtime.store.UFW == nil {
+			present = false
+			break
+		}
+		for _, path := range []string{"/usr/sbin/ufw", runtime.store.UFW.configuration, runtime.store.UFW.defaults} {
 			if _, err := os.Stat(path); os.IsNotExist(err) {
 				present = false
 				break
@@ -214,7 +218,7 @@ func (runtime *Runtime) backupOne(spec Spec, name, description, createdBy string
 	default:
 		present = false
 		for _, selection := range spec.Selections {
-			if _, err := os.Lstat(selection.Path); err == nil || !os.IsNotExist(err) {
+			if _, err := os.Lstat(runtime.store.hostPath(selection.Path)); err == nil || !os.IsNotExist(err) {
 				present = true
 				break
 			}

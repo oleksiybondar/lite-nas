@@ -1,5 +1,12 @@
 # Backup and Restore — Handoff and Feature Definition
 
+The container maps host paths under the configured `host_prefix`. The host
+configuration mount is writable for atomic file replacement. Writable state
+mounts cover the snapshot store, AIDE, selected LiteNAS state, and Postfix
+state and mailboxes. The individual application log is writable for appends.
+The UFW and xtables lock files are writable to coordinate with host tools.
+The AppArmor profile constrains these mounts to the required paths.
+
 This document records the implemented backup and restore slice and remaining
 extension ideas. The service, NATS, CLI, Web Gateway, and admin-panel contracts
 support backup, diff, restore, and text merge sessions. UFW has a dedicated

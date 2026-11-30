@@ -382,6 +382,11 @@ func (s *fileService) list(writer http.ResponseWriter, request *http.Request, su
 		}
 		entries, err := os.ReadDir(storageDirectory)
 		if err != nil {
+			// RBAC evaluates the caller. The File Service process can still lack
+			// Unix access to a child directory or race with a directory removal.
+			if directory != resolved && (errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist)) {
+				return nil
+			}
 			return err
 		}
 		for _, entry := range entries {
@@ -423,6 +428,10 @@ func (s *fileService) list(writer http.ResponseWriter, request *http.Request, su
 		return nil
 	}
 	if err := visit(resolved); err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			decisionError(writer, fileaccess.ErrDenied)
+			return
+		}
 		writeError(writer, http.StatusServiceUnavailable, "listing_failed")
 		return
 	}

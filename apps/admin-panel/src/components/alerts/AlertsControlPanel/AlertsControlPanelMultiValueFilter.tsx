@@ -40,7 +40,7 @@ export const AlertsControlPanelMultiValueFilter = ({
   const labelId = `${name}-label`;
 
   return (
-    <FormControl sx={{ width: 220, maxWidth: "100%" }}>
+    <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
       <InputLabel id={labelId}>{label}</InputLabel>
       <Select
         data-testid={`${name}-select`}

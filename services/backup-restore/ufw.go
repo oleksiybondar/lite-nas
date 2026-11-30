@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"lite-nas/shared/config"
 )
 
 const ufwArchivePath = "/ufw.json"
@@ -48,17 +50,30 @@ type UFWPlugin struct {
 
 // NewUFWPlugin binds the installed UFW executable to a bounded, shell-free runner.
 func NewUFWPlugin() *UFWPlugin {
-	return &UFWPlugin{run: runUFWCommand, defaults: "/etc/default/ufw", configuration: "/etc/ufw/ufw.conf"}
+	return newUFWPlugin("/")
+}
+
+// newUFWPlugin keeps the executable in the runtime and points UFW at host data.
+func newUFWPlugin(hostPrefix string) *UFWPlugin {
+	return &UFWPlugin{
+		run:           func(args ...string) ([]byte, error) { return runUFWCommand(hostPrefix, args...) },
+		defaults:      config.HostPath(hostPrefix, "/etc/default/ufw"),
+		configuration: config.HostPath(hostPrefix, "/etc/ufw/ufw.conf"),
+	}
 }
 
 // runUFWCommand executes a fixed UFW binary with separately validated arguments.
-func runUFWCommand(arguments ...string) ([]byte, error) {
+func runUFWCommand(hostPrefix string, arguments ...string) ([]byte, error) {
 	if len(arguments) == 0 {
 		return nil, fmt.Errorf("missing UFW command")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, "/usr/sbin/ufw", arguments...)
+	commandArgs := arguments
+	if hostPrefix != "/" {
+		commandArgs = append([]string{"--rootdir=/", "--datadir=" + hostPrefix}, arguments...)
+	}
+	command := exec.CommandContext(ctx, "/usr/sbin/ufw", commandArgs...)
 	command.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	var output limitedUFWOutput
 	command.Stdout = &output

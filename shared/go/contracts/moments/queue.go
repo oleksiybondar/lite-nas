@@ -1,14 +1,14 @@
-// Package moments defines the request/reply contract for Moments task queue administration.
+// Package moments defines the request/reply contract for Moments task queue operations.
 package moments
 
 const (
-	// QueueListRPCSubject returns the in-memory queue and its currently running task.
+	// QueueListRPCSubject returns pending and running tasks for galleries readable by the caller.
 	QueueListRPCSubject = "moments.rpc.queue.list"
 	// QueueClearRPCSubject removes all pending Moments tasks without interrupting active work.
 	QueueClearRPCSubject = "moments.rpc.queue.clear"
 )
 
-// QueueListRequest authenticates an administrator queue inspection request.
+// QueueListRequest authenticates the caller for queue inspection.
 type QueueListRequest struct {
 	AccessToken string `json:"access_token" validate:"required,max=8192"`
 }
@@ -29,7 +29,7 @@ type QueueEntry struct {
 	CreatedAt   string `json:"createdAt"`
 }
 
-// QueueListResponse returns pending tasks and all concurrently running tasks.
+// QueueListResponse returns pending and running tasks within the caller's gallery access.
 type QueueListResponse struct {
 	Items   []QueueEntry `json:"items"`
 	Running []QueueEntry `json:"running"`

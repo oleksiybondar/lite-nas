@@ -668,3 +668,11 @@ type GetHistoryResponse struct {
   features.
 - Resource fields should remain optional because unit accounting availability
   depends on host configuration and systemd exposure.
+
+## Container deployment
+
+Service Metrics runs as its dedicated non-root host account. Read-only host
+unit directories and the system cgroup slice supply the snapshot inputs.
+Host PID and cgroup namespaces preserve the PID values from cgroup.procs.
+The sole writable bind mount is the application log, which feeds host
+logrotate and Log Analysis.

@@ -257,7 +257,7 @@ deploy.securityMonitor.deploy() {
 	fi
 
 	case "$name" in
-	mount-monitor | log-analysis | network-security | security-automation | operational-safety-automation) ;;
+	log-analysis | network-security | security-automation | operational-safety-automation) ;;
 	*)
 		log.error "Unknown security monitor: $name"
 		return 2
@@ -277,10 +277,6 @@ deploy.securityMonitor.deploy() {
 	deploy.securityMonitor.ensureGroup lite-nas
 	deploy.securityMonitor.ensureGroup "$user"
 	case "$name" in
-	mount-monitor)
-		deploy.securityMonitor.ensureGroup lite-nas-operator
-		extra_groups="$extra_groups,lite-nas-operator"
-		;;
 	log-analysis | network-security | security-automation | operational-safety-automation)
 		deploy.securityMonitor.ensureGroup lite-nas-security
 		extra_groups="$extra_groups,lite-nas-security"

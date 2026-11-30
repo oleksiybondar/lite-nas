@@ -31,8 +31,6 @@ source "$PACKAGE_ROOT/scripts/deploy/process-metrics.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/disk-metrics.sh"
 # shellcheck disable=SC1091
-source "$PACKAGE_ROOT/scripts/deploy/service-metrics.sh"
-# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/system-metrics.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/zfs-metrics.sh"
@@ -88,11 +86,12 @@ export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar
 export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
 export LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="$PACKAGE_ROOT/litenas-integrity-image.tar"
 export USB_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/usb-manager-image.tar"
+export LITE_NAS_MOUNT_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/mount-monitor-image.tar"
+export LITE_NAS_SERVICE_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/service-metrics-image.tar"
+export LITE_NAS_SESSION_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/session-manager-image.tar"
 export LITE_NAS_SYSTEM_SERVICE_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/system-service-monitor-image.tar"
 export LITE_NAS_SERVICE_WATCHDOG_IMAGE_ARCHIVE="$PACKAGE_ROOT/service-watchdog-image.tar"
 export LITE_NAS_SERVICES_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/services-manager-image.tar"
-# shellcheck disable=SC1091
-source "$PACKAGE_ROOT/scripts/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/journal-manager.sh"
 # shellcheck disable=SC1091
@@ -140,7 +139,7 @@ deploy_runtime_files_without_start() {
 	deploy.sensorMonitor.deploy "" 0 "$PACKAGE_ROOT/sensor-monitor-image.tar"
 	deploy.processMetrics.deploy "" 0 "$PACKAGE_ROOT/process-metrics-image.tar"
 	deploy.diskMetrics.deploy "" 0 "$PACKAGE_ROOT/disk-metrics-image.tar"
-	deploy.serviceMetrics.deploy "$PACKAGE_ROOT/service-metrics" 0
+	deploy.systemdManagementServices.deploy "service-metrics" "" 0
 	deploy.systemMetrics.deploy "$PACKAGE_ROOT/system-metrics" 0
 	deploy.zfsMetrics.deploy "$PACKAGE_ROOT/zfs-metrics" 0 "$PACKAGE_ROOT/zfs-metrics-image.tar"
 	deploy.systemLoggingManagerCLI.deploy "$PACKAGE_ROOT/system-logging-manager-cli"
@@ -151,7 +150,7 @@ deploy_runtime_files_without_start() {
 	deploy.zfsMetricsCLI.deploy "$PACKAGE_ROOT/zfs-metrics-cli"
 	deploy.fileService.deploy "" 0 "$PACKAGE_ROOT/file-service-image.tar"
 	deploy.streamService.deploy "" 0 "$PACKAGE_ROOT/stream-service-image.tar"
-	deploy.webGateway.deploy "$PACKAGE_ROOT/web-gateway" 0
+	deploy.webGateway.deploy "" 0 "$PACKAGE_ROOT/web-gateway-image.tar"
 	api_image_tag="$(cat "$PACKAGE_ROOT/moments-image-tag")"
 	processor_image_tag="$(cat "$PACKAGE_ROOT/moments-media-processor-image-tag")"
 	captions_image_tag="$(cat "$PACKAGE_ROOT/moments-captions-image-tag")"
@@ -160,13 +159,13 @@ deploy_runtime_files_without_start() {
 	deploy.moments.deploy "$PACKAGE_ROOT/moments-assets" 0 \
 		"$PACKAGE_ROOT/moments-model-images.tar.zst" "$api_image_tag" "$processor_image_tag" \
 		"$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
-	deploy.backupRestore.deploy "$PACKAGE_ROOT/backup-restore" 0
+	deploy.backupRestore.deploy "" 0 "$PACKAGE_ROOT/backup-restore-image.tar"
 	deploy.installExecutable "$PACKAGE_ROOT/backup-restore-cli" /usr/libexec/lite-nas/backup-restore-cli root root
 	ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli
 	apparmor_parser -r /etc/apparmor.d/usr.libexec.lite-nas.backup-restore-cli
-	deploy.resourcesMonitor.deploy "$PACKAGE_ROOT/resources-monitor" 0
+	deploy.resourcesMonitor.deploy "" 0 "$PACKAGE_ROOT/resources-monitor-image.tar"
 	deploy.liteNASIntegrity.deploy "" 0 "$PACKAGE_ROOT/litenas-integrity-image.tar"
-	deploy.securityMonitor.deploy "mount-monitor" "$PACKAGE_ROOT/mount-monitor" 0
+	deploy.systemdManagementServices.deploy "mount-monitor" "" 0
 	deploy.securityMonitor.deploy "antivirus" "" 0
 	deploy.systemdManagementServices.deploy "system-service-monitor" "" 0
 	deploy.systemdManagementServices.deploy "service-watchdog" "" 0
@@ -175,7 +174,7 @@ deploy_runtime_files_without_start() {
 	deploy.nginxContainer.deploy 0 "$PACKAGE_ROOT/nginx-image.tar"
 	deploy.zfsManager.deploy "$PACKAGE_ROOT/zfs-manager" 0 "$PACKAGE_ROOT/zfs-manager-image.tar"
 	deploy.usersManager.deploy "$PACKAGE_ROOT/users-manager" 0 "$PACKAGE_ROOT/users-manager-image.tar"
-	deploy.hostManager.deploy "session-manager" "$PACKAGE_ROOT/session-manager" 0
+	deploy.systemdManagementServices.deploy "session-manager" "" 0
 	deploy.journalManager.deploy "" 0 "$PACKAGE_ROOT/journal-manager-image.tar"
 	deploy.usbManager.deploy "" 0 "$PACKAGE_ROOT/usb-manager-image.tar"
 	deploy.securityMonitor.deploy "log-analysis" "$PACKAGE_ROOT/log-analysis" 0
@@ -304,6 +303,7 @@ deploy.networkMetrics.enableAndStart
 deploy.sensorMonitor.enableAndStart
 deploy.processMetrics.enableAndStart
 deploy.diskMetrics.enableAndStart
+deploy.enableAndRefreshService "lite-nas-service-metrics.service"
 deploy.systemMetrics.enableAndStart
 deploy.zfsMetrics.enableAndStart
 deploy.webGateway.enableAndStart

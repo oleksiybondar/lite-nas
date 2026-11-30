@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"lite-nas/shared/config"
 )
 
 // RestoreMode determines whether absent entries under selected directories are removed.
@@ -69,6 +71,7 @@ func (store Store) Restore(spec Spec, version string, mode RestoreMode) error {
 	if spec.Plugin == "ufw" {
 		for _, entry := range entries {
 			if entry.path == spec.SourcePath {
+				entry.path = store.hostPath(entry.path)
 				if err := rejectSymlinkParents(entry.path); err != nil {
 					return err
 				}
@@ -98,13 +101,14 @@ func (store Store) Restore(spec Spec, version string, mode RestoreMode) error {
 		}
 		for _, entry := range entries {
 			if entry.path == spec.SourcePath {
+				entry.path = store.hostPath(entry.path)
 				return restoreRegular(entry)
 			}
 		}
 		return nil
 	}
 	for _, entry := range entries {
-		if err := rejectSymlinkParents(entry.path); err != nil {
+		if err := rejectSymlinkParents(store.hostPath(entry.path)); err != nil {
 			return err
 		}
 	}
@@ -115,16 +119,19 @@ func (store Store) Restore(spec Spec, version string, mode RestoreMode) error {
 		if selection.Optional && !stagedPathPresent(entries, selection.Path) {
 			continue
 		}
-		if info, err := os.Lstat(selection.Path); err == nil && !info.IsDir() {
+		if info, err := os.Lstat(store.hostPath(selection.Path)); err == nil && !info.IsDir() {
 			return fmt.Errorf("selected directory has another live type: %s", selection.Path)
 		} else if err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
 	if mode == ReplaceMode {
-		if err := removeAbsentDirectoryEntries(entries, spec); err != nil {
+		if err := store.removeAbsentDirectoryEntries(entries, spec); err != nil {
 			return err
 		}
+	}
+	for i := range entries {
+		entries[i].path = store.hostPath(entries[i].path)
 	}
 	return applyEntries(entries)
 }
@@ -245,6 +252,9 @@ func validateRestoreEntries(entries []stagedEntry, spec Spec) error {
 		if !selectedPath(spec, entry.path) && !linkedTargets[entry.path] {
 			return fmt.Errorf("symlink target is not a selected regular file: %s", entry.path)
 		}
+		if packageManagedLink(entry.path, target) {
+			continue
+		}
 		for steps := 0; steps <= len(links); steps++ {
 			linkedTargets[target] = true
 			if files[target] {
@@ -287,24 +297,38 @@ func validateRestoreEntries(entries []stagedEntry, spec Spec) error {
 }
 
 // removeAbsentDirectoryEntries removes only entries beneath explicit directory roots.
-func removeAbsentDirectoryEntries(entries []stagedEntry, spec Spec) error {
+func (store Store) removeAbsentDirectoryEntries(entries []stagedEntry, spec Spec) error {
 	present := make(map[string]bool, len(entries))
 	for _, entry := range entries {
-		present[entry.path] = true
+		present[store.hostPath(entry.path)] = true
 	}
 	for _, selection := range spec.Selections {
 		if !selection.Directory {
 			continue
 		}
-		if selection.Optional && !present[selection.Path] {
+		if selection.Optional && !present[store.hostPath(selection.Path)] {
 			continue
 		}
 		var absent []string
-		err := filepath.WalkDir(selection.Path, func(path string, _ os.DirEntry, err error) error {
+		root := store.hostPath(selection.Path)
+		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if path != selection.Path && !present[path] {
+			hostPath := path
+			if store.HostPrefix != "" {
+				hostPath, err = config.HostPathFrom(store.HostPrefix, path)
+				if err != nil {
+					return err
+				}
+			}
+			if postfixRuntimeEndpoint(hostPath, entry.Type()) {
+				// Keep the socket or FIFO and any directory needed to reach it.
+				for current := path; current != root; current = filepath.Dir(current) {
+					present[current] = true
+				}
+			}
+			if path != root && !present[path] {
 				absent = append(absent, path)
 			}
 			return nil
@@ -317,6 +341,9 @@ func removeAbsentDirectoryEntries(entries []stagedEntry, spec Spec) error {
 		}
 		sort.Slice(absent, func(i, j int) bool { return len(absent[i]) > len(absent[j]) })
 		for _, path := range absent {
+			if present[path] {
+				continue
+			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return err
 			}

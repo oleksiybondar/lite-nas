@@ -4,6 +4,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SearchIcon from "@mui/icons-material/Search";
 import {
   Alert,
+  Box,
   Button,
   CircularProgress,
   IconButton,
@@ -33,7 +34,11 @@ export const DockerManagerWorkspace = ({ view }: { view: DockerView }): ReactEle
         </Alert>
       )}
       {loading && <CircularProgress aria-label={getLabel("docker.loading")} />}
-      {!loading && errorKey !== "docker.loadFailed" && <DockerInventoryResults view={view} />}
+      {errorKey !== "docker.loadFailed" && (
+        <Box hidden={loading}>
+          <DockerInventoryResults view={view} />
+        </Box>
+      )}
     </Stack>
   );
 };
@@ -103,11 +108,12 @@ const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement =
 const DockerInventoryResults = ({ view }: { view: DockerView }): ReactElement => {
   const { getLabel } = useLanguage();
   const { containers, images, busy, action, search } = useDockerManager();
-  if (search.trim() && (view === "containers" ? containers.length === 0 : images.length === 0)) {
+  const query = search.trim().toLocaleLowerCase();
+  if (query && (view === "containers" ? containers.length === 0 : images.length === 0)) {
     return <Typography>{getLabel("docker.noMatches")}</Typography>;
   }
   if (view === "containers") {
-    return <DockerContainerList containers={containers} busy={busy} action={action} />;
+    return <DockerContainerList key={query} containers={containers} busy={busy} action={action} />;
   }
-  return <DockerImageList images={images} busy={busy} action={action} />;
+  return <DockerImageList key={query} images={images} busy={busy} action={action} />;
 };

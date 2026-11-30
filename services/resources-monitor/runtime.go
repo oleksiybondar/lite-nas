@@ -140,6 +140,10 @@ func handleAuthRefreshTick(ctx context.Context, infra servicemodules.Infra) {
 		return
 	}
 
+	if _, _, err := infra.AuthTokenManager.Token(); errors.Is(err, servicetoken.ErrTokenUnavailable) {
+		infra.Logger.Warn("security_audit event=service_token_denied")
+		return
+	}
 	infra.Logger.Info("resources monitor auth token login succeeded")
 }
 

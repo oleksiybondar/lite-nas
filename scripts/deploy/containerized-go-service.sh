@@ -135,6 +135,24 @@ deploy.containerizedGoService.removeLegacyProfile() {
 	rm -f -- "$profile_file"
 }
 
+# Grants the host admin and sudo groups directory listing and file reads on
+# active LiteNAS application logs. Callers pass only validated regular files.
+deploy.containerizedGoService.grantAdminLogReads() {
+	local directory="$1"
+	shift
+	[ "$directory" = /var/log/lite-nas ] || return 0
+	local group
+	for group in admin sudo; do
+		if ! getent group "$group" >/dev/null; then
+			continue
+		fi
+		setfacl -m "g:$group:rx" -- "$directory" || return 1
+		if [ "$#" -gt 0 ]; then
+			setfacl -m "g:$group:r" -- "$@" || return 1
+		fi
+	done
+}
+
 # Create the single host log file with runtime ownership and rsyslog read access.
 deploy.containerizedGoService.prepareLogTarget() {
 	local user="$1" group="$2" directory="$3" file="$4" legacy_file="${5:-}"
@@ -169,6 +187,7 @@ deploy.containerizedGoService.prepareLogTarget() {
 	if getent passwd syslog >/dev/null; then
 		setfacl -m u:syslog:x "$directory" && setfacl -m u:syslog:r "$file" || return 1
 	fi
+	deploy.containerizedGoService.grantAdminLogReads "$directory" "$file"
 }
 
 # Generate the host UID/GID and required supplementary GIDs consumed by systemd.

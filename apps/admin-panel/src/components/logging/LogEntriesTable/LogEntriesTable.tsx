@@ -1,5 +1,6 @@
 import { useLanguage } from "@lite-nas/language";
 import {
+  Paper,
   Table,
   TableBody,
   TableCell,
@@ -9,8 +10,36 @@ import {
   TableSortLabel,
 } from "@mui/material";
 import type { ReactElement } from "react";
-import { type LogColumn, type LogEntry, logLevels } from "./helpers";
+import type { LogColumn, LogEntry } from "./helpers";
+import { LogLevel } from "./LogLevel";
 import { LogMessage } from "./LogMessage";
+import { LogTimestamp } from "./LogTimestamp";
+
+const tableSx = {
+  "& tbody tr:nth-of-type(even)": { bgcolor: "action.hover" },
+  "& tbody td": { verticalAlign: "top", py: 1.25 },
+  "& thead th": { bgcolor: "background.paper", fontWeight: 700 },
+};
+
+const timeSx = {
+  whiteSpace: "nowrap",
+  color: "text.secondary",
+  fontVariantNumeric: "tabular-nums",
+};
+
+const messageSx = {
+  width: "65%",
+  color: "text.primary",
+  lineHeight: 1.55,
+  overflowWrap: "anywhere",
+  whiteSpace: "pre-wrap",
+  "& mark": { bgcolor: "warning.light", color: "warning.contrastText" },
+};
+
+/** Uses a fixed-width font for source text and the UI font for parsed messages. */
+function messageFont(raw: boolean, parsed: boolean | undefined): string {
+  return raw || parsed === false ? "monospace" : "inherit";
+}
 
 /** Displays sortable fields while preserving original log text as plain content. */
 export const LogEntriesTable = ({
@@ -20,6 +49,7 @@ export const LogEntriesTable = ({
   onSort,
   name,
   search,
+  raw,
 }: {
   entries: LogEntry[];
   sort: LogColumn;
@@ -27,13 +57,14 @@ export const LogEntriesTable = ({
   onSort: (column: LogColumn) => void;
   name: "log-file" | "journal";
   search: string;
+  raw: boolean;
 }): ReactElement => {
   const { getLabel } = useLanguage();
-  const columns = ["time", "source", "level", "message"] as const;
+  const columns: LogColumn[] = raw ? ["message"] : ["level", "time", "source", "message"];
 
   return (
-    <TableContainer>
-      <Table size="small" data-testid={`${name}-entries`}>
+    <TableContainer component={Paper} variant="outlined">
+      <Table size="small" data-testid={`${name}-entries`} sx={tableSx}>
         <TableHead>
           <TableRow>
             {columns.map((column) => (
@@ -52,15 +83,27 @@ export const LogEntriesTable = ({
           </TableRow>
         </TableHead>
         <TableBody>
-          {entries.map(({ id, time, source, level, message }) => (
+          {entries.map(({ id, time, order, source, level, message, parsed }) => (
             <TableRow key={id} data-test-class={`${name}-entry`} data-test-name={id}>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{time}</TableCell>
-              <TableCell>{source}</TableCell>
-              <TableCell>
-                {logLevels.includes(level) ? getLabel(`admin.logFiles.${level}`) : level}
-              </TableCell>
+              {!raw && (
+                <>
+                  <TableCell sx={{ width: "1%" }}>
+                    <LogLevel level={level} parsed={parsed} />
+                  </TableCell>
+                  <TableCell sx={timeSx}>
+                    <LogTimestamp order={order} fallback={time} />
+                  </TableCell>
+                  <TableCell sx={{ color: "primary.main", overflowWrap: "anywhere" }}>
+                    {source}
+                  </TableCell>
+                </>
+              )}
               <TableCell
-                sx={{ fontFamily: "monospace", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+                sx={{
+                  ...messageSx,
+                  minWidth: raw ? 0 : 280,
+                  fontFamily: messageFont(raw, parsed),
+                }}
               >
                 <LogMessage message={message} search={search} />
               </TableCell>

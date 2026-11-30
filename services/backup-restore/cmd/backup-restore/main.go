@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -13,9 +14,11 @@ import (
 
 // main runs the on-demand backup service until a termination signal arrives.
 func main() {
+	configPath := flag.String("config", "/etc/lite-nas/backup-restore.conf", "service configuration file")
+	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := backuprestore.Serve(ctx, "/etc/lite-nas/backup-restore.conf"); err != nil && !errors.Is(err, context.Canceled) {
+	if err := backuprestore.Serve(ctx, *configPath); err != nil && !errors.Is(err, context.Canceled) {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

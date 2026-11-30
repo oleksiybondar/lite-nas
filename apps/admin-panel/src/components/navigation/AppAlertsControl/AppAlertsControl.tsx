@@ -1,5 +1,6 @@
 import { alertsRefetchIntervalMilliseconds } from "@domain/alerts/constants";
 import { useAlertsCount } from "@domain/alerts/hooks/useAlertsCount";
+import { buildAlertsRoutePath } from "@helpers/alerts";
 import { useAuth } from "@hooks/useAuth";
 import { useRbac } from "@hooks/useRbac";
 import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
@@ -45,11 +46,11 @@ export const AppAlertsControl = (): ReactElement | null => {
     },
     onSelectSecurityAlerts: () => {
       closeMenu();
-      void navigate("/alerts/security/unacknowledged");
+      void navigate(buildAlertsRoutePath("security", "active-unacknowledged"));
     },
     onSelectSystemAlerts: () => {
       closeMenu();
-      void navigate("/alerts/system/unacknowledged");
+      void navigate(buildAlertsRoutePath("system", "active-unacknowledged"));
     },
   });
 };

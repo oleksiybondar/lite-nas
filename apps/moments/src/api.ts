@@ -119,7 +119,7 @@ export const upgradeAIModel = async (modelId: "embedding") => {
   return aiModelStatusSchema.parse((await response.json()).model);
 };
 
-/** Reads the administrator-only Moments background queue snapshot. */
+/** Reads the Moments queue entries visible to the signed-in user. */
 export const loadMomentsQueue = async () => {
   const response = await request(momentsApiPath("/api/moments/queue"));
   if (!response.ok) throw new Error(`Moments queue request failed (${response.status}).`);

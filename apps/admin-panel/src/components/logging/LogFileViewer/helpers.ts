@@ -62,18 +62,24 @@ function timestampOrder(time: string): number {
     );
   }
   if (!/^\d{4}[-/]/.test(time)) return Number.NaN;
-  return Date.parse(time.replaceAll("/", "-").replace(" ", "T"));
+  return Date.parse(
+    time
+      .replaceAll("/", "-")
+      .replace(" ", "T")
+      .replace(/(\.\d{3})\d+/, "$1"),
+  );
 }
 
 /** Normalizes the fields returned by the registered parser and keeps unmatched text. */
-function logEntry(line: string, id: number, fields: Record<string, string> = {}): LogEntry {
-  const { time = "", source = "", message = line, priority, level } = fields;
+function logEntry(line: string, id: number, fields?: Record<string, string>): LogEntry {
+  const { time = "", source = "", message = line, priority, level } = fields ?? {};
   return {
     id,
     time,
     source,
     message,
     order: timestampOrder(time),
+    parsed: fields !== undefined,
     level: priority
       ? (logLevels[Number(priority) % logLevels.length] ?? "")
       : normalizeLevel(level),
@@ -81,13 +87,15 @@ function logEntry(line: string, id: number, fields: Record<string, string> = {})
 }
 
 /** Parses only the registered format and preserves nonmatching lines for inspection. */
-export function parseLog(text: string, format: LogFormat): LogEntry[] {
+export function parseLog(text: string, format?: LogFormat): LogEntry[] {
   return text
     .split(/\r?\n/)
     .filter((line) => line.trim())
     .map((line, id) => {
       const fields =
-        format === "cloudflared" ? parseCloudflared(line) : patterns[format].exec(line)?.groups;
+        format === "cloudflared"
+          ? parseCloudflared(line)
+          : format && patterns[format].exec(line)?.groups;
       return logEntry(line, id, fields);
     });
 }

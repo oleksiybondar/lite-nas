@@ -23,6 +23,7 @@ export const ValueLineChart = ({
   guideStops,
   stamps,
   valuesByKey,
+  fillHeight,
 }: ValueLineChartProps): ReactElement => {
   const minimumMaximum = Math.max(
     0,
@@ -48,6 +49,7 @@ export const ValueLineChart = ({
       <ValueLineChartSvg
         axisLabels={buildValueLineChartAxisLabels(stamps, capacity)}
         capacity={capacity}
+        fillHeight={fillHeight}
         colorStops={colorStops}
         formatValue={formatValue}
         guideStops={guideStops}

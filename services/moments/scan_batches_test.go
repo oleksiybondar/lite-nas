@@ -29,7 +29,7 @@ func TestBatchContinuesAfterFailedStep(t *testing.T) {
 	}
 }
 
-// TestQueueIncludesPlannedBatchSteps keeps future work visible to administrators.
+// TestQueueIncludesPlannedBatchSteps keeps future work visible to the collection owner.
 func TestQueueIncludesPlannedBatchSteps(t *testing.T) {
 	store, router := mustSearchFixture(t)
 	galleryID := mustNamedGallery(t, router, "COLLECTION", "Trip", "")
@@ -43,7 +43,7 @@ func TestQueueIncludesPlannedBatchSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := newScanManager(store, authStub{}, fileServiceClient{})
-	queue, err := manager.listQueue(t.Context())
+	queue, err := manager.listQueue(t.Context(), "alice")
 	if err != nil {
 		t.Fatal(err)
 	}

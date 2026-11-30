@@ -29,3 +29,15 @@ test("loads all four object categories from the inventory endpoint", async () =>
   await listItems();
   expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/zfs/items");
 });
+
+test("sends a recursive snapshot request for the pool root", async () => {
+  const fetchMock = vi.fn(async (_path: string, _options: RequestInit) =>
+    Response.json({ success: true, completed: true }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const snapshot = { kind: "snapshot", name: "testpool@daily", recursive: true } as const;
+
+  await createItem(snapshot);
+
+  expect(fetchMock.mock.calls[0]?.[1].body).toBe(JSON.stringify(snapshot));
+});

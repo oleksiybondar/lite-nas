@@ -1,9 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -96,24 +97,50 @@ func TestCatProcessReapsCompletedReader(t *testing.T) {
 	}
 }
 
-// TestCatProcessCloseStopsActiveReader covers request cancellation cleanup.
+// TestCatProcessCloseStopsActiveReader verifies that a reader can handle early termination.
 func TestCatProcessCloseStopsActiveReader(t *testing.T) {
-	process := mustStartCatProcess(t, "/bin/sleep", "10")
+	marker := filepath.Join(t.TempDir(), "terminated")
+	process := mustStartCatProcess(t, "/bin/sh", "-c",
+		`trap 'touch "$1"; exit 0' TERM; printf x; while :; do sleep 0.05; done`, "reader", marker)
+	t.Cleanup(func() { _ = process.Close() })
+	if _, err := io.CopyN(io.Discard, process, 1); err != nil {
+		t.Fatal(err)
+	}
 	if err := process.Close(); err != nil {
-		t.Fatalf("catProcess.Close() error = %v", err)
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("reader did not handle SIGTERM: %v", err)
+	}
+}
+
+// TestCatProcessStopsWhenRequestIsCanceled covers connection loss while a reader is active.
+func TestCatProcessStopsWhenRequestIsCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	process, err := startCatProcess(ctx, "/bin/sh", "-c",
+		`trap 'exit 0' TERM; printf x; while :; do sleep 0.05; done`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = process.Close() })
+	if _, err := io.CopyN(io.Discard, process, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+
+	if _, err := io.Copy(io.Discard, process); !errors.Is(err, context.Canceled) {
+		t.Fatalf("reader returned %v after cancellation, want context.Canceled", err)
 	}
 }
 
 // mustStartCatProcess starts a controlled subprocess for reader lifecycle tests.
 func mustStartCatProcess(t *testing.T, name string, args ...string) *catProcess {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), name, args...)
-	stdout, err := command.StdoutPipe()
+	process, err := startCatProcess(t.Context(), name, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	return &catProcess{ReadCloser: stdout, command: command}
+	return process
 }

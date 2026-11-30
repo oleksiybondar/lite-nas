@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
+	"time"
 
 	"lite-nas/services/file-service/filesystem"
 	"lite-nas/shared/fileaccess"
@@ -135,24 +137,35 @@ func openCat(ctx context.Context, subject fileaccess.Subject, path string) (io.R
 	if err != nil {
 		return nil, err
 	}
-	command := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "-u", username,
+	return startCatProcess(ctx, "/usr/bin/sudo", "-n", "-u", username,
 		"--", "/bin/cat", "--", path)
+}
+
+// startCatProcess lets sudo forward cancellation and reap its child before forcing it to exit.
+func startCatProcess(ctx context.Context, name string, args ...string) (*catProcess, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	command := exec.CommandContext(ctx, name, args...)
+	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
+	command.WaitDelay = 5 * time.Second
 	command.Stderr = os.Stderr
 	stdout, err := command.StdoutPipe()
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if err := command.Start(); err != nil {
+		cancel()
 		stdout.Close()
 		return nil, err
 	}
-	return &catProcess{ReadCloser: stdout, command: command}, nil
+	return &catProcess{ReadCloser: stdout, command: command, cancel: cancel}, nil
 }
 
 // catProcess stops a request-scoped cat process when the HTTP request ends.
 type catProcess struct {
 	io.ReadCloser
 	command *exec.Cmd
+	cancel  context.CancelFunc
 	waited  bool
 }
 
@@ -168,11 +181,11 @@ func (process *catProcess) Read(data []byte) (int, error) {
 	return count, err
 }
 
-// Close closes the pipe, stops cat, and reaps its process.
+// Close closes the pipe, cancels any remaining read, and waits for the command.
 func (process *catProcess) Close() error {
 	err := process.ReadCloser.Close()
-	if process.command.Process != nil && !process.waited {
-		_ = process.command.Process.Kill()
+	process.cancel()
+	if !process.waited {
 		_ = process.command.Wait()
 		process.waited = true
 	}

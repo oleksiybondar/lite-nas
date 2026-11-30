@@ -12,7 +12,7 @@ import (
 // Requirements: zfs-manager/SR-002.
 // TestValidNameRejectsMalformedOperands checks names before they reach a host command.
 func TestValidNameRejectsMalformedOperands(t *testing.T) {
-	for _, name := range []string{"-o", "tank/../../root", "tank//home", "tank/home@-bad"} {
+	for _, name := range []string{"-o", "tank/../../root", "tank//home", "tank/home@-bad", "-r@daily", "tank@-bad", "tank@daily@weekly"} {
 		t.Run(name, func(t *testing.T) {
 			if validName("snapshot", name) {
 				t.Fatalf("accepted %q", name)
@@ -21,10 +21,14 @@ func TestValidNameRejectsMalformedOperands(t *testing.T) {
 	}
 }
 
-// TestValidSnapshotName accepts a dataset snapshot with one separator.
+// TestValidSnapshotName accepts snapshots of root and nested datasets.
 func TestValidSnapshotName(t *testing.T) {
-	if !validName("snapshot", "tank/home@daily") {
-		t.Fatal("snapshot rejected")
+	for _, name := range []string{"tank@daily", "tank/home@daily"} {
+		t.Run(name, func(t *testing.T) {
+			if !validName("snapshot", name) {
+				t.Fatalf("snapshot %q rejected", name)
+			}
+		})
 	}
 }
 

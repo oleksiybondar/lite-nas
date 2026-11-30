@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_service_metrics",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-service-metrics"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "service_metrics_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "svcmet"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_service_metrics_systemd_metadata_access_denied",
+      "enabled": true,
+      "source": "container_service_metrics",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=systemd_metadata_access_denied(?: |$)",
+      "instance": "service_metrics_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Service Metrics access denied",
+      "explanation": "Records a host permission failure while polling systemd metadata.",
+      "possible_reactions": ["Check the Service Metrics mount permissions and AppArmor policy."]
+    }
+  ]
+}

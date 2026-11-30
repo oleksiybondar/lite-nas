@@ -1,32 +1,37 @@
-import { useLanguage } from "@lite-nas/language";
-import { TablePagination } from "@mui/material";
+import { LogPagination } from "@components/logging/LogPagination";
+import { readLoggingPageSize } from "@helpers/logging-settings";
 import { type ReactElement, useMemo, useState } from "react";
 import { compareLogs, type LogColumn, type LogEntry } from "./helpers";
 import { LogEntriesTable } from "./LogEntriesTable";
 
-const pageSize = 25;
+type LogSort = { column: LogColumn; direction: "asc" | "desc" };
+
+/** Returns a sorted copy without mutating the result set. */
+function sortLogEntries(entries: readonly LogEntry[], { column, direction }: LogSort): LogEntry[] {
+  const multiplier = direction === "asc" ? 1 : -1;
+  return [...entries].sort((left, right) => compareLogs(left, right, column) * multiplier);
+}
 
 /** Sorts the loaded entries and renders one page at a time. */
 export const PagedLogEntries = ({
   entries,
   name,
   search,
+  raw = false,
 }: {
   entries: readonly LogEntry[];
   name: "log-file" | "journal";
   search: string;
+  raw?: boolean;
 }): ReactElement => {
-  const { getLabel } = useLanguage();
-  const [sort, setSort] = useState<{ column: LogColumn; direction: "asc" | "desc" }>({
+  const [sort, setSort] = useState<LogSort>({
     column: "time",
     direction: "desc",
   });
+  const pageSize = readLoggingPageSize();
   const [page, setPage] = useState(0);
   const currentPage = Math.min(page, Math.max(0, Math.ceil(entries.length / pageSize) - 1));
-  const sorted = useMemo(() => {
-    const direction = sort.direction === "asc" ? 1 : -1;
-    return [...entries].sort((left, right) => compareLogs(left, right, sort.column) * direction);
-  }, [entries, sort]);
+  const sorted = useMemo(() => sortLogEntries(entries, sort), [entries, sort]);
 
   /** Selects a column and returns to the first page of its new sort order. */
   const changeSort = (column: LogColumn): void => {
@@ -44,25 +49,15 @@ export const PagedLogEntries = ({
         onSort={changeSort}
         name={name}
         search={search}
+        raw={raw}
       />
-      {entries.length > pageSize && (
-        <TablePagination
-          component="div"
-          count={entries.length}
-          page={currentPage}
-          rowsPerPage={pageSize}
-          rowsPerPageOptions={[]}
-          data-testid={`${name}-pagination`}
-          onPageChange={(_event, nextPage) => setPage(nextPage)}
-          getItemAriaLabel={(type) => getLabel(`admin.logFiles.pagination.${type}`)}
-          labelDisplayedRows={({ from, to, count }) =>
-            getLabel("admin.logFiles.pagination.range")
-              .replace("{from}", String(from))
-              .replace("{to}", String(to))
-              .replace("{count}", String(count))
-          }
-        />
-      )}
+      <LogPagination
+        count={entries.length}
+        page={currentPage}
+        pageSize={pageSize}
+        testId={`${name}-pagination`}
+        onPageChange={setPage}
+      />
     </>
   );
 };

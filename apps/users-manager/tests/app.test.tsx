@@ -2,14 +2,19 @@ import { languageStorageKey } from "@lite-nas/language";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
+import type { AccountUser } from "../src/schemas";
 
 /** Supplies the same-origin profile, principal, and account inventory responses. */
-const stubGateway = (role: string, profile: object | null = null): void => {
+const stubGateway = (
+  role: string,
+  profile: object | null = null,
+  users: AccountUser[] = [],
+): void => {
   const responses: Record<string, () => Response> = {
     "/f/profile/ui": () => (profile ? Response.json(profile) : new Response(null, { status: 404 })),
     "/api/auth/me": () =>
       Response.json({ success: true, data: { authenticated: true, roles: role ? [role] : [] } }),
-    "/api/users": () => Response.json({ success: true, data: { users: [], groups: [] } }),
+    "/api/users": () => Response.json({ success: true, data: { users, groups: [] } }),
   };
   vi.stubGlobal(
     "fetch",
@@ -28,8 +33,8 @@ const openCreateAccountDialog = async (): Promise<void> => {
   window.history.replaceState({}, "", "/apps/users-manager/users/");
   stubGateway("admin");
   render(<App />);
-  await screen.findByRole("heading", { name: "Users" });
-  fireEvent.click(await screen.findByTestId("accounts-create-button"));
+  await screen.findByRole("table", { name: "Users" });
+  fireEvent.click(screen.getByRole("button", { name: "Create user" }));
   await screen.findByTestId("accounts-save-button");
 };
 
@@ -59,6 +64,39 @@ test("administrator sees the standalone Users inventory", async () => {
   stubGateway("admin");
   render(<App />);
   expect(await screen.findByRole("heading", { name: "Users" })).toBeInTheDocument();
+});
+
+// Requirements: users-manager/FR-001.
+test("search narrows the Users inventory to accounts with a matching display name", async () => {
+  const alice: AccountUser = {
+    name: "alice",
+    full_name: "Alice Jensen",
+    uid: 1000,
+    gid: 1000,
+    home: "/home/alice",
+    shell: "/bin/bash",
+    primary_group: "alice",
+    groups: ["lite-nas-operator"],
+    system: false,
+  };
+  const bob = {
+    ...alice,
+    name: "bob",
+    full_name: "Bob Hansen",
+    uid: 1001,
+    gid: 1001,
+    home: "/home/bob",
+    primary_group: "bob",
+  };
+  window.history.replaceState({}, "", "/apps/users-manager/users/");
+  stubGateway("admin", null, [alice, bob]);
+  render(<App />);
+  await screen.findByRole("table", { name: "Users" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Search users" }), {
+    target: { value: "  JENSEN  " },
+  });
+  const userRows = screen.getAllByRole("row").slice(1);
+  expect(userRows.map((row) => row.getAttribute("data-test-name"))).toEqual(["alice"]);
 });
 
 // Requirements: users-manager/FR-001.

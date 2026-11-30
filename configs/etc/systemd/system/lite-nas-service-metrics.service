@@ -1,15 +1,41 @@
 [Unit]
-Description=LiteNAS service metrics service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+Description=LiteNAS Service Metrics
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
 
 [Service]
 Type=simple
-User=lite-nas-service-metrics
-Group=lite-nas-service-metrics
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/service-metrics
+EnvironmentFile=/etc/lite-nas/service-metrics.env
+# The writable application log feeds host logrotate and Log Analysis.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-service-metrics \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --pid host \
+    --cgroupns host \
+    --userns host \
+    --security-opt=no-new-privileges \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-service-metrics-container \
+    --user=${SERVICE_METRICS_UID}:${SERVICE_METRICS_GID} \
+    --group-add=${SERVICE_METRICS_LITE_NAS_GID} \
+    --volume /etc/lite-nas/service-metrics.conf:/etc/lite-nas/service-metrics.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-service-metrics:/etc/lite-nas/certificates/transport/lite-nas-service-metrics:ro \
+    --mount type=bind,src=/etc/systemd/system,dst=/etc/systemd/system,readonly \
+    --mount type=bind,src=/run/systemd/system,dst=/run/systemd/system,readonly \
+    --mount type=bind,src=/usr/lib/systemd/system,dst=/usr/lib/systemd/system,readonly \
+    --mount type=bind,src=/sys/fs/cgroup/system.slice,dst=/sys/fs/cgroup/system.slice,readonly \
+    --volume /var/log/lite-nas/service-metrics.log:/var/log/service-metrics.log:rw \
+    ${SERVICE_METRICS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-service-metrics
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-service-metrics
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -37,9 +63,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /etc/systemd/system /run/systemd/system /usr/lib/systemd/system /lib/systemd/system /sys/fs/cgroup/system.slice /dev/null
-ReadWritePaths=/var/log/lite-nas/service-metrics.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

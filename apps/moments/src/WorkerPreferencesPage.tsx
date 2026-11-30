@@ -25,7 +25,11 @@ export function WorkerPreferencesPage({
     <Stack spacing={3} data-testid="worker-preferences-page" sx={{ width: "100%" }}>
       <PreferencesPageHeader
         title={getLabel("moments.backgroundTasks.preferencesTitle")}
-        summary={getLabel("moments.backgroundTasks.preferencesDescription")}
+        summary={getLabel(
+          isAdministrator
+            ? "moments.backgroundTasks.preferencesDescription"
+            : "moments.backgroundTasks.description",
+        )}
       />
       <Stack direction={{ sm: "row", xs: "column" }} spacing={3}>
         <PreferencesTabs
@@ -34,12 +38,14 @@ export function WorkerPreferencesPage({
           value={tab}
           onChange={(value) => navigate(`/settings/workers/${value}`)}
         >
-          <Tab
-            icon={<PsychologyRoundedIcon />}
-            iconPosition="start"
-            label={getLabel("moments.aiModels.title")}
-            value="ai-models"
-          />
+          {isAdministrator && (
+            <Tab
+              icon={<PsychologyRoundedIcon />}
+              iconPosition="start"
+              label={getLabel("moments.aiModels.title")}
+              value="ai-models"
+            />
+          )}
           <Tab
             icon={<QueueRoundedIcon />}
             iconPosition="start"
@@ -53,7 +59,7 @@ export function WorkerPreferencesPage({
               <AIModelsPage isAdministrator={isAdministrator} />
             </MomentsOperationsProvider>
           ) : (
-            <MomentsOperationsProvider enabled={isAdministrator} section="queue">
+            <MomentsOperationsProvider enabled section="queue">
               <BackgroundTasksPage isAdministrator={isAdministrator} />
             </MomentsOperationsProvider>
           )}

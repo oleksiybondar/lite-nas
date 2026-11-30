@@ -14,11 +14,12 @@ export const ZFSDashboardWidget = ({ kind }: { kind: "zfs-io" | "zfs-errors" }):
   const pools = buildZFSPoolCardData(items);
   const formatValue = kind === "zfs-io" ? formatMetricBytesPerSecond : formatMetricValue;
   return (
-    <Stack spacing={1}>
+    <Stack spacing={1} sx={{ flex: "1 0 auto" }}>
       {pools.map((pool) => (
-        <Stack key={pool.name} spacing={1}>
+        <Stack key={pool.name} spacing={1} sx={{ flex: "1 0 auto" }}>
           <Typography variant="subtitle1">{pool.name}</Typography>
           <ValueLineChart
+            fillHeight
             capacity={maxRecords}
             formatValue={formatValue}
             stamps={kind === "zfs-io" ? pool.bandwidthSeries.stamps : pool.errorSeries.stamps}

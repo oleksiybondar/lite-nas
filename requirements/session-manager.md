@@ -9,8 +9,10 @@
   role for every RPC, including list.
 - `session-manager/SR-002`: Reject malformed JSON, unknown fields, oversized requests, invalid session IDs, and
   option-shaped operands before invoking loginctl.
-- `session-manager/IR-001`: Use one dedicated service account, a restricted sudoers entry, and a bounded worker
-  queue for command execution. Invoke loginctl without a shell.
+- `session-manager/IR-001`: Run the image with the dedicated non-root host service UID and GID. Invoke
+  image-local loginctl without a shell through a bounded worker queue. Host Polkit
+  authorizes session control over the system bus.
 - `session-manager/IR-002`: Include the service in local build, deploy, test, and CI workflows.
 - `session-manager/SR-003`: Run as a dedicated service user under a required AppArmor profile that grants only its
-  own configuration, certificates, log, sudo policy access, and loginctl communication.
+  own configuration, certificates, and loginctl communication with host logind.
+  The writable application log mount carries records to host logrotate and Log Analysis.

@@ -19,6 +19,7 @@ import (
 	sharedcontracts "lite-nas/shared/contracts"
 	contract "lite-nas/shared/contracts/sessionmanager"
 	"lite-nas/shared/fileio"
+	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/roleauth"
@@ -67,6 +68,7 @@ type manager struct {
 	client    messaging.Client
 	validator *validator.Validate
 	runner    commandRunner
+	log       sharedlogger.Logger
 	jobs      chan commandJob
 	ctx       context.Context
 }
@@ -108,7 +110,7 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 		return err
 	}
 	defer infra.Close()
-	service := &manager{verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()), runner: runner, jobs: make(chan commandJob, 32), ctx: ctx}
+	service := &manager{verifier: verifier, client: infra.Client, validator: validator.New(validator.WithRequiredStructEnabled()), runner: runner, log: infra.Logger, jobs: make(chan commandJob, 32), ctx: ctx}
 	if err := service.register(infra.Server); err != nil {
 		return err
 	}
@@ -160,6 +162,9 @@ func decode[T any](ctx context.Context, m *manager, envelope messaging.Envelope,
 	}
 	claims, err := authtoken.VerifyLive(ctx, m.client, m.verifier, accessToken(request))
 	if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementSecurity) {
+		if m.log != nil {
+			m.log.Warn("security_audit event=session_authorization_denied")
+		}
 		return request, fmt.Errorf("security authorization required")
 	}
 	return request, nil
@@ -257,9 +262,12 @@ func (m *manager) execute(job commandJob) commandResult {
 			output, err = m.enrichSessions(ctx, output)
 		}
 	} else {
-		output, err = m.runner.Output(ctx, "/usr/bin/sudo", "-n", loginctlBinary, job.action, "--", job.session)
+		output, err = m.runner.Output(ctx, loginctlBinary, "--no-ask-password", job.action, "--", job.session)
 	}
 	if err != nil {
+		if m.log != nil {
+			m.log.Error("loginctl operation failed", "action", job.action, "error", err)
+		}
 		return commandResult{err: fmt.Errorf("loginctl %s failed: %w", job.action, err)}
 	}
 	if len(output) > 1024*1024 {

@@ -11,6 +11,10 @@ export const systemAlertsRoutes: RouteObject[] = [
     path: "/alerts/system",
   },
   {
+    element: <AlertsDashboardRoute category="active-unacknowledged" domain="system" />,
+    path: "/alerts/system/active-unacknowledged",
+  },
+  {
     element: <AlertsDashboardRoute category="unacknowledged" domain="system" />,
     path: "/alerts/system/unacknowledged",
   },

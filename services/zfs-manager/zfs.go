@@ -55,7 +55,8 @@ func validName(kind, name string) bool {
 	}
 	if kind == "snapshot" {
 		base, snap, ok := strings.Cut(name, "@")
-		return ok && !strings.Contains(snap, "@") && componentName.MatchString(snap) && validName("dataset", base)
+		return ok && !strings.Contains(snap, "@") && componentName.MatchString(snap) &&
+			(validName("pool", base) || validName("dataset", base))
 	}
 	parts := strings.Split(name, "/")
 	if !poolName.MatchString(parts[0]) || strings.EqualFold(parts[0], "mirror") || strings.EqualFold(parts[0], "raidz") {

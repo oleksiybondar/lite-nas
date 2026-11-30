@@ -8,7 +8,7 @@ export type AlertDomain = "security" | "system";
 /**
  * Alert list categories currently exposed by the browser routes.
  */
-export type AlertCategory = "active" | "all" | "unacknowledged";
+export type AlertCategory = "active" | "active-unacknowledged" | "all" | "unacknowledged";
 
 /**
  * Alert severity values supported by current LiteNAS alert records.

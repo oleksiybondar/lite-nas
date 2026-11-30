@@ -12,7 +12,7 @@ import type { ReactElement } from "react";
 import { useMomentsOperations } from "./MomentsOperationsContext";
 import type { MomentsQueue } from "./schemas";
 
-/** Presents the persistent administrator queue snapshot and its clear-pending action. */
+/** Presents the visible queue snapshot and the administrator clear-pending action. */
 export function BackgroundTasksPage({
   isAdministrator,
 }: {
@@ -30,9 +30,11 @@ export function BackgroundTasksPage({
           <Typography data-testid="background-tasks-title" variant="h4">
             {getLabel("moments.backgroundTasks.title")}
           </Typography>
-          <Typography color="text.secondary" sx={{ mt: 1 }}>
-            {getLabel("moments.backgroundTasks.description")}
-          </Typography>
+          {isAdministrator && (
+            <Typography color="text.secondary" sx={{ mt: 1 }}>
+              {getLabel("moments.backgroundTasks.description")}
+            </Typography>
+          )}
         </Box>
         <QueuePageAlerts
           isAdministrator={isAdministrator}
@@ -40,7 +42,7 @@ export function BackgroundTasksPage({
           actionFailed={actionFailed}
           cleared={cleared}
         />
-        {isAdministrator && <QueueCard queue={queue} />}
+        <QueueCard queue={queue} isAdministrator={isAdministrator} />
       </Stack>
     </Box>
   );
@@ -61,8 +63,7 @@ function QueuePageAlerts({
   const { getLabel } = useLanguage();
   return (
     <>
-      {!isAdministrator && <Alert severity="error">{getLabel("moments.aiModels.adminOnly")}</Alert>}
-      {isAdministrator && loadingFailed && (
+      {loadingFailed && (
         <Alert severity="error">{getLabel("moments.backgroundTasks.loadFailed")}</Alert>
       )}
       {isAdministrator && actionFailed && (
@@ -78,13 +79,25 @@ function QueuePageAlerts({
 }
 
 /** Renders the persistent queue and its clear-pending action. */
-function QueueCard({ queue }: { queue: MomentsQueue }): ReactElement {
+function QueueCard({
+  queue,
+  isAdministrator,
+}: {
+  queue: MomentsQueue;
+  isAdministrator: boolean;
+}): ReactElement {
   const { clearQueue } = useMomentsOperations();
   const entries = [
     ...(queue.running ?? []).map((item) => ({ ...item, running: true })),
     ...queue.items.map((item) => ({ ...item, running: false })),
   ];
-  return <QueueSnapshot entries={entries} pendingCount={queue.items.length} onClear={clearQueue} />;
+  return (
+    <QueueSnapshot
+      entries={entries}
+      pendingCount={queue.items.length}
+      onClear={isAdministrator ? clearQueue : undefined}
+    />
+  );
 }
 
 /** Displays queue controls, an empty state, or its running and pending rows. */
@@ -95,7 +108,7 @@ function QueueSnapshot({
 }: {
   entries: Array<MomentsQueue["items"][number] & { running: boolean }>;
   pendingCount: number;
-  onClear: () => Promise<void>;
+  onClear: (() => Promise<void>) | undefined;
 }): ReactElement {
   const { getLabel } = useLanguage();
   return (
@@ -104,14 +117,16 @@ function QueueSnapshot({
         <Stack spacing={2}>
           <Stack alignItems="center" direction="row" justifyContent="space-between">
             <Typography variant="h6">{getLabel("moments.backgroundTasks.queue")}</Typography>
-            <Button
-              disabled={pendingCount === 0}
-              onClick={() => void onClear()}
-              startIcon={<DeleteSweepRoundedIcon />}
-              variant="outlined"
-            >
-              {getLabel("moments.backgroundTasks.clear")}
-            </Button>
+            {onClear && (
+              <Button
+                disabled={pendingCount === 0}
+                onClick={() => void onClear()}
+                startIcon={<DeleteSweepRoundedIcon />}
+                variant="outlined"
+              >
+                {getLabel("moments.backgroundTasks.clear")}
+              </Button>
+            )}
           </Stack>
           {entries.length === 0 ? (
             <Typography color="text.secondary">

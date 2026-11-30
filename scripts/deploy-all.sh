@@ -27,8 +27,6 @@ source "$ENTRYPOINT_DIR/deploy/backup-restore.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/disk-metrics.sh"
 # shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/service-metrics.sh"
-# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/system-metrics.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/zfs-metrics.sh"
@@ -74,8 +72,6 @@ source "$ENTRYPOINT_DIR/deploy/resources-monitor.sh"
 source "$ENTRYPOINT_DIR/deploy/litenas-integrity.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
-# shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/host-manager.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/journal-manager.sh"
 # shellcheck disable=SC1091
@@ -714,7 +710,6 @@ deploy.securityEmailNotifier.requireTools
 deploy.networkMetrics.requireTools
 deploy.sensorMonitor.requireTools
 deploy.diskMetrics.requireTools
-deploy.serviceMetrics.requireTools
 deploy.systemMetrics.requireTools
 deploy.zfsMetrics.requireTools
 deploy.systemLoggingManagerCLI.requireTools
@@ -727,7 +722,6 @@ deploy.webGateway.requireTools
 deploy.resourcesMonitor.requireTools
 deploy.liteNASIntegrity.requireTools
 deploy.securityMonitor.requireTools
-deploy.hostManager.requireTools
 
 LITE_NAS_LOCAL_SOURCE_DEPLOY=1
 if [ "$should_bootstrap" -eq 1 ] && [ "$LITE_NAS_LOCAL_SOURCE_DEPLOY" = "1" ]; then
@@ -1087,7 +1081,7 @@ deploy.diskMetrics.deploy "$disk_metrics_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying service-metrics service"
-deploy.serviceMetrics.deploy "$service_metrics_binary" "$should_start"
+deploy.systemdManagementServices.deploy "service-metrics" "$service_metrics_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying system-metrics service"
@@ -1172,7 +1166,7 @@ deploy.liteNASIntegrity.deploy "$litenas_integrity_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying mount-monitor service"
-deploy.securityMonitor.deploy "mount-monitor" "$mount_monitor_binary" "$should_start"
+deploy.systemdManagementServices.deploy "mount-monitor" "$mount_monitor_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying antivirus service"
@@ -1200,7 +1194,7 @@ deploy.usersManager.deploy "$users_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying session-manager service"
-deploy.hostManager.deploy "session-manager" "$session_manager_binary" "$should_start"
+deploy.systemdManagementServices.deploy "session-manager" "$session_manager_binary" "$should_start"
 log.popTask
 
 log.pushTask "Deploying journal-manager service"

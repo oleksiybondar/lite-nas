@@ -93,6 +93,25 @@ const categoryLandingPageCases = [
 ];
 
 describe("dashboard page", () => {
+  test("shows six resize handles when resize is selected", () => {
+    const { container } = renderWithThemeManager(
+      <TestMemoryRouter>
+        <QueryProvider>
+          <DashboardPage />
+        </QueryProvider>
+      </TestMemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTestId("dashboard-edit-button"));
+    const [resize] = screen.getAllByRole("button", { name: "Resize widget" });
+    if (!resize) throw new Error("Dashboard resize button is missing.");
+    fireEvent.click(resize);
+
+    expect(
+      container.querySelectorAll('[data-test-class="dashboard-widget-resize-point"]'),
+    ).toHaveLength(6);
+  });
+
   test.each([{ kind: "cpu" }, { kind: "ram" }, { kind: "zfs-io" }, { kind: "zfs-errors" }])(
     "renders the default $kind dashboard widget",
     ({ kind }) => {

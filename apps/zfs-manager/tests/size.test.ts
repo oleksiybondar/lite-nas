@@ -14,6 +14,9 @@ test.each([
 
 test("builds chart segments from valid ZFS usage properties", () => {
   const item = {
+    kind: "dataset" as const,
+    used: "3000",
+    available: "3000",
     properties: {
       usedbydataset: "1000",
       usedbychildren: "0",
@@ -27,6 +30,15 @@ test("builds chart segments from valid ZFS usage properties", () => {
     { key: "usedByDataset", bytes: 1000 },
     { key: "usedByChildren", bytes: 0 },
     { key: "usedBySnapshots", bytes: 2000 },
+    { key: "available", bytes: 3000 },
+  ]);
+});
+
+test("builds pool chart segments from allocated and free bytes", () => {
+  expect(
+    getZFSUsageSegments({ kind: "pool", used: "1000", available: "3000", properties: {} }),
+  ).toEqual([
+    { key: "used", bytes: 1000 },
     { key: "available", bytes: 3000 },
   ]);
 });

@@ -1,15 +1,38 @@
 [Unit]
 Description=LiteNAS web gateway service
-After=network-online.target nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
 
 [Service]
+# The application appends to its dedicated host log.
 Type=simple
-User=lite-nas-web-gateway
-Group=lite-nas-web-gateway
-SupplementaryGroups=lite-nas
-ExecStart=/usr/libexec/lite-nas/web-gateway
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/web-gateway.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-web-gateway \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-web-gateway \
+    --user=${WEB_GATEWAY_UID}:${WEB_GATEWAY_GID} \
+    --group-add=${WEB_GATEWAY_LITE_NAS_GID} \
+    --volume /etc/lite-nas/web-gateway.conf:/etc/lite-nas/web-gateway.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-web-gateway:/etc/lite-nas/certificates/transport/lite-nas-web-gateway:ro \
+    --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
+    --volume /usr/share/lite-nas/web-gateway/assets:/usr/share/lite-nas/web-gateway/assets:ro \
+    --volume /var/log/lite-nas/web-gateway.log:/var/log/web-gateway.log:rw \
+    ${WEB_GATEWAY_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-web-gateway
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-web-gateway
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -37,9 +60,7 @@ SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas /usr/share/lite-nas/web-gateway
-ReadWritePaths=/var/log/lite-nas/web-gateway.log
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

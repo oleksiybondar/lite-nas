@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_session_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-session-manager"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "session_manager_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "sessmgr"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_session_manager_session_authorization_denied",
+      "enabled": true,
+      "source": "container_session_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=session_authorization_denied(?: |$)",
+      "instance": "session_manager_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Session Manager access denied",
+      "explanation": "Records a session RPC rejected by the LiteNAS security role check.",
+      "possible_reactions": ["Review the account permissions for the rejected session request."]
+    }
+  ]
+}

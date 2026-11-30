@@ -11,12 +11,23 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"lite-nas/shared/config"
 )
 
 // Store owns the on-disk version archives for configured applications.
 type Store struct {
-	Root string
-	UFW  *UFWPlugin
+	HostPrefix string
+	Root       string
+	UFW        *UFWPlugin
+}
+
+// hostPath maps a live host path without changing its spelling in a snapshot.
+func (store Store) hostPath(path string) string {
+	if store.HostPrefix == "" {
+		return path
+	}
+	return config.HostPath(store.HostPrefix, path)
 }
 
 // BackedUpApplications lists application IDs with at least one completed version.
@@ -80,7 +91,7 @@ func (store Store) BackupWithMetadata(spec Spec, name, description, createdBy st
 			return "", err
 		}
 		metadata := Metadata{Application: spec.Application, Version: candidate, RestartUnits: spec.RestartUnits, Name: name, Description: description, CreatedAt: created.Format(time.RFC3339Nano), CreatedBy: createdBy}
-		writeErr := writeArchive(temporary, spec, &metadata, store.UFW)
+		writeErr := store.writeArchive(temporary, spec, &metadata)
 		if writeErr == nil {
 			writeErr = temporary.Sync()
 		}

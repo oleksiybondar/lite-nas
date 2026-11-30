@@ -1,7 +1,12 @@
 import type { ZFSItem } from "./schemas";
 
-/** ZFS usage categories available from the dataset and volume property set. */
-export type ZFSUsageKey = "usedByDataset" | "usedByChildren" | "usedBySnapshots" | "available";
+/** Usage categories for pools, datasets, and volumes. */
+export type ZFSUsageKey =
+  | "used"
+  | "usedByDataset"
+  | "usedByChildren"
+  | "usedBySnapshots"
+  | "available";
 
 /** One non-negative byte count used by the stacked storage bar. */
 export type ZFSUsageSegment = {
@@ -39,9 +44,23 @@ export const formatZFSSize = (value: string): string => {
   return `${Number(scaled.toFixed(2))} ${units[unitIndex]}`;
 };
 
-/** Reads the byte-valued ZFS accounting properties for a usage chart. */
-export const getZFSUsageSegments = (item: Pick<ZFSItem, "properties">): ZFSUsageSegment[] =>
-  usageProperties.flatMap(({ key, property }) => {
+/** Reads pool allocation totals or dataset and volume accounting properties for the chart. */
+export const getZFSUsageSegments = (
+  item: Pick<ZFSItem, "kind" | "used" | "available" | "properties">,
+): ZFSUsageSegment[] => {
+  if (item.kind === "pool") {
+    const used = parseUsageBytes(item.used);
+    const available = parseUsageBytes(item.available);
+    return used === null || available === null
+      ? []
+      : [
+          { key: "used", bytes: used },
+          { key: "available", bytes: available },
+        ];
+  }
+
+  return usageProperties.flatMap(({ key, property }) => {
     const bytes = parseUsageBytes(item.properties[property]);
     return bytes === null ? [] : [{ key, bytes }];
   });
+};

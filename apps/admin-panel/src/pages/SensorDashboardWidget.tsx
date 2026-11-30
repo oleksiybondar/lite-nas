@@ -26,6 +26,7 @@ export const SensorDashboardWidget = ({ sensor }: { sensor: string }): ReactElem
   const reading = samples.at(-1)?.reading;
   return (
     <ValueLineChart
+      fillHeight
       capacity={Math.max(items.length, 60)}
       colorStops={chart.mode === "gradient" ? chart.stops : []}
       guideStops={chart.stops}

@@ -169,7 +169,7 @@ func TestUFWDiffOmitsUnchangedRules(t *testing.T) {
 
 // TestUFWRunnerRejectsMissingCommand covers backup-restore/SR-003.
 func TestUFWRunnerRejectsMissingCommand(t *testing.T) {
-	if _, err := runUFWCommand(); err == nil {
+	if _, err := runUFWCommand("/"); err == nil {
 		t.Fatal("missing command accepted")
 	}
 }

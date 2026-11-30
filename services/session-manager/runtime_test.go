@@ -51,12 +51,12 @@ func TestActionRunsForSecurityOfficer(t *testing.T) {
 }
 
 // Requirements: session-manager/FR-002, session-manager/IR-001.
-func TestExecuteUsesFixedSudoCommand(t *testing.T) {
+func TestExecuteUsesFixedLoginctlCommand(t *testing.T) {
 	m, _ := newTestManager(t, []string{"lite-nas-security"})
 	runner := m.runner.(*hostcommandtest.RecordingRunner)
 	m.execute(commandJob{ctx: context.Background(), action: "terminate-session", session: "42"})
-	want := []string{"-n", "/usr/bin/loginctl", "terminate-session", "--", "42"}
-	if runner.Name != "/usr/bin/sudo" || !reflect.DeepEqual(runner.Args, want) {
+	want := []string{"--no-ask-password", "terminate-session", "--", "42"}
+	if runner.Name != loginctlBinary || !reflect.DeepEqual(runner.Args, want) {
 		t.Fatalf("command = %q %v", runner.Name, runner.Args)
 	}
 }

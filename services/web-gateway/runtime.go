@@ -62,6 +62,7 @@ func run(ctx context.Context) error {
 			RefreshCookieName: services.RefreshTokenCookieName,
 			CookieDomain:      infra.Config.CookieDomain,
 			Verifier:          authVerifier,
+			Logger:            infra.Logger,
 		},
 	)
 

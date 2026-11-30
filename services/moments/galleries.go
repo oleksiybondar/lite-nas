@@ -276,6 +276,9 @@ func galleryView(g galleryRecord) galleryBody {
 	return view
 }
 
+// readableGalleryPredicate selects galleries readable by the same user bound to both parameters.
+const readableGalleryPredicate = `(g.owner_id=? OR g.visibility='PUBLIC' OR EXISTS (SELECT 1 FROM gallery_shares s WHERE s.gallery_id=g.id AND s.user_id=?))`
+
 // canRead checks the authenticated-only public/share/owner policy.
 func (c galleryController) canRead(ctx context.Context, g galleryRecord, user string) bool {
 	if g.OwnerID == user || g.Visibility == "PUBLIC" {
@@ -461,7 +464,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 		size = 50
 	}
 	offset := (page - 1) * size
-	where := ` FROM galleries g WHERE (g.owner_id=? OR g.visibility='PUBLIC' OR EXISTS (SELECT 1 FROM gallery_shares s WHERE s.gallery_id=g.id AND s.user_id=?))`
+	where := ` FROM galleries g WHERE ` + readableGalleryPredicate
 	args := []any{user, user}
 	appendFilter := func(column string, values []string) {
 		if len(values) == 0 {

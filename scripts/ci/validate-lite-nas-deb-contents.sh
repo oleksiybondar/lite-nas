@@ -204,18 +204,20 @@ assert_cmd "process-metrics image packaged" assert_file usr/libexec/lite-nas/pro
 assert_cmd "process-metrics host binary omitted" assert_file_absent usr/libexec/lite-nas/process-metrics
 assert_cmd "disk-metrics image packaged" assert_file usr/libexec/lite-nas/disk-metrics-image.tar
 assert_cmd "disk-metrics host binary omitted" assert_file_absent usr/libexec/lite-nas/disk-metrics
-assert_cmd "service-metrics binary packaged" assert_executable usr/libexec/lite-nas/service-metrics
-assert_cmd "resources-monitor binary packaged" assert_executable usr/libexec/lite-nas/resources-monitor
+assert_cmd "resources-monitor image packaged" assert_file usr/libexec/lite-nas/resources-monitor-image.tar
+assert_cmd "resources-monitor host binary omitted" assert_file_absent usr/libexec/lite-nas/resources-monitor
+assert_cmd "resources-monitor unit selects its AppArmor profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-resources-monitor.service" 'apparmor=lite-nas-resources-monitor'
+assert_cmd "resources-monitor identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/resources-monitor.conf" 'path=/etc/lite-nas/resources-monitor.env'
 assert_cmd "litenas-integrity image packaged" assert_file usr/libexec/lite-nas/litenas-integrity-image.tar
 assert_cmd "usb-manager image packaged" assert_file usr/libexec/lite-nas/usb-manager-image.tar
 assert_cmd "litenas-integrity host executable omitted" assert_file_absent usr/libexec/lite-nas/litenas-integrity
 assert_cmd "usb-manager host executable omitted" assert_file_absent usr/libexec/lite-nas/usb-manager
-for security_service in mount-monitor log-analysis; do
-	assert_cmd "$security_service config packaged" assert_file "$packaged_config_root/lite-nas/$security_service.conf"
-	assert_cmd "$security_service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$security_service.service"
-	assert_cmd "$security_service AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$security_service"
-done
-for service in system-service-monitor service-watchdog services-manager; do
+assert_cmd "log-analysis config packaged" assert_file "$packaged_config_root/lite-nas/log-analysis.conf"
+assert_cmd "log-analysis unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-log-analysis.service"
+assert_cmd "log-analysis AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.log-analysis"
+for service in system-service-monitor service-watchdog services-manager service-metrics session-manager mount-monitor; do
 	assert_cmd "$service image packaged" assert_file "usr/libexec/lite-nas/$service-image.tar"
 	assert_cmd "$service config packaged" assert_file "$packaged_config_root/lite-nas/$service.conf"
 	assert_cmd "$service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$service.service"
@@ -224,12 +226,14 @@ for service in system-service-monitor service-watchdog services-manager; do
 		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" '--userns host'
 	assert_cmd "$service unit uses container AppArmor profile" \
 		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" "--security-opt=apparmor=lite-nas-$service-container"
-	assert_cmd "$service unit mounts host systemd boot marker read-only" \
-		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" \
-		'--volume /run/systemd/system:/run/systemd/system:ro'
-	assert_cmd "$service AppArmor profile permits systemd boot marker access" \
-		assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-$service-container" \
-		'/run/systemd/system/ r,'
+	if [[ "$service" != service-metrics && "$service" != mount-monitor ]]; then
+		assert_cmd "$service unit mounts host systemd boot marker read-only" \
+			assert_file_contains "$packaged_config_root/systemd/system/lite-nas-$service.service" \
+			'--volume /run/systemd/system:/run/systemd/system:ro'
+		assert_cmd "$service AppArmor profile permits systemd boot marker access" \
+			assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-$service-container" \
+			'/run/systemd/system/ r,'
+	fi
 	assert_cmd "$service identity backup target packaged" \
 		assert_file_contains "$packaged_config_root/lite-nas/backup.d/$service.conf" "path=/etc/lite-nas/$service.env"
 	assert_cmd "$service Log Analysis rules packaged" \
@@ -259,14 +263,9 @@ assert_cmd "antivirus rsyslog forwarding packaged" \
 	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-antivirus"'
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
 assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-security-automation"
-assert_cmd "mount-monitor binary packaged" assert_executable usr/libexec/lite-nas/mount-monitor
-assert_cmd "session-manager binary packaged" assert_executable "usr/libexec/lite-nas/session-manager"
-assert_cmd "session-manager config packaged" assert_file "$packaged_config_root/lite-nas/session-manager.conf"
-assert_cmd "session-manager unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-session-manager.service"
-assert_cmd "session-manager sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-session-manager"
-assert_cmd "session-manager AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.session-manager"
-assert_cmd "session-manager unit requires AppArmor" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-session-manager.service" 'AssertSecurity=apparmor'
-assert_cmd "session-manager unit selects its profile" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-session-manager.service" "AppArmorProfile=/usr/libexec/lite-nas/session-manager"
+assert_cmd "Mount Monitor uses the host PID 1 mount table read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-mount-monitor.service" \
+	'type=bind,src=/proc/1/mountinfo,dst=/mnt/host/mountinfo,readonly'
 assert_cmd "Services Manager legacy host sudoers omitted" \
 	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-services-manager"
 assert_cmd "Watchdog legacy host sudoers omitted" \
@@ -301,7 +300,17 @@ assert_cmd "Watchdog backup covers mutable policy" \
 assert_cmd "privilege backup covers installed Polkit rules" \
 	assert_file_contains "$packaged_config_root/lite-nas/backup.d/privilege-policy.conf" \
 	"path=/etc/polkit-1/rules.d"
-for legacy_profile in service-watchdog services-manager system-service-monitor; do
+assert_cmd "Service Metrics mounts the host system slice read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-service-metrics.service" \
+	'type=bind,src=/sys/fs/cgroup/system.slice,dst=/sys/fs/cgroup/system.slice,readonly'
+assert_cmd "Session Manager mounts the host D-Bus socket" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-session-manager.service" \
+	'type=bind,src=/run/dbus/system_bus_socket,dst=/run/dbus/system_bus_socket,readonly'
+assert_cmd "Session Manager Polkit rule packaged" \
+	assert_file "$packaged_config_root/polkit-1/rules.d/60-lite-nas-session-control.rules"
+assert_cmd "Session Manager sudoers omitted" \
+	assert_file_absent "$packaged_config_root/sudoers.d/lite-nas-session-manager"
+for legacy_profile in service-watchdog services-manager system-service-monitor service-metrics session-manager mount-monitor; do
 	assert_cmd "$legacy_profile host AppArmor profile omitted" \
 		assert_file_absent "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.$legacy_profile"
 done
@@ -448,7 +457,12 @@ assert_cmd "File Service host executable omitted" assert_file_absent usr/libexec
 assert_cmd "File Writer host executable omitted" assert_file_absent usr/libexec/lite-nas/lite-nas-file-writer
 assert_cmd "Stream Service image archive packaged" assert_file usr/libexec/lite-nas/stream-service-image.tar
 assert_cmd "Stream Service host executable omitted" assert_file_absent usr/libexec/lite-nas/stream-service
-assert_cmd "web-gateway binary packaged" assert_executable usr/libexec/lite-nas/web-gateway
+assert_cmd "web-gateway image packaged" assert_file usr/libexec/lite-nas/web-gateway-image.tar
+assert_cmd "web-gateway host binary omitted" assert_file_absent usr/libexec/lite-nas/web-gateway
+assert_cmd "web-gateway unit selects its AppArmor profile" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-web-gateway.service" 'apparmor=lite-nas-web-gateway'
+assert_cmd "web-gateway identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/web-gateway.conf" 'path=/etc/lite-nas/web-gateway.env'
 assert_cmd "Moments service image archive packaged" assert_file usr/libexec/lite-nas/moments-model-images.tar.zst
 assert_cmd "legacy Moments host binary absent" assert_file_absent usr/libexec/lite-nas/moments
 assert_cmd "Moments API image tag packaged" assert_file usr/libexec/lite-nas/moments-image-tag
@@ -456,11 +470,22 @@ assert_cmd "Moments media processor image tag packaged" assert_file usr/libexec/
 assert_cmd "Moments captions image tag packaged" assert_file usr/libexec/lite-nas/moments-captions-image-tag
 assert_cmd "Moments vectors image tag packaged" assert_file usr/libexec/lite-nas/moments-vectors-image-tag
 assert_cmd "Moments translate image tag packaged" assert_file usr/libexec/lite-nas/moments-translate-image-tag
-assert_cmd "backup-restore binary packaged" assert_executable usr/libexec/lite-nas/backup-restore
+assert_cmd "backup-restore image packaged" assert_file usr/libexec/lite-nas/backup-restore-image.tar
+assert_cmd "backup-restore host executable omitted" assert_file_absent usr/libexec/lite-nas/backup-restore
+assert_cmd "backup-restore identity backup target packaged" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/backup-restore.conf" 'path=/etc/lite-nas/backup-restore.env'
 assert_cmd "backup-restore CLI packaged" assert_executable usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore CLI command linked" assert_symlink_target usr/bin/backup-restore-cli /usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-backup-restore.service"
-assert_cmd "backup-restore service profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.backup-restore"
+for backup_input in /etc/lite-nas/backup-restore.conf /etc/lite-nas/backup.d; do
+	assert_cmd "backup-restore mounts $backup_input read-only" \
+		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-backup-restore.service" \
+		"src=$backup_input,dst=$backup_input,readonly"
+done
+assert_cmd "backup-restore unit uses deployment UID and GID" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-backup-restore.service" \
+	"--user=\${BACKUP_RESTORE_UID}:\${BACKUP_RESTORE_GID}"
+assert_cmd "backup-restore service profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-backup-restore-container"
 assert_cmd "backup-restore CLI profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.backup-restore-cli"
 assert_cmd "Moments frontend packaged" assert_file usr/libexec/lite-nas/moments-assets/index.html
 assert_cmd "Moments offline city data packaged" assert_file usr/share/lite-nas/moments/cities1000.zip
@@ -711,7 +736,7 @@ assert_cmd "package bootstrap reloads AppArmor profiles" assert_file_contains us
 assert_cmd "rbac AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.rbac-service"
 assert_cmd "system-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-metrics"
 assert_cmd "zfs-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics"
-assert_cmd "resources-monitor AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.resources-monitor"
+assert_cmd "resources-monitor AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.resources-monitor-container"
 assert_cmd "litenas-integrity container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container"
 assert_cmd "Integrity container profile can execute its service binary" \
 	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
@@ -807,8 +832,7 @@ assert_cmd "process-metrics container identity backed up" \
 assert_cmd "process-metrics Log Analysis source packaged" \
 	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/process-metrics.json"
 assert_cmd "disk-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.disk-metrics"
-assert_cmd "service-metrics AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.service-metrics"
-assert_cmd "web-gateway AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.web-gateway"
+assert_cmd "web-gateway AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.web-gateway-container"
 assert_cmd "system-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-metrics-cli"
 assert_cmd "network-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.network-metrics-cli"
 assert_cmd "zfs-metrics-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.zfs-metrics-cli"

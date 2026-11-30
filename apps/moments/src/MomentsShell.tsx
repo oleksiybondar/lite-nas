@@ -151,8 +151,12 @@ export const MomentsShell = ({
           onFriends={() => navigate("/friends")}
           onProfile={() => navigate("/settings/profile")}
           onApplicationSettings={() => navigate("/settings/appearance")}
-          onBackgroundWorkers={
-            isAdministrator ? () => navigate("/settings/workers/ai-models") : undefined
+          onBackgroundWorkers={() =>
+            navigate(
+              isAdministrator
+                ? "/settings/workers/ai-models"
+                : "/settings/workers/background-tasks",
+            )
           }
           onLogout={() => void onLogout()}
         />
@@ -176,7 +180,13 @@ export const MomentsShell = ({
         <Routes>
           <Route
             path="/settings/workers/ai-models"
-            element={<WorkerPreferencesPage isAdministrator={isAdministrator} tab="ai-models" />}
+            element={
+              isAdministrator ? (
+                <WorkerPreferencesPage isAdministrator={isAdministrator} tab="ai-models" />
+              ) : (
+                <Navigate replace to="/settings/workers/background-tasks" />
+              )
+            }
           />
           <Route
             path="/settings/workers/background-tasks"

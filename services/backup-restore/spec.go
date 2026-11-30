@@ -2,6 +2,7 @@ package backuprestore
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,6 +145,21 @@ func LoadSpec(path, application string) (Spec, error) {
 		}
 	}
 	return spec, nil
+}
+
+// packageManagedLink recognizes the ALSA drop-in whose target belongs to a host package.
+func packageManagedLink(path, target string) bool {
+	return path == "/etc/modprobe.d/blacklist-oss.conf" &&
+		(target == "/lib/linux-sound-base/noOSS.modprobe.conf" ||
+			target == "/usr/lib/linux-sound-base/noOSS.modprobe.conf")
+}
+
+// postfixRuntimeEndpoint identifies sockets and FIFOs recreated by the Postfix daemon.
+func postfixRuntimeEndpoint(path string, mode fs.FileMode) bool {
+	if mode&(fs.ModeSocket|fs.ModeNamedPipe) == 0 {
+		return false
+	}
+	return strings.HasPrefix(path, "/var/spool/postfix/")
 }
 
 // validApplication accepts a single safe filename and NATS argument component.

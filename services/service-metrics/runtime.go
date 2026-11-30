@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 
 	"lite-nas/services/service-metrics/modules"
 	servicestate "lite-nas/services/service-metrics/state"
@@ -119,6 +121,9 @@ func handlePollError(log sharedlogger.Logger, err error, ok bool) {
 		return
 	}
 
+	if errors.Is(err, fs.ErrPermission) {
+		log.Warn("security_audit event=systemd_metadata_access_denied", "error", err)
+	}
 	log.Error("service snapshot poll failed", "error", err)
 }
 

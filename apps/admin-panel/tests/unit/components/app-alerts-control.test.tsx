@@ -167,8 +167,8 @@ describe("AppAlertsControl navigation", () => {
         system: 4,
       },
       menuItemLabel: "4 system alerts",
-      name: "navigates to the system unacknowledged alerts page from the dropdown",
-      path: "/alerts/system/unacknowledged",
+      name: "navigates to the system active and unacknowledged alerts page from the dropdown",
+      path: "/alerts/system/active-unacknowledged",
       permissions: {
         requireOperator: true,
         requireSecurity: false,
@@ -180,8 +180,8 @@ describe("AppAlertsControl navigation", () => {
         system: 2,
       },
       menuItemLabel: "9 security alerts",
-      name: "navigates to the security unacknowledged alerts page from the dropdown",
-      path: "/alerts/security/unacknowledged",
+      name: "navigates to the security active and unacknowledged alerts page from the dropdown",
+      path: "/alerts/security/active-unacknowledged",
       permissions: {
         requireOperator: true,
         requireSecurity: true,

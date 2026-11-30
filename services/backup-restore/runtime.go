@@ -22,6 +22,7 @@ import (
 	contract "lite-nas/shared/contracts/backuprestore"
 	managercontract "lite-nas/shared/contracts/servicesmanager"
 	"lite-nas/shared/fileio"
+	"lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/roleauth"
@@ -38,6 +39,7 @@ type Runtime struct {
 	mutex    sync.Mutex
 	session  *mergeSession
 	tasks    *backupTaskRunner
+	log      logger.Logger
 }
 
 // Serve starts the on-demand NATS service and blocks until shutdown.
@@ -57,17 +59,37 @@ func Serve(ctx context.Context, configPath string) error {
 	if err != nil {
 		return err
 	}
+	section := configuration.Section("backup")
+	if !section.HasKey("host_prefix") {
+		prefix := os.Getenv("LITE_NAS_BACKUP_HOST_PREFIX")
+		if prefix == "" {
+			prefix = "/"
+		}
+		section.Key("host_prefix").SetValue(prefix)
+	}
+	hostPrefix, err := config.HostPrefix(section)
+	if err != nil {
+		return err
+	}
+	if strings.ContainsAny(hostPrefix, "=\x00") {
+		return fmt.Errorf("backup host_prefix cannot contain an equals sign or NUL")
+	}
+	store := Store{HostPrefix: hostPrefix, UFW: newUFWPlugin(hostPrefix)}
 	specDir, storeRoot, err := runtimePaths(configuration)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(storeRoot, 0o700); err != nil {
+	store.Root = store.hostPath(storeRoot)
+	if err := rejectSymlinkParents(store.Root); err != nil {
 		return err
 	}
-	if info, err := os.Lstat(storeRoot); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	if err := os.MkdirAll(store.Root, 0o700); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(store.Root); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("backup store must be a directory")
 	}
-	if err := os.Chmod(storeRoot, 0o700); err != nil {
+	if err := os.Chmod(store.Root, 0o700); err != nil {
 		return err
 	}
 	specs, err := LoadSpecs(specDir)
@@ -101,8 +123,8 @@ func Serve(ctx context.Context, configPath string) error {
 		return err
 	}
 	defer infra.Close()
-	runtime := &Runtime{specs: specs, store: Store{Root: storeRoot, UFW: NewUFWPlugin()}, verifier: verifier, validate: validator.New(validator.WithRequiredStructEnabled()), client: infra.Client}
-	runtime.tasks, err = newBackupTaskRunner(storeRoot, runtime)
+	runtime := &Runtime{specs: specs, store: store, log: infra.Logger, verifier: verifier, validate: validator.New(validator.WithRequiredStructEnabled()), client: infra.Client}
+	runtime.tasks, err = newBackupTaskRunner(store.Root, runtime)
 	if err != nil {
 		return err
 	}
@@ -194,6 +216,9 @@ func decodeRequest[T any](runtime *Runtime, envelope messaging.Envelope) (T, err
 	defer cancel()
 	claims, err := authtoken.VerifyLive(validationCtx, runtime.client, runtime.verifier, token)
 	if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementAdministrator) {
+		if runtime.log != nil {
+			runtime.log.Warn("security_audit event=backup_restore_authorization_denied")
+		}
 		return request, fmt.Errorf("administrator authorization required")
 	}
 	return request, nil

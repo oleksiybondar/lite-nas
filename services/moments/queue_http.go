@@ -37,25 +37,17 @@ type queueHTTPController struct {
 	scans *scanManager
 }
 
-// authorizeQueue requires a verified administrator before exposing queue details or controls.
-func (c queueHTTPController) authorizeQueue(input *queueHTTPInput) error {
-	session, err := c.auth.Me(time.Now(), accessToken(input.Authorization, input.AccessToken))
-	if err != nil {
-		return authError(err)
-	}
-	if !roleauth.MatchesRequirement(session.Roles, roleauth.RequirementAdministrator) {
-		return huma.Error403Forbidden("administrator role required")
-	}
-	return nil
-}
-
 // list returns pending and running tasks in the existing browser queue envelope.
 func (c queueHTTPController) list(ctx context.Context, input *queueHTTPInput) (*queueHTTPListOutput, error) {
-	if err := c.authorizeQueue(input); err != nil {
+	user, err := (galleryController{auth: c.auth}).userID(GalleryAuth{
+		Authorization: input.Authorization,
+		AccessToken:   input.AccessToken,
+	})
+	if err != nil {
 		return nil, err
 	}
 	output := &queueHTTPListOutput{}
-	queue, err := c.scans.listQueue(ctx)
+	queue, err := c.scans.listQueue(ctx, user)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("task queue lookup failed")
 	}
@@ -65,15 +57,19 @@ func (c queueHTTPController) list(ctx context.Context, input *queueHTTPInput) (*
 
 // clear removes pending tasks while leaving an active task running.
 func (c queueHTTPController) clear(_ context.Context, input *queueHTTPInput) (*queueHTTPClearOutput, error) {
-	if err := c.authorizeQueue(input); err != nil {
-		return nil, err
+	session, err := c.auth.Me(time.Now(), accessToken(input.Authorization, input.AccessToken))
+	if err != nil {
+		return nil, authError(err)
+	}
+	if !roleauth.MatchesRequirement(session.Roles, roleauth.RequirementAdministrator) {
+		return nil, huma.Error403Forbidden("administrator role required")
 	}
 	output := &queueHTTPClearOutput{}
 	output.Body.Data = c.scans.clearQueue()
 	return output, nil
 }
 
-// mountQueueHTTPRoutes registers administrator-only queue operations on Moments.
+// mountQueueHTTPRoutes registers authenticated reads and administrator-only clearing on Moments.
 func mountQueueHTTPRoutes(api huma.API, auth browserauth.AuthService, scans *scanManager) {
 	queue := taggedAPI(api, "moments-queue")
 	huma.Get(queue, "/api/moments/queue", queueHTTPController{auth: auth, scans: scans}.list)

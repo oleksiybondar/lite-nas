@@ -159,16 +159,39 @@ deploy.systemdManagementServices.installPolkitRules() {
 		/etc/polkit-1/rules.d/60-lite-nas-systemd-control.rules
 }
 
-# Deploy one systemd client container and remove its legacy host policy files.
+# Deploy a host monitoring or system-management container and retire its host policy files.
 deploy.systemdManagementServices.deploy() {
 	local name="$1" source_binary="$2" should_start="${3:-1}"
 	local user="lite-nas-$name"
 	local image="lite-nas/$name:local"
 	local archive config_source unit_source profile profile_file legacy_profile legacy_profile_name
 	local log_file env_file env_prefix rule_source legacy_sudoers supplementary_group_list access_group
+	local legacy_log_file=""
 	local -a supplementary_groups=()
 
 	case "$name" in
+	mount-monitor)
+		archive="${LITE_NAS_MOUNT_MONITOR_IMAGE_ARCHIVE:-}"
+		profile=lite-nas-mount-monitor-container
+		legacy_profile=/etc/apparmor.d/usr.libexec.lite-nas.mount-monitor
+		legacy_profile_name=/usr/libexec/lite-nas/mount-monitor
+		supplementary_groups=(lite-nas)
+		;;
+	service-metrics)
+		archive="${LITE_NAS_SERVICE_METRICS_IMAGE_ARCHIVE:-}"
+		legacy_log_file=/var/lib/lite-nas/service-metrics.log
+		profile=lite-nas-service-metrics-container
+		legacy_profile=/etc/apparmor.d/usr.libexec.lite-nas.service-metrics
+		legacy_profile_name=/usr/libexec/lite-nas/service-metrics
+		supplementary_groups=(lite-nas)
+		;;
+	session-manager)
+		archive="${LITE_NAS_SESSION_MANAGER_IMAGE_ARCHIVE:-}"
+		profile=lite-nas-session-manager-container
+		legacy_profile=/etc/apparmor.d/usr.libexec.lite-nas.session-manager
+		legacy_profile_name=/usr/libexec/lite-nas/session-manager
+		supplementary_groups=(lite-nas)
+		;;
 	system-service-monitor)
 		archive="${LITE_NAS_SYSTEM_SERVICE_MONITOR_IMAGE_ARCHIVE:-}"
 		profile=lite-nas-system-service-monitor-container
@@ -226,7 +249,9 @@ deploy.systemdManagementServices.deploy() {
 		return 1
 	fi
 	deploy.containerizedGoService.removeLegacyProfile "$legacy_profile" "$legacy_profile_name" || return 1
-	deploy.containerizedGoService.removeHostFile "$legacy_sudoers" || return 1
+	if [ "$name" != "mount-monitor" ]; then
+		deploy.containerizedGoService.removeHostFile "$legacy_sudoers" || return 1
+	fi
 	if [ "$name" = "services-manager" ]; then
 		deploy.systemdManagementServices.removeLegacyUnitFileControl || return 1
 	fi
@@ -254,13 +279,18 @@ deploy.systemdManagementServices.deploy() {
 		deploy.systemdManagementServices.initializeWatchdogPolicy || return 1
 	fi
 	case "$name" in
+	session-manager)
+		install -D -o root -g root -m 0644 \
+			"$LITE_NAS_REPO_ROOT/configs/etc/polkit-1/rules.d/60-lite-nas-session-control.rules" \
+			"/etc/polkit-1/rules.d/60-lite-nas-session-control.rules" || return 1
+		;;
 	service-watchdog | services-manager)
 		deploy.systemdManagementServices.installPolkitRules || return 1
 		;;
 	esac
 	deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$name.conf" logging file_path \
 		"/var/log/$name.log" "$log_file" || return 1
-	deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "$log_file" || return 1
+	deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "$log_file" "$legacy_log_file" || return 1
 	deploy.containerizedGoService.installEnvironment \
 		"$user" "$user" "$env_file" "$env_prefix" "$image" "${supplementary_groups[@]}" || return 1
 	deploy.containerizedGoService.installImage "$source_binary" "$image" \

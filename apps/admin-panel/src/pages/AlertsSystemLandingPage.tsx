@@ -1,4 +1,5 @@
 import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage";
+import { buildAlertsPageTitle, buildAlertsRoutePath } from "@helpers/alerts";
 import { useLanguage } from "@lite-nas/language";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
@@ -14,22 +15,28 @@ export const AlertsSystemLandingPage = (): ReactElement => {
     <CategoryLandingPage
       cards={[
         {
-          description: getLabel("admin.landing.systemAlertsUnacknowledged"),
+          description: getLabel("admin.landing.systemAlertsActiveUnacknowledged"),
           icon: <NotificationImportantIcon />,
-          path: "/alerts/system/unacknowledged",
-          title: getLabel("navigation.Unacknowledged alerts"),
+          path: buildAlertsRoutePath("system", "active-unacknowledged"),
+          title: buildAlertsPageTitle("active-unacknowledged", getLabel),
         },
         {
           description: getLabel("admin.landing.systemAlertsActive"),
           icon: <PrivacyTipIcon />,
-          path: "/alerts/system/active",
-          title: getLabel("navigation.Active alerts"),
+          path: buildAlertsRoutePath("system", "active"),
+          title: buildAlertsPageTitle("active", getLabel),
+        },
+        {
+          description: getLabel("admin.landing.systemAlertsUnacknowledged"),
+          icon: <NotificationImportantIcon />,
+          path: buildAlertsRoutePath("system", "unacknowledged"),
+          title: buildAlertsPageTitle("unacknowledged", getLabel),
         },
         {
           description: getLabel("admin.landing.systemAlertsHistory"),
           icon: <TableRowsIcon />,
-          path: "/alerts/system/all",
-          title: getLabel("navigation.All alerts"),
+          path: buildAlertsRoutePath("system", "all"),
+          title: buildAlertsPageTitle("all", getLabel),
         },
       ]}
       overline={getLabel("navigation.Alerts")}

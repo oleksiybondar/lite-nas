@@ -1,15 +1,19 @@
 import { useLanguage } from "@lite-nas/language";
+import { readZfsInventoryPageSize } from "@lite-nas/settings";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import SearchIcon from "@mui/icons-material/Search";
+import SettingsIcon from "@mui/icons-material/Settings";
 import {
-  Box,
-  Button,
-  Card,
-  CardActions,
-  CardContent,
-  LinearProgress,
+  IconButton,
+  InputAdornment,
+  Pagination,
+  Paper,
   Stack,
+  TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { deleteItem } from "./api";
 import type { ZFSItem } from "./schemas";
 import { formatZFSSize } from "./size";
@@ -35,10 +39,7 @@ const getItemStats = (
   getLabel: (key: string) => string,
 ): Array<{ label: string; value: string }> => {
   const optionalStats: Record<ZFSItem["kind"], Array<{ label: string; value: string }>> = {
-    pool: [
-      { label: getLabel("zfs.available"), value: formatZFSSize(item.available) },
-      { label: getLabel("zfs.size"), value: formatZFSSize(item.size) },
-    ],
+    pool: [{ label: getLabel("zfs.size"), value: formatZFSSize(item.size) }],
     dataset: [],
     volume: [
       ...(item.volsize === "-"
@@ -54,7 +55,9 @@ const getItemStats = (
         : [{ label: getLabel("zfs.referenced"), value: formatZFSSize(item.referenced) }],
   };
   return [
-    { label: getLabel("zfs.used"), value: formatZFSSize(item.used) },
+    ...(item.kind === "pool"
+      ? []
+      : [{ label: getLabel("zfs.used"), value: formatZFSSize(item.used) }]),
     ...optionalStats[item.kind],
   ];
 };
@@ -63,7 +66,7 @@ const getItemStats = (
 const ItemStats = ({ item }: { item: ZFSItem }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
-    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2} sx={{ flex: "0 1 auto" }}>
+    <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2}>
       {getItemStats(item, getLabel).map(({ label, value }) => (
         <Typography key={label} variant="body2">
           {label}: {value}
@@ -77,7 +80,7 @@ const ItemStats = ({ item }: { item: ZFSItem }): ReactElement => {
 const ItemMetadata = ({ item }: { item: ZFSItem }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
-    <Stack spacing={0.5} sx={{ flex: "0 1 280px", minWidth: 0 }}>
+    <Stack spacing={0.5} minWidth={0}>
       <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>
         {item.name}
       </Typography>
@@ -91,29 +94,7 @@ const ItemMetadata = ({ item }: { item: ZFSItem }): ReactElement => {
           {getLabel("zfs.health")}: {item.health}
         </Typography>
       )}
-    </Stack>
-  );
-};
-
-/** Shows pool allocation against its total capacity. */
-const PoolUsageBar = ({ item }: { item: ZFSItem }): ReactElement | null => {
-  const { getLabel } = useLanguage();
-  const total = Number(item.size);
-  const used = Number(item.used);
-  const available = Number(item.available);
-  if (![total, used, available].every(Number.isFinite) || total <= 0) return null;
-  const percent = Math.min(100, Math.max(0, (used / total) * 100));
-  return (
-    <Stack spacing={0.5} sx={{ flex: "1 1 220px", minWidth: 0 }}>
-      <LinearProgress
-        variant="determinate"
-        value={percent}
-        aria-label={`${getLabel("zfs.used")}: ${formatZFSSize(item.used)}, ${getLabel("zfs.available")}: ${formatZFSSize(item.available)}`}
-      />
-      <Typography variant="caption">
-        {getLabel("zfs.used")}: {formatZFSSize(item.used)} / {formatZFSSize(item.size)} ·{" "}
-        {getLabel("zfs.available")}: {formatZFSSize(item.available)}
-      </Typography>
+      <ItemStats item={item} />
     </Stack>
   );
 };
@@ -130,44 +111,114 @@ const InventoryCard = ({
 }): ReactElement => {
   const { getLabel } = useLanguage();
   return (
-    <Card
+    <Paper
+      variant="outlined"
       data-test-class="zfs-item"
       data-test-name={item.name}
       sx={{
-        display: "flex",
+        p: 2,
+        display: "grid",
+        gridTemplateColumns: {
+          xs: "minmax(0, 1fr) auto",
+          md: "minmax(0, 280px) minmax(0, 1fr) auto",
+        },
         alignItems: "center",
-        flexDirection: { xs: "column", md: "row" },
+        gap: 1.5,
       }}
     >
-      <CardContent
-        sx={{
-          display: "flex",
-          flex: "1 1 auto",
-          minWidth: 0,
-          alignItems: { xs: "stretch", md: "center" },
-          flexDirection: { xs: "column", md: "row" },
-          gap: 2,
-          "&:last-child": { pb: 2 },
-        }}
+      <ItemMetadata item={item} />
+      {item.kind !== "snapshot" && <ZFSUsageChart item={item} />}
+      <Stack
+        direction="row"
+        spacing={0.5}
+        sx={{ gridColumn: { xs: 2, md: 3 }, gridRow: 1, justifySelf: "end" }}
       >
-        <ItemMetadata item={item} />
-        {item.kind === "pool" && <PoolUsageBar item={item} />}
-        <ItemStats item={item} />
-        {(item.kind === "dataset" || item.kind === "volume") && <ZFSUsageChart item={item} />}
-      </CardContent>
-      <CardActions sx={{ flexShrink: 0, alignSelf: { xs: "stretch", md: "center" } }}>
         {item.kind !== "snapshot" && (
-          <Button onClick={() => onSettings(item)}>{getLabel("zfs.settings")}</Button>
+          <Tooltip title={getLabel("zfs.settings")}>
+            <IconButton
+              aria-label={`${getLabel("zfs.settings")} ${item.name}`}
+              onClick={() => onSettings(item)}
+            >
+              <SettingsIcon />
+            </IconButton>
+          </Tooltip>
         )}
-        <Button color="error" onClick={() => void remove(item)}>
-          {getLabel("zfs.delete")}
-        </Button>
-      </CardActions>
-    </Card>
+        <Tooltip title={getLabel("zfs.delete")}>
+          <IconButton
+            aria-label={`${getLabel("zfs.delete")} ${item.name}`}
+            color="error"
+            onClick={() => void remove(item)}
+          >
+            <DeleteOutlineIcon />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+    </Paper>
   );
 };
 
-/** Shows objects for the current ZFS view and handles confirmed deletion. */
+/** Filters the loaded list and selects a page of matching items. */
+const InventoryControls = ({
+  search,
+  onSearch,
+  page,
+  pageCount,
+  onPageChange,
+}: {
+  search: string;
+  onSearch: (value: string) => void;
+  page: number;
+  pageCount: number;
+  onPageChange: (page: number) => void;
+}): ReactElement => {
+  const { getLabel } = useLanguage();
+  return (
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      alignItems={{ xs: "flex-start", sm: "center" }}
+      justifyContent="space-between"
+      gap={1.5}
+    >
+      <TextField
+        data-testid="zfs-inventory-search"
+        label={getLabel("zfs.search")}
+        onChange={(event) => onSearch(event.target.value)}
+        size="small"
+        type="search"
+        value={search}
+        sx={{ width: "100%", maxWidth: 480 }}
+        slotProps={{
+          input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon />
+              </InputAdornment>
+            ),
+          },
+        }}
+      />
+      {pageCount > 1 && (
+        <Pagination
+          aria-label={getLabel("zfs.pagination")}
+          count={pageCount}
+          data-testid="zfs-inventory-pagination"
+          getItemAriaLabel={(type, itemPage) => {
+            if (itemPage === null) return "";
+            if (type === "page")
+              return getLabel("zfs.goToPage").replace("{page}", String(itemPage));
+            return getLabel(`zfs.pageAction.${type}`);
+          }}
+          onChange={(_, nextPage) => onPageChange(nextPage)}
+          page={page}
+          size="small"
+          siblingCount={0}
+        />
+      )}
+    </Stack>
+  );
+};
+
+/** Filters objects in the current ZFS view and handles confirmed deletion. */
 export const ZFSInventory = ({
   items,
   kind,
@@ -177,9 +228,25 @@ export const ZFSInventory = ({
   onSettings,
 }: InventoryProps): ReactElement => {
   const { getLabel } = useLanguage();
+  const [search, setSearch] = useState("");
+  const [requestedPage, setPage] = useState(1);
+  const [pageSize] = useState(readZfsInventoryPageSize);
+  const query = search.trim().toLowerCase();
   const visible = items.filter(
-    (item) => item.kind === kind && (kind !== "dataset" || item.name.includes("/")),
+    (item) =>
+      item.kind === kind &&
+      (kind !== "dataset" || item.name.includes("/")) &&
+      item.name.toLowerCase().includes(query),
   );
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  const firstIndex = (page - 1) * pageSize;
+  const pageItems = visible.slice(firstIndex, firstIndex + pageSize);
+
+  useEffect(() => {
+    setPage((currentPage) => Math.min(currentPage, pageCount));
+  }, [pageCount]);
+
   const remove = async (item: ZFSItem) => {
     const confirmation = deleteConfirmation(item, getLabel);
     if (!window.confirm(`${confirmation} ${item.name}?`)) return;
@@ -191,19 +258,23 @@ export const ZFSInventory = ({
     }
   };
   return (
-    <>
-      {!loading && visible.length === 0 && <Typography>{getLabel("zfs.empty")}</Typography>}
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2,
-          gridTemplateColumns: "minmax(0, 1fr)",
+    <Stack spacing={1.5}>
+      <InventoryControls
+        search={search}
+        onSearch={(value) => {
+          setSearch(value);
+          setPage(1);
         }}
-      >
-        {visible.map((item) => (
-          <InventoryCard key={item.name} item={item} remove={remove} onSettings={onSettings} />
-        ))}
-      </Box>
-    </>
+        page={page}
+        pageCount={pageCount}
+        onPageChange={setPage}
+      />
+      {!loading && visible.length === 0 && (
+        <Typography role="status">{getLabel(query ? "zfs.noMatches" : "zfs.empty")}</Typography>
+      )}
+      {pageItems.map((item) => (
+        <InventoryCard key={item.name} item={item} remove={remove} onSettings={onSettings} />
+      ))}
+    </Stack>
   );
 };

@@ -89,6 +89,38 @@ func TestOperatorReadRoutesHideSystemPaths(t *testing.T) {
 	}
 }
 
+// TestRecursiveListingKeepsReadableSiblings covers the accessible-tree listing contract.
+func TestRecursiveListingKeepsReadableSiblings(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires a non-root File Service process")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "private"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "service.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := mustService(t, root, authorizedRequests(new(int), "sudo"))
+	request := httptest.NewRequest(http.MethodGet, "/ls"+root+"?recursive&files-only", nil)
+	request.AddCookie(&http.Cookie{Name: "lite-nas-at", Value: "token"})
+	response := httptest.NewRecorder()
+
+	service.ServeHTTP(response, request)
+
+	var entries []listingEntry
+	if err := json.Unmarshal(response.Body.Bytes(), &entries); err != nil {
+		t.Fatalf("decode listing with status %d: %v", response.Code, err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+	}
+	if !slices.Equal(names, []string{"service.log"}) {
+		t.Fatalf("listed names = %v, want [service.log]", names)
+	}
+}
+
 // TestAdministratorRootListingKeepsSystemPaths covers file-service-svc/FR-008.
 func TestAdministratorRootListingKeepsSystemPaths(t *testing.T) {
 	service := mustService(t, t.TempDir(), authorizedRequests(new(int), "sudo"))

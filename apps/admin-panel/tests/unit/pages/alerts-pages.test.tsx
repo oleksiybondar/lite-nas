@@ -64,12 +64,22 @@ describe("AlertsLandingPage", () => {
 describe("alerts domain landing pages", () => {
   test.each([
     {
-      cardNames: ["Unacknowledged alerts", "Active alerts", "All alerts"],
+      cardNames: [
+        "Active and unacknowledged alerts",
+        "Active alerts",
+        "Unacknowledged alerts",
+        "All alerts",
+      ],
       page: <AlertsSystemLandingPage />,
       title: "System",
     },
     {
-      cardNames: ["Unacknowledged alerts", "Active alerts", "All alerts"],
+      cardNames: [
+        "Active and unacknowledged alerts",
+        "Active alerts",
+        "Unacknowledged alerts",
+        "All alerts",
+      ],
       page: <AlertsSecurityLandingPage />,
       title: "Security",
     },
@@ -88,9 +98,9 @@ describe("alerts domain landing pages", () => {
       </TestMemoryRouter>,
     );
 
-    expect(screen.getByRole("link", { name: /Unacknowledged alerts/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /^Active and unacknowledged alerts/ })).toHaveAttribute(
       "href",
-      "/alerts/system/unacknowledged",
+      "/alerts/system/active-unacknowledged",
     );
   });
 
@@ -149,9 +159,9 @@ describe("AlertsDashboardPage", () => {
 
 const alertRouteCases = [
   {
-    category: "unacknowledged" as const,
+    category: "active-unacknowledged" as const,
     domain: "system" as const,
-    heading: "Unacknowledged alerts",
+    heading: "Active and unacknowledged alerts",
     label: "System",
   },
   {

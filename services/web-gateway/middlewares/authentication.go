@@ -11,6 +11,7 @@ import (
 
 	"lite-nas/shared/authtoken"
 	"lite-nas/shared/httpcookie"
+	"lite-nas/shared/logger"
 )
 
 type (
@@ -32,6 +33,7 @@ type AuthenticationOptions struct {
 	RefreshCookieName string
 	CookieDomain      string
 	Verifier          AccessTokenVerifier
+	Logger            logger.Logger
 }
 
 type authenticationFailure string
@@ -62,6 +64,9 @@ func ExtractAuthentication(options AuthenticationOptions) func(huma.Context, fun
 
 		claims, err := options.Verifier.Verify(token)
 		if err != nil {
+			if options.Logger != nil && !authtoken.IsExpiredError(err) {
+				options.Logger.Warn("security_audit event=invalid_access_token")
+			}
 			next(withAuthenticationFailure(ctx, err))
 			return
 		}

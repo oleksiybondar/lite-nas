@@ -1,30 +1,53 @@
 [Unit]
-Description=LiteNAS login sessions manager
+Description=LiteNAS Session Manager
 AssertSecurity=apparmor
-After=network-online.target nats-server.service systemd-logind.service lite-nas-before-startup.service
-Requires=nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service systemd-logind.service lite-nas-before-startup.service
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=lite-nas-session-manager
-Group=lite-nas-session-manager
-ExecStart=/usr/libexec/lite-nas/session-manager
-AppArmorProfile=/usr/libexec/lite-nas/session-manager
+EnvironmentFile=/etc/lite-nas/session-manager.env
+# The writable application log feeds host logrotate and Log Analysis.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-session-manager \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --security-opt=no-new-privileges \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-session-manager-container \
+    --user=${SESSION_MANAGER_UID}:${SESSION_MANAGER_GID} \
+    --group-add=${SESSION_MANAGER_LITE_NAS_GID} \
+    --volume /etc/lite-nas/session-manager.conf:/etc/lite-nas/session-manager.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-session-manager:/etc/lite-nas/certificates/transport/lite-nas-session-manager:ro \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --volume /run/systemd/system:/run/systemd/system:ro \
+    --mount type=bind,src=/run/dbus/system_bus_socket,dst=/run/dbus/system_bus_socket,readonly \
+    --volume /var/log/lite-nas/session-manager.log:/var/log/session-manager.log:rw \
+    ${SESSION_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-session-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-session-manager
 Restart=on-failure
 RestartSec=5s
-# sudo needs its setuid transition; the capability set remains limited below.
-NoNewPrivileges=no
+WorkingDirectory=/
+NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
+ProtectControlGroups=yes
 ProtectHome=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
-ProtectSystem=strict
-ProtectControlGroups=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelTunables=yes
 ProtectProc=invisible
+ProtectSystem=strict
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
@@ -34,11 +57,10 @@ IPAddressAllow=::1
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadWritePaths=/var/log/lite-nas/session-manager.log -/run/sudo -/var/lib/sudo -/var/db/sudo
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

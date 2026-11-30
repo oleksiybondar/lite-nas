@@ -10,7 +10,8 @@ profile lite-nas-file-service flags=(attach_disconnected,mediate_deleted) {
   capability setgid,
   capability setuid,
 
-  /usr/libexec/lite-nas/file-service mr,
+  /sbin/docker-init ix,
+  /usr/libexec/lite-nas/file-service mrix,
   /etc/lite-nas/file-service.conf r,
   /etc/lite-nas/certificates/transport/root-ca.crt r,
   /etc/lite-nas/certificates/transport/lite-nas-file-service/** r,

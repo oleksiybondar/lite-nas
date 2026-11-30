@@ -50,6 +50,7 @@ async function refreshOperations(options: {
     setQueue(await loadMomentsQueue());
     setQueueLoadingFailed(false);
   } catch {
+    setQueue(emptyQueue);
     setQueueLoadingFailed(true);
   }
 }

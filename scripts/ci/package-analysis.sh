@@ -87,9 +87,8 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-log-analysis.service "$systemd_root/etc/systemd/system/lite-nas-log-analysis.service"
 	cp configs/etc/systemd/system/lite-nas-network-security.service "$systemd_root/etc/systemd/system/lite-nas-network-security.service"
 	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
-	cp configs/etc/systemd/system/lite-nas-log-analysis.socket "$systemd_root/etc/systemd/system/lite-nas-log-analysis.socket"
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics service-metrics web-gateway backup-restore system-logging-manager security-logging-manager system-email-notifier security-email-notifier resources-monitor mount-monitor session-manager journal-manager log-analysis operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics system-logging-manager security-logging-manager system-email-notifier security-email-notifier log-analysis operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -125,14 +124,11 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 (
 	profile_cache="$(mktemp -d)"
 	trap 'rm -rf "$profile_cache"' EXIT
-	for manager in session-manager journal-manager; do
-		apparmor_parser -Q -W -L "$profile_cache" \
-			-I configs/etc/apparmor.d -I /etc/apparmor.d \
-			"configs/etc/apparmor.d/usr.libexec.lite-nas.$manager"
-	done
 	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
 		lite-nas-system-service-monitor-container lite-nas-service-watchdog-container \
-		lite-nas-services-manager-container; do
+		lite-nas-services-manager-container lite-nas-service-metrics-container \
+		lite-nas-session-manager-container lite-nas-mount-monitor-container lite-nas-journal-manager \
+		lite-nas-backup-restore-container; do
 		apparmor_parser -Q -W -L "$profile_cache" \
 			-I configs/etc/apparmor.d -I /etc/apparmor.d \
 			"configs/etc/apparmor.d/$profile"
@@ -249,7 +245,6 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 		lite-nas-log-analysis.service \
 		lite-nas-network-security.service \
 		lite-nas-operational-safety-automation.service \
-		lite-nas-log-analysis.socket \
 		lite-nas-web-gateway.service \
 		lite-nas-file-service.service \
 		lite-nas-stream-service.service

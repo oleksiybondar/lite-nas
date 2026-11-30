@@ -227,6 +227,56 @@ fi
 if [ -f "$target_dir/lite-nas/before-startup.sh" ]; then
 	cp -p "$target_dir/lite-nas/before-startup.sh" "$before_startup_saved/before-startup.sh"
 fi
+# Migrate exact retired selections after preserving locally edited backup recipes.
+# Retain the paths as optional so existing snapshots can still be read.
+migrate_retired_backup_selection() {
+	local spec="$1" retired="$2" temporary_spec
+	shift 2
+	[ -f "$spec" ] || return 0
+	temporary_spec="$(mktemp "${spec}.XXXXXX")" || return 1
+	if ! awk -v retired="$retired" '
+		function flush(    i) {
+			for (i = 1; i <= count; i++) {
+				if (selected && i == optional) print "optional=true"
+				else print lines[i]
+			}
+			if (selected && !optional) print "optional=true"
+			count = selected = optional = 0
+		}
+		/^[[:space:]]*\[/ { flush() }
+		{
+			lines[++count] = $0
+			key = $0
+			sub(/^[[:space:]]*/, "", key)
+			sub(/[[:space:]]*=[[:space:]]*/, "=", key)
+			sub(/[[:space:]]*$/, "", key)
+			if (key == "path=" retired) selected = 1
+			if (key ~ /^optional=/) optional = count
+		}
+		END { flush() }
+	' "$spec" >"$temporary_spec"; then
+		rm -f -- "$temporary_spec"
+		return 1
+	fi
+	local section path
+	while [ "$#" -gt 0 ]; do
+		section="$1" path="$2"
+		shift 2
+		if ! grep -Fxq "path=$path" "$temporary_spec"; then
+			printf '\n[file.%s]\npath=%s\noptional=true\n' "$section" "$path" >>"$temporary_spec" || return 1
+		fi
+	done
+	if cmp -s -- "$spec" "$temporary_spec"; then
+		rm -f -- "$temporary_spec"
+		return
+	fi
+	if ! cp --attributes-only --preserve=mode,ownership,xattr -- "$spec" "$temporary_spec" ||
+		! mv -f -- "$temporary_spec" "$spec"; then
+		rm -f -- "$temporary_spec"
+		return 1
+	fi
+}
+
 old_moments_link=/usr/share/lite-nas/nginx/moments.conf
 if [ "$target_dir" = "/etc" ] && [ -L "$old_moments_link" ] && [ "$(readlink "$old_moments_link")" = "/usr/share/lite-nas/moments/nginx/moments.conf" ]; then
 	rm -f "$old_moments_link"
@@ -264,6 +314,12 @@ if [ -d "$backup_specs_saved/backup.d" ]; then
 	cp -a "$backup_specs_saved/backup.d" "$target_dir/lite-nas/"
 fi
 migrate_redundant_postfix_backup_selection
+migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.antivirus \
+	antivirus-container /etc/apparmor.d/usr.libexec.lite-nas.antivirus-container \
+	antivirus-updater /etc/apparmor.d/usr.libexec.lite-nas.antivirus-updater
+migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/systemd.conf" \
+	/etc/systemd/system/lite-nas-log-analysis.socket
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is
 # also copied from the saved local backup.d tree above. Remove it after all
 # config copies so package upgrades and later deployments cannot restore it.

@@ -13,6 +13,8 @@ import type {
 } from "./types";
 
 type ValueLineChartSvgProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * X-axis labels positioned against the full chart capacity scale.
    */
@@ -215,6 +217,7 @@ export const ValueLineChartSvg = ({
   stamps,
   valuesByKey,
   yAxisLabels,
+  fillHeight,
 }: ValueLineChartSvgProps): ReactElement => {
   const gradientId = useId().replaceAll(":", "");
   const maxValue = yAxisLabels[0]?.value ?? 1;
@@ -223,6 +226,7 @@ export const ValueLineChartSvg = ({
     <ChartSvgContainer
       ariaLabel="Value line chart"
       capacity={capacity}
+      fillHeight={fillHeight}
       frame={valueLineChartFrame}
       length={stamps.length}
       testId="value-line-chart"

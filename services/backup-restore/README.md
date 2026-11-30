@@ -1,15 +1,15 @@
 # Backup and restore
 
-The root-run service owns selected host files and `/var/lib/lite-nas/backup`.
-The CLI sends authenticated NATS requests; it does not read source files or
-archives. File Service is not used.
+The service runs in Docker and manages selected host files and
+`/var/lib/lite-nas/backup`. The host CLI sends authenticated NATS requests.
 
 ## Install locally
 
 Run `sudo ./scripts/deploy-backup-restore.sh` from the repository root. The
-script builds both binaries, deploys configuration and the NATS ACL, rotates
-missing transport certificates, loads AppArmor policy, and
-starts the service. It has not been run on a live LiteNAS host in this change.
+script builds the service image and the host CLI, deploys configuration and the
+NATS ACL, rotates missing certificates, loads the container AppArmor profile,
+and starts the service. On a cross-host restore, rerun deployment to regenerate
+`/etc/lite-nas/backup-restore.env` before starting the service.
 
 Packaged specs cover the LiteNAS service and CLI configuration files plus
 repository-managed NATS configuration and server certificates, LiteNAS transport,
@@ -95,18 +95,36 @@ optional=true
 
 `[file.*]` selects one file or symlink. `[directory.*]` selects the entire
 directory tree. Paths must be clean absolute paths. A symlink snapshot includes
-its chain and final regular file, including targets outside `/etc`.
+its chain and final regular file when the target is accessible. The packaged
+ALSA `blacklist-oss.conf` link is saved and restored on its own. Its target stays
+managed by the host package. Postfix backup and diff skip runtime sockets and
+FIFOs in the Postfix spool. Replace restore
+preserves those endpoints.
 `optional=true` permits a missing selected path; at least one selected path
 must exist to create a version. An optional path absent from a snapshot is
 left alone during restore, including replace mode.
 
-Custom paths also need a systemd drop-in extending `ReadWritePaths` for restore
-destinations and matching rules in the local AppArmor include
-`/etc/apparmor.d/local/usr.libexec.lite-nas.backup-restore`. Permit temporary
-`.restore-*` siblings where file replacement occurs. Restart the service after
-changing specs or confinement rules; specs load only at startup. Keep the
-backup store out of selected directories. Paths under `/home` also require a
-deliberate `ProtectHome` override in the systemd drop-in.
+The `host_prefix` key in `[backup]` maps live paths to the Docker bind targets.
+It defaults to `/mnt/host` in the image and `/` when run directly on the host.
+Specs, archive members, and API responses continue to use host path names.
+The service reads its configuration, recipes, and its own TLS material from
+read-only mounts at their usual paths under `/etc/lite-nas`. It reads and
+restores snapshot targets, including the recipe files stored in snapshots,
+through the prefixed host mounts. Restart the container to load restored
+configuration and recipes.
+
+Deployment records the host root UID and primary GID in `backup-restore.env`.
+Docker uses those numeric IDs in the host user namespace with no supplemental
+groups. Root and the listed capabilities let restore recreate file ownership
+and apply UFW policy. The service's own recipe covers its configuration,
+unit, identity file, AppArmor profile, Log Analysis rule, and lock setup.
+
+For custom backup targets, add any necessary Docker bind mounts under the
+configured host prefix and allow the paths in
+`/etc/apparmor.d/local/lite-nas-backup-restore-container`. Mount parent directories
+for file restores so the service can create temporary `.restore-*` siblings and
+rename them into place. Restart the service after changing specs or confinement
+rules. Keep the backup store outside selected directories.
 
 ## CLI
 

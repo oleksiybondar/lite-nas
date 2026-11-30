@@ -12,6 +12,9 @@ implementations and tests are the evidence for the current behavior.
 - **security-monitoring/FR-002 — Mount lifecycle:** Detect mount changes from
   mountinfo snapshots, publish typed lifecycle events, and create or normalize
   informational system alerts using readable `sysmnt` counter IDs.
+  The container reopens a read-only bind of the host PID 1 mount table on
+  each poll. The application log is its only writable bind mount and supplies
+  records to host logrotate and Log Analysis.
 - **security-monitoring/FR-003 — Antivirus:** Consume validated mount events,
   scan eligible host mounts with ClamAV through the configured host filesystem
   prefix, and publish security alerts for detections using readable `secav`

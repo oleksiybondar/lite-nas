@@ -3,6 +3,8 @@
  * The component is visual-only and does not own card titles or summaries.
  */
 export type PercentGradientChartProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * Maximum number of values represented by the fixed X scale.
    */

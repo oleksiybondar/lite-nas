@@ -5,6 +5,7 @@ import type { ZFSItem } from "./schemas";
 import { formatZFSSize, getZFSUsageSegments, type ZFSUsageKey, type ZFSUsageSegment } from "./size";
 
 const segmentColors: Record<ZFSUsageKey, string> = {
+  used: "error.main",
   usedByDataset: "error.main",
   usedByChildren: "warning.main",
   usedBySnapshots: "info.main",
@@ -81,14 +82,17 @@ const UsageLegend = ({ segments }: { segments: ZFSUsageSegment[] }): ReactElemen
   );
 };
 
-/** Shows the dataset, child, snapshot, and available-space proportions. */
+/** Shows pool allocation or dataset and volume usage in a shared bar and legend. */
 export const ZFSUsageChart = ({ item }: { item: ZFSItem }): ReactElement | null => {
   const { getLabel } = useLanguage();
   const segments = getZFSUsageSegments(item);
   if (segments.length === 0) return null;
   const total = segments.reduce((sum, segment) => sum + segment.bytes, 0);
   return (
-    <Stack spacing={0.75} sx={{ flex: "1 1 280px", minWidth: 0 }}>
+    <Stack
+      spacing={0.75}
+      sx={{ gridColumn: { xs: "1 / -1", md: 2 }, gridRow: { xs: 2, md: 1 }, minWidth: 0 }}
+    >
       <UsageBar
         segments={segments}
         total={total}

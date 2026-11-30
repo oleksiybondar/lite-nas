@@ -882,12 +882,15 @@ for containerized_service in litenas-integrity usb-manager journal-manager; do
 done
 
 for containerized_service in \
+	backup-restore \
 	rbac-service \
 	system-email-notifier \
 	security-email-notifier \
 	system-logging-manager \
 	security-logging-manager \
 	system-metrics \
+	web-gateway \
+	resources-monitor \
 	network-metrics \
 	process-metrics \
 	disk-metrics \
@@ -895,6 +898,9 @@ for containerized_service in \
 	stream-service \
 	log-analysis \
 	network-security \
+	mount-monitor \
+	service-metrics \
+	session-manager \
 	system-service-monitor \
 	service-watchdog \
 	services-manager; do
@@ -1004,8 +1010,6 @@ install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/rotate-user-password.sh" \
 install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/runtime/sensor-monitor-container.sh" \
 	"$package_root/usr/libexec/lite-nas/sensor-monitor-container"
 install -D -m 0644 -- "$auth_service_image_archive_path" "$package_root/usr/libexec/lite-nas/auth-service-image.tar"
-install -D -m 0755 "$service_metrics_binary_path" \
-	"$package_root/usr/libexec/lite-nas/service-metrics"
 install -D -m 0755 "$system_logging_manager_cli_binary_path" \
 	"$package_root/usr/libexec/lite-nas/system-logging-manager-cli"
 install -D -m 0755 "$security_logging_manager_cli_binary_path" \
@@ -1035,10 +1039,6 @@ ln -sfn /usr/libexec/lite-nas/zfs-metrics-cli \
 	"$package_root/usr/bin/zfs-metrics-cli"
 ln -sfn /usr/libexec/lite-nas/scripts/rotate-user-password.sh \
 	"$package_root/usr/bin/lite-nas-rotate-password"
-install -D -m 0755 "$web_gateway_binary_path" \
-	"$package_root/usr/libexec/lite-nas/web-gateway"
-install -D -m 0755 "$backup_restore_binary_path" \
-	"$package_root/usr/libexec/lite-nas/backup-restore"
 install -D -m 0755 "$backup_restore_cli_binary_path" \
 	"$package_root/usr/libexec/lite-nas/backup-restore-cli"
 ln -sfn /usr/libexec/lite-nas/backup-restore-cli \
@@ -1057,9 +1057,6 @@ printf '%s\n' "$(moments.imageTag "$package_version" captions)" >"$package_root/
 printf '%s\n' "$(moments.imageTag "$package_version" vectors)" >"$package_root/usr/libexec/lite-nas/moments-vectors-image-tag"
 printf '%s\n' "$(moments.imageTag "$package_version" translate)" >"$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
 chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root/usr/libexec/lite-nas/moments-media-processor-image-tag" "$package_root/usr/libexec/lite-nas/moments-captions-image-tag" "$package_root/usr/libexec/lite-nas/moments-vectors-image-tag" "$package_root/usr/libexec/lite-nas/moments-translate-image-tag"
-install -D -m 0755 "$resources_monitor_binary_path" \
-	"$package_root/usr/libexec/lite-nas/resources-monitor"
-install -D -m 0755 "$mount_monitor_binary_path" "$package_root/usr/libexec/lite-nas/mount-monitor"
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
@@ -1071,18 +1068,24 @@ for containerized_service in litenas-integrity usb-manager journal-manager; do
 		"$package_root/usr/libexec/lite-nas/${containerized_service}-image.tar"
 done
 for containerized_service in \
+	backup-restore \
 	rbac-service \
 	system-email-notifier \
 	security-email-notifier \
 	system-logging-manager \
 	security-logging-manager \
 	system-metrics \
+	web-gateway \
+	resources-monitor \
 	network-metrics \
 	process-metrics \
 	disk-metrics \
 	sensor-monitor \
 	log-analysis \
 	network-security \
+	mount-monitor \
+	service-metrics \
+	session-manager \
 	system-service-monitor \
 	service-watchdog \
 	services-manager; do
@@ -1095,7 +1098,6 @@ install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libex
 install -D -m 0644 -- "$zfs_metrics_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-metrics-image.tar"
 install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/lite-nas/users-manager"
 install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/users-manager-image.tar"
-install -D -m 0755 "$session_manager_binary_path" "$package_root/usr/libexec/lite-nas/session-manager"
 install -D -m 0755 "$security_automation_binary_path" "$package_root/usr/libexec/lite-nas/security-automation"
 install -D -m 0755 "$operational_safety_automation_binary_path" "$package_root/usr/libexec/lite-nas/operational-safety-automation"
 install -D -m 0755 "$security_automation_cli_binary_path" "$package_root/usr/libexec/lite-nas/security-automation-cli"
@@ -1128,12 +1130,8 @@ find "$package_root/usr" -type d -exec chmod 0755 {} +
 find "$package_root/usr" -type f -exec chmod 0644 {} +
 # Keep executable mode on real binaries and scripts only; the usr/bin entries are symlinks.
 chmod 0755 \
-	"$package_root/usr/libexec/lite-nas/service-metrics" \
-	"$package_root/usr/libexec/lite-nas/resources-monitor" \
-	"$package_root/usr/libexec/lite-nas/mount-monitor" \
 	"$package_root/usr/libexec/lite-nas/zfs-manager" \
 	"$package_root/usr/libexec/lite-nas/users-manager" \
-	"$package_root/usr/libexec/lite-nas/session-manager" \
 	"$package_root/usr/libexec/lite-nas/security-automation" \
 	"$package_root/usr/libexec/lite-nas/operational-safety-automation" \
 	"$package_root/usr/libexec/lite-nas/security-automation-cli" \
@@ -1142,8 +1140,6 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/system-metrics-cli" \
 	"$package_root/usr/libexec/lite-nas/network-metrics-cli" \
 	"$package_root/usr/libexec/lite-nas/zfs-metrics-cli" \
-	"$package_root/usr/libexec/lite-nas/web-gateway" \
-	"$package_root/usr/libexec/lite-nas/backup-restore" \
 	"$package_root/usr/libexec/lite-nas/backup-restore-cli" \
 	"$package_root/usr/libexec/lite-nas/sensor-monitor-container" \
 	"$package_root/usr/libexec/lite-nas/scripts/deploy-configs.sh" \

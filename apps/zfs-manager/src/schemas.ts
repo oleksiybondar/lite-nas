@@ -41,10 +41,14 @@ const validNameText = (name: string): boolean =>
 const validPathParts = (parts: string[]): boolean =>
   poolName.test(parts[0]) && parts.slice(1).every((part) => componentName.test(part));
 
-/** Checks a snapshot operand and its parent dataset path. */
+/** Accepts a root dataset name or a nested dataset or volume path for a snapshot. */
+export const validSnapshotSource = (name: string): boolean =>
+  validName("pool", name) || validName("dataset", name);
+
+/** Checks a snapshot operand and its source path. */
 const validSnapshotName = (name: string): boolean => {
   const parts = name.split("@");
-  return parts.length === 2 && componentName.test(parts[1]) && validName("dataset", parts[0]);
+  return parts.length === 2 && componentName.test(parts[1]) && validSnapshotSource(parts[0]);
 };
 
 /** Checks pool layout against the number and uniqueness of selected devices. */

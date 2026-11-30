@@ -18,7 +18,7 @@ export const AccountsGroupsTable = ({
         <TableHead>
           <TableRow>
             <TableCell>{getLabel("accounts.name")}</TableCell>
-            <TableCell>GID</TableCell>
+            <TableCell sx={{ color: "warning.main" }}>GID</TableCell>
             <TableCell>{getLabel("accounts.members")}</TableCell>
           </TableRow>
         </TableHead>
@@ -29,8 +29,8 @@ export const AccountsGroupsTable = ({
               data-test-class="accounts-group-row"
               data-test-name={group.name}
             >
-              <TableCell>{group.name}</TableCell>
-              <TableCell>{group.gid}</TableCell>
+              <TableCell sx={{ color: "primary.main" }}>{group.name}</TableCell>
+              <TableCell sx={{ color: "warning.main" }}>{group.gid}</TableCell>
               <TableCell>{group.members.join(", ")}</TableCell>
             </TableRow>
           ))}

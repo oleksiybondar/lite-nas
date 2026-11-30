@@ -17,6 +17,7 @@ export const SystemDashboardWidget = ({
   if (kind === "cpu-cores")
     return (
       <PercentGradientMultiChart
+        fillHeight
         capacity={maxRecords}
         stamps={metrics.perCoreCpuSeries.stamps}
         valuesByKey={metrics.perCoreCpuSeries.valuesByKey}
@@ -24,6 +25,11 @@ export const SystemDashboardWidget = ({
     );
   const series = kind === "cpu" ? metrics.totalCpuSeries : metrics.ramSeries;
   return (
-    <PercentGradientChart capacity={maxRecords} stamps={series.stamps} values={series.values} />
+    <PercentGradientChart
+      fillHeight
+      capacity={maxRecords}
+      stamps={series.stamps}
+      values={series.values}
+    />
   );
 };

@@ -10,7 +10,7 @@ import (
 	"lite-nas/services/web-gateway/services"
 )
 
-// MomentsQueueController adapts administrator HTTP requests to Moments queue RPCs.
+// MomentsQueueController adapts authenticated HTTP requests to Moments queue RPCs.
 type MomentsQueueController struct{ service services.MomentsQueueService }
 
 // NewMomentsQueueController binds the gateway Moments queue service.

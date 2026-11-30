@@ -1,4 +1,5 @@
 import type { RbacContextValue } from "@dto/rbac/rbac";
+import { alertCategoryTitles } from "@helpers/alerts";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import BackupRoundedIcon from "@mui/icons-material/BackupRounded";
 import CoronavirusIcon from "@mui/icons-material/Coronavirus";
@@ -274,18 +275,23 @@ const buildAlertStatusNavigationItems = (domainPath: string): AppNavigationItem[
   return [
     {
       icon: <NotificationImportantIcon />,
-      path: `${domainPath}/unacknowledged`,
-      title: "Unacknowledged alerts",
+      path: `${domainPath}/active-unacknowledged`,
+      title: alertCategoryTitles["active-unacknowledged"],
     },
     {
       icon: <PrivacyTipIcon />,
       path: `${domainPath}/active`,
-      title: "Active alerts",
+      title: alertCategoryTitles.active,
+    },
+    {
+      icon: <NotificationImportantIcon />,
+      path: `${domainPath}/unacknowledged`,
+      title: alertCategoryTitles.unacknowledged,
     },
     {
       icon: <TableRowsIcon />,
       path: `${domainPath}/all`,
-      title: "All alerts",
+      title: alertCategoryTitles.all,
     },
   ];
 };
@@ -469,9 +475,24 @@ export const preferencesNavigationItems: AppNavigationItem[] = [
         title: "Theme",
       },
       {
+        icon: <TableRowsIcon />,
+        path: "/preferences/application/logging",
+        title: "Logging",
+      },
+      {
         icon: <MonitorHeartRoundedIcon />,
         path: "/preferences/application/monitoring",
         title: "Monitoring",
+      },
+      {
+        icon: <StorageRoundedIcon />,
+        path: "/preferences/application/zfs",
+        title: "ZFS",
+      },
+      {
+        icon: <AppsRoundedIcon />,
+        path: "/preferences/application/containers",
+        title: "Containers",
       },
     ],
     icon: <SettingsRoundedIcon />,

@@ -4,6 +4,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import { Box, Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
+import { DockerInventoryList } from "./DockerInventoryList";
 import type { DockerContainer } from "./schemas";
 
 /** Props for the container inventory and its fixed actions. */
@@ -15,14 +16,14 @@ type Props = {
 
 /** Renders container cards with state, Docker-reported uptime, and valid actions. */
 export const DockerContainerList = ({ containers, busy, action }: Props): ReactElement => {
-  const { getLabel } = useLanguage();
   return (
-    <Stack spacing={1.5} data-testid="docker-container-list">
-      {containers.length === 0 && <Typography>{getLabel("docker.noContainers")}</Typography>}
-      {containers.map((container) => (
+    <DockerInventoryList
+      items={containers}
+      view="containers"
+      renderItem={(container) => (
         <ContainerCard key={container.id} container={container} busy={busy} action={action} />
-      ))}
-    </Stack>
+      )}
+    />
   );
 };
 

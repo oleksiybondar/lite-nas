@@ -13,6 +13,8 @@ import {
 } from "./helpers";
 
 type PercentGradientChartSvgProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * Closed area path rendered under the percent chart line.
    */
@@ -149,11 +151,13 @@ export const PercentGradientChartSvg = ({
   linePath,
   stamps,
   values,
+  fillHeight,
 }: PercentGradientChartSvgProps): ReactElement => {
   return (
     <ChartSvgContainer
       ariaLabel="Percent gradient chart"
       capacity={capacity}
+      fillHeight={fillHeight}
       frame={percentGradientChartFrame}
       heightPx={heightPx}
       length={values.length}

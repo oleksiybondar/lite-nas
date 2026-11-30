@@ -27,11 +27,11 @@ type Metadata struct {
 // WriteArchive captures selected host paths for file plugins.
 // UFW snapshots require a configured plugin through Store.BackupWithMetadata.
 func WriteArchive(writer io.Writer, spec Spec) error {
-	return writeArchive(writer, spec, nil, nil)
+	return (Store{}).writeArchive(writer, spec, nil)
 }
 
 // writeArchive includes metadata when creating a stored version.
-func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugin) error {
+func (store Store) writeArchive(writer io.Writer, spec Spec, metadata *Metadata) error {
 	gzipWriter := gzip.NewWriter(writer)
 	tarWriter := tar.NewWriter(gzipWriter)
 	seen := make(map[string]bool)
@@ -49,7 +49,7 @@ func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugi
 		}
 	}
 	if spec.Plugin == "ufw" {
-		content, err := ufw.Export()
+		content, err := store.UFW.Export()
 		if err != nil {
 			_ = tarWriter.Close()
 			_ = gzipWriter.Close()
@@ -69,7 +69,7 @@ func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugi
 		archivedSelections := 0
 		for _, selection := range spec.Selections {
 			if selection.Optional {
-				if _, err := os.Lstat(selection.Path); os.IsNotExist(err) {
+				if _, err := os.Lstat(store.hostPath(selection.Path)); os.IsNotExist(err) {
 					continue
 				} else if err != nil {
 					_ = tarWriter.Close()
@@ -77,7 +77,7 @@ func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugi
 					return err
 				}
 			}
-			if err := archivePath(tarWriter, selection.Path, selection.Directory, seen, &totalSize); err != nil {
+			if err := store.archivePath(tarWriter, selection.Path, selection.Directory, seen, &totalSize); err != nil {
 				_ = tarWriter.Close()
 				_ = gzipWriter.Close()
 				return err
@@ -91,7 +91,7 @@ func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugi
 		}
 	}
 	if spec.SourcePath != "" {
-		if err := archivePath(tarWriter, spec.SourcePath, false, seen, &totalSize); err != nil {
+		if err := store.archivePath(tarWriter, spec.SourcePath, false, seen, &totalSize); err != nil {
 			_ = tarWriter.Close()
 			_ = gzipWriter.Close()
 			return err
@@ -105,19 +105,28 @@ func writeArchive(writer io.Writer, spec Spec, metadata *Metadata, ufw *UFWPlugi
 }
 
 // archivePath captures a configured path without following directory symlinks.
-func archivePath(writer *tar.Writer, path string, recursive bool, seen map[string]bool, totalSize *int64) error {
+func (store Store) archivePath(writer *tar.Writer, path string, recursive bool, seen map[string]bool, totalSize *int64) error {
 	if path == "/metadata.json" {
 		return fmt.Errorf("reserved archive path: %s", path)
 	}
-	if seen[path] {
-		return nil
+	livePath := store.hostPath(path)
+	if store.HostPrefix != "" && store.HostPrefix != "/" {
+		if err := rejectSymlinkParents(livePath); err != nil {
+			return err
+		}
 	}
-	info, err := os.Lstat(path)
+	info, err := os.Lstat(livePath)
 	if err != nil {
 		return err
 	}
 	if info.IsDir() != recursive && (recursive || !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) {
 		return fmt.Errorf("unexpected file type at %s", path)
+	}
+	if complete, visited := seen[path]; visited {
+		if !complete {
+			return fmt.Errorf("cyclic archive symlink: %s", path)
+		}
+		return nil
 	}
 	if !info.IsDir() && !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
 		return fmt.Errorf("unsupported file type at %s", path)
@@ -130,7 +139,7 @@ func archivePath(writer *tar.Writer, path string, recursive bool, seen map[strin
 	}
 	link := ""
 	if info.Mode()&os.ModeSymlink != 0 {
-		link, err = os.Readlink(path)
+		link, err = os.Readlink(livePath)
 		if err != nil {
 			return err
 		}
@@ -148,9 +157,10 @@ func archivePath(writer *tar.Writer, path string, recursive bool, seen map[strin
 	if err := writer.WriteHeader(header); err != nil {
 		return err
 	}
-	seen[path] = true
+	seen[path] = false
+	defer func() { seen[path] = true }()
 	if info.Mode().IsRegular() {
-		file, err := os.Open(path)
+		file, err := os.Open(livePath)
 		if err != nil {
 			return err
 		}
@@ -162,27 +172,27 @@ func archivePath(writer *tar.Writer, path string, recursive bool, seen map[strin
 		return closeErr
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return err
-		}
-		resolvedInfo, err := os.Stat(resolved)
-		if err != nil || !resolvedInfo.Mode().IsRegular() {
-			return fmt.Errorf("symlink target is not a regular file: %s", path)
-		}
 		next := link
 		if !filepath.IsAbs(next) {
 			next = filepath.Join(filepath.Dir(path), next)
 		}
-		return archivePath(writer, filepath.Clean(next), false, seen, totalSize)
+		next = filepath.Clean(next)
+		if packageManagedLink(path, next) {
+			return nil
+		}
+		return store.archivePath(writer, next, false, seen, totalSize)
 	}
 	if recursive {
-		entries, err := os.ReadDir(path)
+		entries, err := os.ReadDir(livePath)
 		if err != nil {
 			return err
 		}
 		for _, entry := range entries {
-			if err := archivePath(writer, filepath.Join(path, entry.Name()), entry.IsDir(), seen, totalSize); err != nil {
+			child := filepath.Join(path, entry.Name())
+			if postfixRuntimeEndpoint(child, entry.Type()) {
+				continue
+			}
+			if err := store.archivePath(writer, child, entry.IsDir(), seen, totalSize); err != nil {
 				return err
 			}
 		}

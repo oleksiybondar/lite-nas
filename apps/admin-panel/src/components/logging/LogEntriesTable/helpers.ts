@@ -18,6 +18,7 @@ export type LogEntry = {
   level: string;
   message: string;
   order: number;
+  parsed?: boolean;
 };
 
 /** The fields used to compare log entries. */
@@ -41,4 +42,11 @@ export function compareLogs(left: LogEntry, right: LogEntry, column: LogColumn):
   if (column === "time") return compareTime(left, right);
   if (column === "level") return logLevels.indexOf(left.level) - logLevels.indexOf(right.level);
   return left[column].localeCompare(right[column]);
+}
+
+/** Matches a normalized search term against fields of a loaded log entry. */
+export function matchesLogEntry(entry: LogEntry, term: string): boolean {
+  return [entry.time, entry.source, entry.level, entry.message].some((value) =>
+    value.toLowerCase().includes(term),
+  );
 }

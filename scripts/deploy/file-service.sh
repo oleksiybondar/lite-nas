@@ -101,7 +101,19 @@ deploy.fileService.installLogTarget() {
 		/var/lib/lite-nas/file-service/uploads
 	deploy.containerizedGoService.prepareLogTarget \
 		"$LITE_NAS_FILE_SERVICE_USER" "$LITE_NAS_FILE_SERVICE_USER" \
-		"$LITE_NAS_FILE_SERVICE_LOG_DIR" "$LITE_NAS_FILE_SERVICE_LOG_FILE"
+		"$LITE_NAS_FILE_SERVICE_LOG_DIR" "$LITE_NAS_FILE_SERVICE_LOG_FILE" || return 1
+
+	# Repair access for active files from deployments before the ACL was added.
+	if [ "$LITE_NAS_FILE_SERVICE_LOG_DIR" = /var/log/lite-nas ]; then
+		local file
+		local active_logs=()
+		for file in "$LITE_NAS_FILE_SERVICE_LOG_DIR"/*.log; do
+			if [ -f "$file" ] && [ ! -L "$file" ]; then
+				active_logs+=("$file")
+			fi
+		done
+		deploy.containerizedGoService.grantAdminLogReads "$LITE_NAS_FILE_SERVICE_LOG_DIR" "${active_logs[@]}"
+	fi
 }
 
 deploy.fileService.installEnvironment() {

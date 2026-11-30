@@ -1,4 +1,5 @@
 import { languageStorageKey } from "@lite-nas/language";
+import { saveDockerInventoryPageSize } from "@lite-nas/settings";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
@@ -6,7 +7,12 @@ import { App } from "../src/App";
 const imageID = `sha256:${"b".repeat(64)}`;
 
 /** Stubs the browser's same-origin gateway and profile endpoints. */
-const stubGateway = (role = "", profile: object | null = null, liteNAS = false): void => {
+const stubGateway = (
+  role = "",
+  profile: object | null = null,
+  liteNAS = false,
+  inventoryCount?: number,
+): void => {
   const responses: Record<string, () => Response> = {
     "/f/profile/ui": () => (profile ? Response.json(profile) : new Response(null, { status: 404 })),
     "/api/auth/me": () =>
@@ -14,26 +20,26 @@ const stubGateway = (role = "", profile: object | null = null, liteNAS = false):
     "/api/docker/containers": () =>
       Response.json({
         success: true,
-        data: liteNAS
-          ? [
-              {
-                id: "a".repeat(64),
-                names: ["/lite-nas-example"],
-                image: "lite-nas/example:latest",
-                image_id: imageID,
-                state: "running",
-                status: "Up 2 hours",
-                is_lite_nas: true,
-              },
-            ]
-          : [],
+        data: Array.from({ length: inventoryCount ?? (liteNAS ? 1 : 0) }, (_, index) => ({
+          id: (index + 1).toString(16).padStart(64, "a"),
+          names: [index === 0 ? "/lite-nas-example" : `/container-${index + 1}`],
+          image: "lite-nas/example:latest",
+          image_id: imageID,
+          state: "running",
+          status: "Up 2 hours",
+          is_lite_nas: liteNAS,
+        })),
       }),
     "/api/docker/images": () =>
       Response.json({
         success: true,
-        data: [
-          { id: imageID, repo_tags: null, size: 1048576, in_use: false, is_lite_nas: liteNAS },
-        ],
+        data: Array.from({ length: inventoryCount ?? 1 }, (_, index) => ({
+          id: `sha256:${(index + 11).toString(16).padStart(64, "b")}`,
+          repo_tags: index === 0 ? null : [`example:image-${index + 1}`],
+          size: 1048576,
+          in_use: false,
+          is_lite_nas: liteNAS,
+        })),
       }),
   };
   vi.stubGlobal(
@@ -139,6 +145,69 @@ test("search does not request a new inventory", async () => {
     .mock.calls.filter(([path]) => String(path) === "/api/docker/containers");
   expect(requests).toHaveLength(1);
 });
+
+/** Inventory fixtures and labels used to exercise both standalone routes. */
+const paginationViews = [
+  {
+    view: "containers",
+    cardLabel: "Uptime: Up 2 hours",
+    lastHeading: "/container-51",
+    query: "container-",
+    firstMatch: "/container-2",
+  },
+  {
+    view: "images",
+    cardLabel: "Size: 1 MiB",
+    lastHeading: "example:image-51",
+    query: "example:",
+    firstMatch: "example:image-2",
+  },
+] as const;
+
+/** Opens the standalone inventory with enough cards to navigate between pages. */
+const renderPaginatedInventory = (view: "containers" | "images", count: number): void => {
+  window.history.replaceState({}, "", `/apps/docker-manager/${view}/`);
+  stubGateway("docker", null, true, count);
+  render(<App />);
+};
+
+// Requirements: docker-manager/FR-006.
+test.each(paginationViews)("$view defaults to 50 items per page", async ({ view, cardLabel }) => {
+  const otherView = view === "containers" ? "images" : "containers";
+  saveDockerInventoryPageSize(otherView, 25);
+  renderPaginatedInventory(view, 51);
+  expect(await screen.findAllByText(cardLabel)).toHaveLength(50);
+});
+
+// Requirements: docker-manager/FR-006.
+test.each(paginationViews)("$view uses its saved page size", async ({ view, cardLabel }) => {
+  saveDockerInventoryPageSize(view, 25);
+  renderPaginatedInventory(view, 51);
+  expect(await screen.findAllByText(cardLabel)).toHaveLength(25);
+});
+
+// Requirements: docker-manager/FR-006.
+test.each(paginationViews)(
+  "$view shows the remaining items on the next page",
+  async ({ view, lastHeading }) => {
+    renderPaginatedInventory(view, 51);
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    expect(screen.getByRole("heading", { name: lastHeading })).toBeVisible();
+  },
+);
+
+// Requirements: docker-manager/FR-006.
+test.each(paginationViews)(
+  "$view search starts from the first page of filtered results",
+  async ({ view, query, firstMatch }) => {
+    renderPaginatedInventory(view, 52);
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Docker inventory" }), {
+      target: { value: query },
+    });
+    expect(screen.getByRole("heading", { name: firstMatch, exact: true })).toBeVisible();
+  },
+);
 
 // Requirements: docker-manager/FR-006.
 test("refresh is an accessible icon action", async () => {

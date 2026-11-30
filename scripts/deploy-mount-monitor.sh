@@ -7,10 +7,10 @@ source "$ENTRYPOINT_DIR/deploy/lite-nas.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/entrypoint.sh"
 # shellcheck disable=SC1091
-source "$ENTRYPOINT_DIR/deploy/security-monitor.sh"
+source "$ENTRYPOINT_DIR/deploy/systemd-management-services.sh"
 
 deploy.mount-monitor.deploy() {
-	deploy.securityMonitor.deploy "mount-monitor" "$@"
+	deploy.systemdManagementServices.deploy "mount-monitor" "$@"
 }
 
 deploy.entrypoint.run \
@@ -18,7 +18,7 @@ deploy.entrypoint.run \
 	"1" \
 	"mount-monitor" \
 	"build-mount-monitor-binary.sh" \
-	"deploy.securityMonitor.requireTools" \
+	"deploy.systemdManagementServices.requireTools" \
 	"deploy.mount-monitor.deploy" \
 	"Deploying mount-monitor service" \
 	"mount-monitor deployment completed." \

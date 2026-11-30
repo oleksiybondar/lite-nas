@@ -61,22 +61,28 @@ export const formatAlertsTimestamp = (value: string | null): string => {
 };
 
 /**
- * Returns sticky column styling for supported alerts table columns.
+ * Returns column sizing and sticky positioning for the alerts table.
  */
 export const buildAlertsStickyColumnSx = (columnKey: string, isHeader = false): SxProps<Theme> => {
+  if (["message", "value", "mitigate"].includes(columnKey)) {
+    return {
+      boxSizing: "border-box",
+      maxWidth: 700,
+      overflowWrap: "anywhere",
+      whiteSpace: "normal",
+    };
+  }
+
   const textWidths: Record<string, [number, number, number]> = {
     "event-id": [150, 190, 230],
-    message: [0, 0, 600],
-    value: [0, 0, 600],
     source: [110, 140, 180],
     category: [130, 160, 210],
-    mitigate: [0, 0, 600],
   };
   const widths = textWidths[columnKey];
   if (widths) {
     return {
       minWidth: widths[0],
-      width: widths[1] || "auto",
+      width: widths[1],
       maxWidth: widths[2],
       overflowWrap: "anywhere",
       whiteSpace: "normal",

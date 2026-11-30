@@ -19,6 +19,7 @@ export const PercentGradientChart = ({
   heightPx,
   stamps,
   values,
+  fillHeight,
 }: PercentGradientChartProps): ReactElement => {
   if (!hasPercentGradientChartData(values, stamps)) {
     return (
@@ -33,6 +34,7 @@ export const PercentGradientChart = ({
       areaPath={buildPercentGradientChartAreaPath(values, capacity)}
       axisLabels={buildPercentGradientChartAxisLabels(stamps, capacity)}
       capacity={capacity}
+      fillHeight={fillHeight}
       heightPx={heightPx}
       latestGuideY={buildPercentGradientChartLatestGuideY(values)}
       linePath={buildPercentGradientChartLinePath(values, capacity)}

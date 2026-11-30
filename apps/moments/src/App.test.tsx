@@ -8,6 +8,7 @@ import {
   loadGallerySettings,
   loadMe,
   loadMomentsConfig,
+  loadMomentsQueue,
   logout,
   request,
   saveGallerySettings,
@@ -19,6 +20,7 @@ import { renderWithLanguage as render } from "./test-utils/language";
 vi.mock("./api", () => ({
   sessionExpiredEvent: "lite-nas-moments-session-expired",
   loadMomentsConfig: vi.fn(),
+  loadMomentsQueue: vi.fn(),
   loadGallerySettings: vi.fn(),
   loadMe: vi.fn(),
   beginLogin: vi.fn(),
@@ -367,4 +369,27 @@ test("appearance save failure reports its local fallback", async () => {
   expect(
     await screen.findByText("Saved in this browser, but the user file could not be updated."),
   ).toBeTruthy();
+});
+
+test("a signed-in non-administrator can open the read-only background queue", async () => {
+  vi.mocked(loadMe).mockResolvedValue(me);
+  vi.mocked(loadMomentsQueue).mockResolvedValue({
+    items: [
+      {
+        id: "task",
+        galleryId: "gallery",
+        galleryName: "Shared trip",
+        type: "VECTOR",
+        user: "bob",
+        force: false,
+        createdAt: "2026-11-30T10:00:00Z",
+      },
+    ],
+  });
+  renderMomentsApp();
+
+  await chooseUserAction("user-menu-background-workers-link");
+
+  expect(await screen.findByText(/Shared trip/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Clear pending tasks" })).toBeNull();
 });

@@ -63,5 +63,26 @@ export const updateDashboardWidget = (
   };
 };
 
+/** Identifies the edges moved by a resize handle, with zero on the untouched axis. */
+export type DashboardResizeEdges = readonly [horizontal: -1 | 1, vertical: -1 | 0 | 1];
+
+/** Moves the selected edges within grid bounds and keeps the opposite edges anchored. */
+export const resizeDashboardWidget = (
+  widget: DashboardWidget,
+  [horizontal, vertical]: DashboardResizeEdges,
+  { columns, rows }: { columns: number; rows: number },
+  gridRows: number,
+): DashboardWidget => {
+  const right = widget.column + widget.width;
+  const bottom = widget.row + widget.height;
+  const column =
+    horizontal < 0 ? Math.max(0, Math.min(right - 1, widget.column + columns)) : widget.column;
+  const row = vertical < 0 ? Math.max(0, Math.min(bottom - 1, widget.row + rows)) : widget.row;
+  const nextRight =
+    horizontal > 0 ? Math.max(column + 1, Math.min(dashboardColumns, right + columns)) : right;
+  const nextBottom = vertical > 0 ? Math.max(row + 1, Math.min(gridRows, bottom + rows)) : bottom;
+  return { ...widget, column, row, width: nextRight - column, height: nextBottom - row };
+};
+
 /** Height of one small desktop grid row in pixels. */
 export const dashboardRowHeight = 80;

@@ -46,6 +46,7 @@ export const DashboardGrid = ({
         {widgets.map((widget) => (
           <DashboardWidgetTile
             editing={editing}
+            gridRows={layout.rows}
             key={widget.id}
             setLayout={setLayout}
             widget={widget}

@@ -12,11 +12,12 @@ export const DiskDashboardWidget = (): ReactElement => {
   const { items } = useDiskMetric();
   const { maxRecords } = useMonitoringPollingSettings();
   return (
-    <Stack spacing={1}>
+    <Stack spacing={1} sx={{ flex: "1 0 auto" }}>
       {buildDiskDevicePanelItems(items).map((device) => (
-        <Stack key={device.name} spacing={1}>
+        <Stack key={device.name} spacing={1} sx={{ flex: "1 0 auto" }}>
           <Typography variant="subtitle1">{device.name}</Typography>
           <ValueLineChart
+            fillHeight
             capacity={maxRecords}
             formatValue={formatMetricBytesPerSecond}
             stamps={device.readWriteSeries.stamps}

@@ -1,2 +1,2 @@
-export { type LogEntry, logLevels } from "./helpers";
+export { type LogEntry, logLevels, matchesLogEntry } from "./helpers";
 export { PagedLogEntries } from "./PagedLogEntries";

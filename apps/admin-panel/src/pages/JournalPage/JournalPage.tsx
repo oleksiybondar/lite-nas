@@ -1,7 +1,14 @@
-import { PagedLogEntries } from "@components/logging/LogEntriesTable";
+import { matchesLogEntry, PagedLogEntries } from "@components/logging/LogEntriesTable";
+import { LogSearchField } from "@components/logging/LogSearchField";
 import { useApi } from "@hooks/useApi";
 import { useRbac } from "@hooks/useRbac";
 import { useLanguage } from "@lite-nas/language";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import DeleteSweepOutlinedIcon from "@mui/icons-material/DeleteSweepOutlined";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import FilterListRoundedIcon from "@mui/icons-material/FilterListRounded";
+import ListAltOutlinedIcon from "@mui/icons-material/ListAltOutlined";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import {
   Button,
   Dialog,
@@ -9,7 +16,6 @@ import {
   DialogContent,
   DialogTitle,
   MenuItem,
-  Paper,
   Stack,
   TextField,
   Typography,
@@ -24,6 +30,7 @@ import {
 } from "@schemas/management/journal";
 import type { ReactElement } from "react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { journalLogEntry } from "./helpers";
 import { JournalUnitBrowser } from "./JournalUnitBrowser";
 
@@ -43,6 +50,8 @@ export const JournalPage = (): ReactElement | null => {
   const [cursor, setCursor] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState("");
+  const [loadedSearch, setLoadedSearch] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState<URLSearchParams>();
   const [unit, setUnit] = useState("");
   const [units, setUnits] = useState<string[]>([]);
   const [priority, setPriority] = useState("");
@@ -55,6 +64,18 @@ export const JournalPage = (): ReactElement | null => {
   const [vacuumError, setVacuumError] = useState("");
   const [vacuumPending, setVacuumPending] = useState(false);
 
+  const term = loadedSearch.trim().toLowerCase();
+  const matching = entries
+    .map((entry) => journalLogEntry(entry, getLabel))
+    .filter((entry) => matchesLogEntry(entry, term));
+
+  /** Fetches one journal chunk using already validated parameters. */
+  async function fetchChunk(params: URLSearchParams) {
+    const response = await get(`/api/journal?${params}`).execute();
+    if (!response.ok) throw new Error("query failed");
+    return journalResponseSchema.parse(await response.json()).data;
+  }
+
   /** Loads a fresh chunk or appends entries after the current cursor. */
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Query construction and response handling stay together at the API boundary.
   const load = async (more: boolean): Promise<void> => {
@@ -62,17 +83,19 @@ export const JournalPage = (): ReactElement | null => {
     setError("");
     if (!more) setUnitError("");
     try {
-      let query = journalQuerySchema.parse({
-        since: utcTime(since),
-        until: utcTime(until),
-        message: search,
-        unit,
-        priority,
-        cursor: more ? cursor : "",
-        limit: 50,
-      });
-      if (query.since && query.until && query.since > query.until) throw new Error("invalid range");
+      const params = new URLSearchParams(more ? appliedQuery : undefined);
       if (!more) {
+        let query = journalQuerySchema.parse({
+          since: utcTime(since),
+          until: utcTime(until),
+          message: search,
+          unit,
+          priority,
+          cursor: "",
+          limit: 50,
+        });
+        if (query.since && query.until && query.since > query.until)
+          throw new Error("invalid range");
         try {
           const unitParams = new URLSearchParams();
           for (const key of ["since", "until", "message", "priority"] as const)
@@ -89,15 +112,13 @@ export const JournalPage = (): ReactElement | null => {
         } catch {
           setUnitError(getLabel("admin.journal.unitsLoadFailed"));
         }
+        for (const [key, value] of Object.entries(query))
+          if (value !== "" && key !== "cursor") params.set(key, String(value));
       }
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(query))
-        if (value !== "" && key !== "cursor") params.set(key, String(value));
-      if (more && cursor) params.set("cursor", cursor);
-      const response = await get(`/api/journal?${params.toString()}`).execute();
-      if (!response.ok) throw new Error("query failed");
-      const data = journalResponseSchema.parse(await response.json()).data;
+      if (more && cursor) params.set("cursor", journalQuerySchema.shape.cursor.parse(cursor));
+      const data = await fetchChunk(params);
       setEntries((previous) => (more ? [...previous, ...data.entries] : data.entries));
+      if (!more) setAppliedQuery(params);
       setCursor(data.next_cursor ?? "");
       setHasMore(data.has_more);
     } catch {
@@ -129,16 +150,16 @@ export const JournalPage = (): ReactElement | null => {
 
   if (!requireSecurity()) return null;
   return (
-    <Stack data-testid="journal-page" spacing={3}>
+    <Stack data-testid="journal-page" spacing={2}>
       <Typography variant="h1">{getLabel("navigation.Journal")}</Typography>
-      <JournalUnitBrowser />
-      <Paper sx={{ p: 3 }}>
-        <Stack spacing={2}>
-          <Typography>{getLabel("admin.journal.summary")}</Typography>
-          <Stack direction="row" spacing={2}>
+      <JournalUnitBrowser
+        actions={
+          <>
             <Button
               data-testid="journal-browse"
+              startIcon={<ListAltOutlinedIcon />}
               variant="contained"
+              disabled={loading}
               onClick={() => {
                 setOpen(true);
                 void load(false);
@@ -148,20 +169,29 @@ export const JournalPage = (): ReactElement | null => {
             </Button>
             <Button
               data-testid="journal-vacuum"
+              startIcon={<DeleteSweepOutlinedIcon />}
               color="warning"
               onClick={() => setVacuumOpen(true)}
             >
               {getLabel("admin.journal.vacuum")}
             </Button>
-          </Stack>
-        </Stack>
-      </Paper>
+            <Button
+              component={Link}
+              to="/preferences/application/logging"
+              data-testid="journal-settings"
+              startIcon={<SettingsOutlinedIcon />}
+            >
+              {getLabel("common.settings")}
+            </Button>
+          </>
+        }
+      />
       <Dialog
         data-testid="journal-dialog"
         open={open}
         onClose={() => setOpen(false)}
         fullWidth
-        maxWidth="lg"
+        maxWidth="xl"
       >
         <DialogTitle>{getLabel("admin.journal.globalQuery")}</DialogTitle>
         <DialogContent>
@@ -221,25 +251,40 @@ export const JournalPage = (): ReactElement | null => {
                 onChange={(event) => setUntil(event.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
-              <Button data-testid="journal-apply-filters" onClick={() => void load(false)}>
+              <Button
+                data-testid="journal-apply-filters"
+                startIcon={<FilterListRoundedIcon />}
+                disabled={loading}
+                onClick={() => void load(false)}
+              >
                 {getLabel("admin.journal.apply")}
               </Button>
             </Stack>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <LogSearchField
+                label={getLabel("admin.journal.searchLoaded")}
+                testId="journal-loaded-search"
+                value={loadedSearch}
+                onChange={setLoadedSearch}
+              />
+            </Stack>
             {error && <Typography role="alert">{error}</Typography>}
             {unitError && <Typography role="alert">{unitError}</Typography>}
-            {!loading && !error && entries.length === 0 && (
+            {!loading && !error && matching.length === 0 && (
               <Typography>{getLabel("admin.journal.empty")}</Typography>
             )}
-            {entries.length > 0 && (
+            {matching.length > 0 && (
               <PagedLogEntries
-                entries={entries.map((entry) => journalLogEntry(entry, getLabel))}
+                key={`${appliedQuery ?? ""}:${term}`}
+                entries={matching}
                 name="journal"
-                search={search}
+                search={term || appliedQuery?.get("message") || ""}
               />
             )}
             {hasMore && (
               <Button
                 data-testid="journal-load-more"
+                startIcon={<ExpandMoreRoundedIcon />}
                 disabled={loading}
                 onClick={() => void load(true)}
               >
@@ -250,7 +295,9 @@ export const JournalPage = (): ReactElement | null => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>{getLabel("admin.journal.close")}</Button>
+          <Button startIcon={<CloseRoundedIcon />} onClick={() => setOpen(false)}>
+            {getLabel("admin.journal.close")}
+          </Button>
         </DialogActions>
       </Dialog>
       <Dialog
@@ -276,11 +323,16 @@ export const JournalPage = (): ReactElement | null => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button disabled={vacuumPending} onClick={() => setVacuumOpen(false)}>
+          <Button
+            startIcon={<CloseRoundedIcon />}
+            disabled={vacuumPending}
+            onClick={() => setVacuumOpen(false)}
+          >
             {getLabel("admin.journal.cancel")}
           </Button>
           <Button
             data-testid="journal-vacuum-confirm"
+            startIcon={<DeleteSweepOutlinedIcon />}
             disabled={vacuumPending}
             color="warning"
             onClick={() => void vacuum()}

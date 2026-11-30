@@ -10,6 +10,7 @@ Type=simple
 EnvironmentFile=/etc/lite-nas/file-service.env
 ExecStart=/usr/bin/docker run \
     --rm \
+    --init \
     --name lite-nas-file-service \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \

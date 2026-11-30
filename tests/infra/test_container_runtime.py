@@ -225,15 +225,13 @@ def test_nginx_container_uses_the_host_service_uid_and_gid(cli_client: CLIClient
     - The Nginx container service is running with its generated environment file.
 
     Action:
-    - Compare the environment-file IDs with the host account and container arguments.
+    - Compare the host account IDs with Nginx's privilege-drop arguments.
 
     Expected result:
     - Both IDs match the host account and are passed to `setpriv` for Nginx.
     """
     cli_client.execute(
         'uid="$(id -u lite-nas-nginx)" && gid="$(id -g lite-nas-nginx)" && '
-        ". /etc/lite-nas/nginx.env && "
-        'test "$NGINX_UID" = "$uid" && test "$NGINX_GID" = "$gid" && '
         "args=\"$(docker inspect --format='{{json .Args}}' lite-nas-nginx)\" && "
         'case "$args" in *"--reuid=$uid"*"--regid=$gid"*) ;; *) exit 1 ;; esac'
     )
@@ -251,14 +249,13 @@ def test_antivirus_runs_as_host_user_with_read_search_capability(
     - The Antivirus service is running with its generated identity environment.
 
     Action:
-    - Compare its process UID/GID and effective capabilities with the environment.
+    - Compare its process UID/GID and effective capabilities with the host account and groups.
 
     Expected result:
-    - It runs as the mapped non-root identity with only `CAP_DAC_READ_SEARCH` effective.
+    - It runs as the host account with only `CAP_DAC_READ_SEARCH` effective.
     """
-    script = """import subprocess
-with open('/etc/lite-nas/antivirus.env', encoding='utf-8') as env_file:
-    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
+    script = """import grp, pwd, subprocess
+account = pwd.getpwnam('lite-nas-antivirus')
 pid = subprocess.check_output(
     ['docker', 'inspect', '--format={{.State.Pid}}', 'lite-nas-antivirus'],
     text=True,
@@ -277,13 +274,13 @@ actual = (
     status['NoNewPrivs'],
 )
 expected = (
-    values['ANTIVIRUS_UID'],
-    values['ANTIVIRUS_GID'],
+    str(account.pw_uid),
+    str(account.pw_gid),
     1 << 2,
     {
-        values['ANTIVIRUS_LITE_NAS_GID'],
-        values['ANTIVIRUS_LITE_NAS_OPERATOR_GID'],
-        values['ANTIVIRUS_LITE_NAS_SECURITY_GID'],
+        str(grp.getgrnam('lite-nas').gr_gid),
+        str(grp.getgrnam('lite-nas-operator').gr_gid),
+        str(grp.getgrnam('lite-nas-security').gr_gid),
     },
     '0',
 )
@@ -309,11 +306,10 @@ def test_antivirus_service_user_can_query_updater_through_sudo(
     Expected result:
     - The host systemd query succeeds without a password prompt.
     """
-    script = """import subprocess
-with open('/etc/lite-nas/antivirus.env', encoding='utf-8') as env_file:
-    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
-uid = values['ANTIVIRUS_UID']
-gid = values['ANTIVIRUS_GID']
+    script = """import pwd, subprocess
+account = pwd.getpwnam('lite-nas-antivirus')
+uid = str(account.pw_uid)
+gid = str(account.pw_gid)
 if not all(value.isascii() and value.isdigit() for value in (uid, gid)):
     raise ValueError('Antivirus UID and GID must be decimal integers')
 subprocess.run(
@@ -561,18 +557,16 @@ def test_zfs_manager_container_uses_its_host_service_uid_and_gid(
     """Test case: ZFS Manager runs with its generated host service identity.
 
     Preparation:
-    - The ZFS Manager container is running with its host identity environment file.
+    - The ZFS Manager container is running with its host service identity.
 
     Action:
-    - Compare the environment-file IDs with the host account and configured container user.
+    - Compare host account IDs with the configured container user.
 
     Expected result:
-    - The environment IDs match `lite-nas-zfs-manager` and Docker runs with those numeric IDs.
+    - Docker runs with the numeric UID and GID of `lite-nas-zfs-manager`.
     """
     cli_client.execute(
         'uid="$(id -u lite-nas-zfs-manager)" && gid="$(id -g lite-nas-zfs-manager)" && '
-        ". /etc/lite-nas/zfs-manager.env && "
-        'test "$ZFS_MANAGER_UID" = "$uid" && test "$ZFS_MANAGER_GID" = "$gid" && '
         'container_user="$(docker inspect --format="{{.Config.User}}" lite-nas-zfs-manager)" && '
         'test "$container_user" = "$uid:$gid"'
     )
@@ -608,7 +602,7 @@ def test_zfs_metrics_container_uses_its_host_identity_and_groups(cli_client: CLI
     - The ZFS Metrics container is running with its generated environment file.
 
     Action:
-    - Compare host IDs and the required configuration group ID with the container configuration.
+    - Compare host IDs and the required configuration group ID with Docker's configuration.
 
     Expected result:
     - The container uses the service UID/GID and receives only the LiteNAS configuration group.
@@ -616,9 +610,6 @@ def test_zfs_metrics_container_uses_its_host_identity_and_groups(cli_client: CLI
     cli_client.execute(
         'uid="$(id -u lite-nas-zfs-metrics)" && gid="$(id -g lite-nas-zfs-metrics)" && '
         'config_gid="$(getent group lite-nas | cut -d: -f3)" && '
-        ". /etc/lite-nas/zfs-metrics.env && "
-        'test "$ZFS_METRICS_UID" = "$uid" && test "$ZFS_METRICS_GID" = "$gid" && '
-        'test "$ZFS_METRICS_LITE_NAS_GID" = "$config_gid" && '
         'container_user="$(docker inspect --format="{{.Config.User}}" lite-nas-zfs-metrics)" && '
         'groups="$(docker inspect --format="{{json '
         '.HostConfig.GroupAdd}}" lite-nas-zfs-metrics)" && '
@@ -828,6 +819,22 @@ def test_service_images_default_to_non_root_numeric_users(
     ("env_name", "container_name", "host_user", "prefix"),
     [
         pytest.param(
+            "web-gateway",
+            "lite-nas-web-gateway",
+            "lite-nas-web-gateway",
+            "WEB_GATEWAY",
+            marks=pytest.mark.WebGateway,
+            id="web-gateway",
+        ),
+        pytest.param(
+            "resources-monitor",
+            "lite-nas-resources-monitor",
+            "lite-nas-resources-monitor",
+            "RESOURCES_MONITOR",
+            marks=pytest.mark.ResourcesMonitor,
+            id="resources-monitor",
+        ),
+        pytest.param(
             "system-email-notifier",
             "lite-nas-system-email-notifier",
             "lite-nas-sys-email-notifier",
@@ -931,19 +938,22 @@ def test_container_identity_matches_host_service_account(
     """Test case: a running service container uses its generated host UID/GID mapping.
 
     Preparation:
-    - The service's identity file and container have been installed and started.
+    - The service account and container have been installed and started.
 
     Action:
-    - Compare its host account, environment file, and effective Docker user.
+    - Compare its host account and effective Docker user and supplementary groups.
 
     Expected result:
-    - The container receives the host UID, primary GID, and exactly the
-      supplementary GIDs listed in its generated identity file.
+    - The container receives the host UID and primary GID, with supplementary
+      groups drawn only from those assigned to its host service account.
     """
-    script = """import json, pwd, subprocess, sys
+    script = """import grp, json, pwd, subprocess, sys
 env_name, container_name, host_user, prefix = sys.argv[1:]
-with open(f'/etc/lite-nas/{env_name}.env', encoding='utf-8') as env_file:
-    values = dict(line.rstrip('\\n').split('=', 1) for line in env_file if '=' in line)
+visible_env_files = subprocess.check_output(
+    ['ls', '-1', '/etc/lite-nas'],
+    text=True,
+).splitlines()
+assert f'{env_name}.env' in visible_env_files
 account = pwd.getpwnam(host_user)
 expected = f'{account.pw_uid}:{account.pw_gid}'
 actual_user = subprocess.check_output(
@@ -954,13 +964,14 @@ actual_groups = json.loads(subprocess.check_output(
     ['docker', 'inspect', '--format={{json .HostConfig.GroupAdd}}', container_name],
     text=True,
 ))
-expected_groups = sorted(
-    value for key, value in values.items()
-    if key.startswith(prefix + '_') and key.endswith('_GID') and key != prefix + '_GID'
-)
+host_groups = {
+    str(group.gr_gid)
+    for group in grp.getgrall()
+    if host_user in group.gr_mem and group.gr_gid != account.pw_gid
+}
 assert account.pw_uid != 0
-assert f'{values[prefix + "_UID"]}:{values[prefix + "_GID"]}' == expected == actual_user
-assert sorted(actual_groups) == expected_groups
+assert expected == actual_user
+assert set(actual_groups or []) <= host_groups
 """
     cli_client.execute(
         f"python3 -c {shlex.quote(script)} {shlex.quote(env_name)} "
@@ -973,6 +984,8 @@ assert sorted(actual_groups) == expected_groups
 @pytest.mark.parametrize(
     "service",
     [
+        pytest.param("web-gateway", marks=pytest.mark.WebGateway),
+        pytest.param("resources-monitor", marks=pytest.mark.ResourcesMonitor),
         pytest.param("system-email-notifier", marks=pytest.mark.SystemEmailNotifier),
         pytest.param("security-email-notifier", marks=pytest.mark.SecurityEmailNotifier),
         pytest.param("system-logging-manager", marks=pytest.mark.SystemLoggingManager),

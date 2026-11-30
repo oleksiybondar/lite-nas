@@ -1,9 +1,10 @@
 import { useApi } from "@hooks/useApi";
 import { useRbac } from "@hooks/useRbac";
-import { JournalPage } from "@pages/JournalPage";
+import { JournalPage, JournalUnitPage } from "@pages/JournalPage";
 import { QueryProvider } from "@providers/QueryProvider";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithLanguage } from "@tests/unit/test-utils/language";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("@hooks/useApi");
 vi.mock("@hooks/useRbac");
@@ -47,7 +48,15 @@ const renderPage = (allowed: boolean): void => {
   vi.mocked(useApi).mockReturnValue({ get, post } as unknown as ReturnType<typeof useApi>);
   renderWithLanguage(
     <QueryProvider>
-      <JournalPage />
+      <MemoryRouter
+        initialEntries={["/logging/journal"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route path="/logging/journal" element={<JournalPage />} />
+          <Route path="/logging/journal/:unit" element={<JournalUnitPage />} />
+        </Routes>
+      </MemoryRouter>
     </QueryProvider>,
   );
 };
@@ -55,9 +64,8 @@ const renderPage = (allowed: boolean): void => {
 /** Opens a service journal and waits for its first loaded entry. */
 async function openDiskJournal() {
   renderPage(true);
-  fireEvent.focus(screen.getByRole("combobox", { name: "Service journals" }));
-  fireEvent.click(await screen.findByRole("option", { name: "disk.service" }));
-  const dialog = within(screen.getByTestId("journal-unit-dialog"));
+  fireEvent.click(await screen.findByRole("link", { name: "disk.service" }));
+  const dialog = within(screen.getByTestId("journal-unit-page"));
   await dialog.findByText("Disk ready");
   return dialog;
 }
@@ -78,10 +86,21 @@ describe("JournalPage", () => {
     renderPage(true);
     fireEvent.click(screen.getByTestId("journal-browse"));
     await screen.findByText("Disk ready");
-    fireEvent.change(screen.getByRole("textbox", { name: "Search message" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search loaded entries" }), {
       target: { value: "disk" },
     });
     expect(screen.getByText("Disk", { selector: "mark" })).toBeInTheDocument();
+  });
+
+  test("searches the loaded global journal without requesting more entries", async () => {
+    renderPage(true);
+    fireEvent.click(screen.getByTestId("journal-browse"));
+    await screen.findByText("Disk ready");
+    get.mockClear();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search loaded entries" }), {
+      target: { value: "unmatched" },
+    });
+    expect(get).not.toHaveBeenCalled();
   });
 
   test("queries the chosen service when opening its journal", async () => {

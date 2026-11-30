@@ -54,7 +54,8 @@ deploy.normalizeNATS() {
 deploy.normalizeLiteNAS() {
 	local spec_file
 	log.pushTask "Normalizing LiteNAS service config permissions"
-	deploy.normalizePath 0711 "$litenas_config_dir" "$litenas_config_owner"
+	# Let the LiteNAS group discover protected filenames; file modes still control access to contents.
+	deploy.normalizePath 0751 "$litenas_config_dir" "$litenas_config_owner"
 	deploy.normalizePath 0700 "$litenas_config_dir/before-startup.sh" "$owner"
 	deploy.normalizePath 0711 "$litenas_certificates_dir" "$litenas_config_owner"
 	deploy.normalizePath 0750 "$litenas_backup_specs_dir" "$litenas_config_owner"
@@ -65,8 +66,15 @@ deploy.normalizeLiteNAS() {
 	fi
 
 	if [ -d "$litenas_config_dir" ]; then
+		local config_owner
 		while IFS= read -r -d '' config_file; do
-			deploy.normalizePath 0640 "$config_file" "$litenas_config_owner"
+			config_owner="$litenas_config_owner"
+			# The processor container reads its bind-mounted config with its dedicated GID.
+			if [ "$config_file" = "$litenas_config_dir/moments-media-processor.conf" ] &&
+				getent group lite-nas-moments-media-processor >/dev/null 2>&1; then
+				config_owner=root:lite-nas-moments-media-processor
+			fi
+			deploy.normalizePath 0640 "$config_file" "$config_owner"
 		done < <(find "$litenas_config_dir" -maxdepth 1 -type f -name '*.conf' -print0)
 	fi
 	deploy.normalizePath 0644 "$litenas_backup_restore_cli_config_file" "$owner"

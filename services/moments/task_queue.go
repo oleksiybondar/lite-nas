@@ -264,6 +264,7 @@ func (m *scanManager) failQueuedTask(job scanJob, reason string) {
 	}
 }
 
+// registerQueueRPC exposes authenticated queue reads and administrator-only clearing over NATS.
 func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging.Client, verifier authtoken.Verifier) error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
 	decode := func(envelope messaging.Envelope, target any) error {
@@ -295,10 +296,11 @@ func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging
 		if err := decode(envelope, &request); err != nil {
 			return nil, err
 		}
-		if err := authorize(ctx, request.AccessToken); err != nil {
+		claims, err := authtoken.VerifyLive(ctx, client, verifier, request.AccessToken)
+		if err != nil {
 			return nil, err
 		}
-		return m.listQueue(ctx)
+		return m.listQueue(ctx, claims.Subject)
 	}); err != nil {
 		return err
 	}
@@ -314,25 +316,34 @@ func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging
 	})
 }
 
-// listQueue returns the administrator-visible queue snapshot without exposing task credentials.
-func (m *scanManager) listQueue(ctx context.Context) (contract.QueueListResponse, error) {
+// listQueue returns pending, planned, and running tasks for galleries the caller can read.
+func (m *scanManager) listQueue(ctx context.Context, user string) (contract.QueueListResponse, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	galleries, err := m.readableQueueGalleries(ctx, user)
+	if err != nil {
+		return contract.QueueListResponse{}, err
+	}
 	response := contract.QueueListResponse{Items: make([]contract.QueueEntry, 0, len(m.queue)), Running: make([]contract.QueueEntry, 0, len(m.active))}
 	for _, task := range m.queue {
-		entry, err := m.publicQueueEntry(ctx, task)
+		name, readable := galleries[task.job.GalleryID]
+		if !readable {
+			continue
+		}
+		response.Items = append(response.Items, contract.QueueEntry{
+			ID: task.job.ID, GalleryID: task.job.GalleryID, GalleryName: name,
+			Type: task.job.Kind, User: task.user, Force: task.job.Force, CreatedAt: task.job.CreatedAt,
+		})
+	}
+	for galleryID, active := range m.active {
+		if _, readable := galleries[galleryID]; !readable {
+			continue
+		}
+		entry, err := m.queueEntryForJob(ctx, active.jobID)
 		if err != nil {
 			return contract.QueueListResponse{}, err
 		}
-		response.Items = append(response.Items, entry)
-	}
-	for _, active := range m.active {
-		entry, err := m.queueEntryForJob(ctx, active.jobID)
-		if err == nil {
-			response.Running = append(response.Running, entry)
-		} else {
-			return contract.QueueListResponse{}, err
-		}
+		response.Running = append(response.Running, entry)
 	}
 	rows, err := m.store.db.QueryContext(ctx, `SELECT b.id,s.position,b.gallery_id,g.name,s.kind,b.requested_by,s.force,b.created_at
 		FROM scan_batch_steps s JOIN scan_batches b ON b.id=s.batch_id JOIN galleries g ON g.id=b.gallery_id
@@ -347,6 +358,9 @@ func (m *scanManager) listQueue(ctx context.Context) (contract.QueueListResponse
 		if err := rows.Scan(&batchID, &position, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt); err != nil {
 			_ = rows.Close()
 			return contract.QueueListResponse{}, err
+		}
+		if _, readable := galleries[entry.GalleryID]; !readable {
+			continue
 		}
 		entry.ID = fmt.Sprintf("%s:%d", batchID, position)
 		response.Items = append(response.Items, entry)
@@ -380,12 +394,22 @@ func (m *scanManager) clearQueue() contract.QueueClearResponse {
 	return contract.QueueClearResponse{Cleared: len(queued) + int(planned)}
 }
 
-func (m *scanManager) publicQueueEntry(ctx context.Context, task queuedTask) (contract.QueueEntry, error) {
-	var name string
-	if err := m.store.db.QueryRowContext(ctx, `SELECT name FROM galleries WHERE id=?`, task.job.GalleryID).Scan(&name); err != nil {
-		return contract.QueueEntry{}, err
+// readableQueueGalleries captures gallery access once for all states in a queue snapshot.
+func (m *scanManager) readableQueueGalleries(ctx context.Context, user string) (map[string]string, error) {
+	rows, err := m.store.db.QueryContext(ctx, `SELECT g.id,g.name FROM galleries g WHERE `+readableGalleryPredicate, user, user)
+	if err != nil {
+		return nil, err
 	}
-	return contract.QueueEntry{ID: task.job.ID, GalleryID: task.job.GalleryID, GalleryName: name, Type: task.job.Kind, User: task.user, Force: task.job.Force, CreatedAt: task.job.CreatedAt}, nil
+	defer rows.Close()
+	galleries := make(map[string]string)
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		galleries[id] = name
+	}
+	return galleries, rows.Err()
 }
 
 func (m *scanManager) queueEntryForJob(ctx context.Context, id string) (contract.QueueEntry, error) {

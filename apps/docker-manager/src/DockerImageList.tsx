@@ -2,6 +2,7 @@ import { useLanguage } from "@lite-nas/language";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
+import { DockerInventoryList } from "./DockerInventoryList";
 import type { DockerImage } from "./schemas";
 
 /** Props for the complete image inventory and its deletion action. */
@@ -25,14 +26,12 @@ const formatImageSize = (bytes: number): string => {
 
 /** Renders image cards with size and deletion for unused images. */
 export const DockerImageList = ({ images, busy, action }: Props): ReactElement => {
-  const { getLabel } = useLanguage();
   return (
-    <Stack spacing={1.5} data-testid="docker-image-list">
-      {images.length === 0 && <Typography>{getLabel("docker.noImages")}</Typography>}
-      {images.map((image) => (
-        <ImageCard key={image.id} image={image} busy={busy} action={action} />
-      ))}
-    </Stack>
+    <DockerInventoryList
+      items={images}
+      view="images"
+      renderItem={(image) => <ImageCard key={image.id} image={image} busy={busy} action={action} />}
+    />
   );
 };
 

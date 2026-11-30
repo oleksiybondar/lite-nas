@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"syscall"
+
+	"lite-nas/shared/config"
 )
 
 // Difference reports one path that differs between a stored version and live state.
@@ -59,24 +61,35 @@ func (store Store) Diff(spec Spec, version string) ([]Difference, error) {
 	present := make(map[string]bool, len(entries))
 	differences := make([]Difference, 0)
 	for _, entry := range entries {
-		present[entry.path] = true
+		hostPath := entry.path
+		present[hostPath] = true
+		entry.path = store.hostPath(hostPath)
+		if err := rejectSymlinkParents(entry.path); err != nil {
+			return nil, err
+		}
 		status, err := compareEntry(entry)
 		if err != nil {
 			return nil, err
 		}
 		if status != "same" {
-			differences = append(differences, Difference{Path: entry.path, Status: status})
+			differences = append(differences, Difference{Path: hostPath, Status: status})
 		}
 	}
 	for _, selection := range spec.Selections {
 		if !selection.Directory {
 			continue
 		}
-		err := filepath.WalkDir(selection.Path, func(path string, _ os.DirEntry, err error) error {
+		err := filepath.WalkDir(store.hostPath(selection.Path), func(path string, entry os.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if !present[path] {
+			if store.HostPrefix != "" {
+				path, err = config.HostPathFrom(store.HostPrefix, path)
+				if err != nil {
+					return err
+				}
+			}
+			if !present[path] && !postfixRuntimeEndpoint(path, entry.Type()) {
 				differences = append(differences, Difference{Path: path, Status: "live-only"})
 			}
 			return nil

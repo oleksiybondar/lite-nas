@@ -57,11 +57,11 @@ export const logFormats = {
   "/var/log/lite-nas/tailscaled.log": "rfc5424",
 } as const;
 
-/** A configured host path accepted by the viewer. */
-export type LogPath = keyof typeof logFormats;
+/** A parser assigned to one or more known paths. */
+export type LogFormat = (typeof logFormats)[keyof typeof logFormats];
 
-/** A format assigned to one or more catalog paths. */
-export type LogFormat = (typeof logFormats)[LogPath];
-
-/** Validates source selection before using it in a File Service request. */
-export const isLogPath = (value: string): value is LogPath => Object.hasOwn(logFormats, value);
+/** Returns the explicitly configured parser for a path, when one exists. */
+export function logFormat(path: string): LogFormat | undefined {
+  if (!Object.hasOwn(logFormats, path)) return undefined;
+  return logFormats[path as keyof typeof logFormats];
+}

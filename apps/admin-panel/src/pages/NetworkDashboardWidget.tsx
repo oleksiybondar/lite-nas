@@ -22,13 +22,14 @@ export const NetworkDashboardWidget = ({
     return <Typography>{getLabel("admin.dashboard.networkInterfaceUnavailable")}</Typography>;
   }
   return (
-    <Stack spacing={1}>
+    <Stack spacing={1} sx={{ flex: "1 0 auto" }}>
       {interfaces.map((item) => (
-        <Stack key={item.name} spacing={1}>
+        <Stack key={item.name} spacing={1} sx={{ flex: "1 0 auto" }}>
           {networkInterface === undefined && (
             <Typography variant="subtitle1">{item.name}</Typography>
           )}
           <ValueLineChart
+            fillHeight
             capacity={maxRecords}
             formatValue={formatMetricBytesPerSecond}
             stamps={item.throughputSeries.stamps}

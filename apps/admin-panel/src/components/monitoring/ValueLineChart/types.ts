@@ -37,6 +37,8 @@ export type ValueLineChartLine = {
  * Input contract accepted by the dynamic value line chart component.
  */
 export type ValueLineChartProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * Maximum number of values represented by the fixed X scale.
    */
