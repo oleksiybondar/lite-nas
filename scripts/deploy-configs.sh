@@ -262,9 +262,20 @@ migrate_retired_backup_selection() {
 	while [ "$#" -gt 0 ]; do
 		section="$1" path="$2"
 		shift 2
-		if ! grep -Fxq "path=$path" "$temporary_spec"; then
-			printf '\n[file.%s]\npath=%s\noptional=true\n' "$section" "$path" >>"$temporary_spec" || return 1
+		if awk -F= -v path="$path" '
+			/^[[:space:]]*path[[:space:]]*=/ {
+				value = $2
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+				if (value == path) found = 1
+			}
+			END { exit !found }
+		' "$temporary_spec"; then
+			continue
 		fi
+		while grep -Fxq "[file.$section]" "$temporary_spec"; do
+			section="$section-current"
+		done
+		printf '\n[file.%s]\npath=%s\noptional=true\n' "$section" "$path" >>"$temporary_spec" || return 1
 	done
 	if cmp -s -- "$spec" "$temporary_spec"; then
 		rm -f -- "$temporary_spec"
@@ -313,11 +324,21 @@ fi
 if [ -d "$backup_specs_saved/backup.d" ]; then
 	cp -a "$backup_specs_saved/backup.d" "$target_dir/lite-nas/"
 fi
+for rule_service in log-analysis security-automation; do
+	python3 "$SCRIPT_DIR/deploy/migrate-rule-dropins.py" --repair-rule-drift \
+		"$source_dir/lite-nas/$rule_service/rules.d" "$target_dir/lite-nas/$rule_service/rules.d"
+done
 migrate_redundant_postfix_backup_selection
 migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
 	/etc/apparmor.d/usr.libexec.lite-nas.antivirus \
 	antivirus-container /etc/apparmor.d/usr.libexec.lite-nas.antivirus-container \
 	antivirus-updater /etc/apparmor.d/usr.libexec.lite-nas.antivirus-updater
+migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.auth-service \
+	auth-container /etc/apparmor.d/usr.libexec.lite-nas.auth-container
+migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.journal-manager \
+	journal-manager /etc/apparmor.d/lite-nas-journal-manager
 migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/systemd.conf" \
 	/etc/systemd/system/lite-nas-log-analysis.socket
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is
