@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_sensor_monitor.slice
+After=system-lite_nas_sensor_monitor.slice
 
 [Service]
 Type=simple

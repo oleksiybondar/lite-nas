@@ -89,6 +89,7 @@ deploy.usbManager.deploy() {
 	deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-usb-manager || return 1
 	deploy.containerizedGoService.installProfile "$USB_MANAGER_PROFILE" || return 1
 	deploy.containerizedGoService.removeHostBinary "$USB_MANAGER_BINARY_TARGET" || return 1
+	deploy.containerizedGoService.installResourceSlice usb-manager "${USB_MANAGER_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$USB_MANAGER_UNIT_TEMPLATE" "$USB_MANAGER_UNIT_TARGET" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn \
 		"$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d/usb-manager.json" || return 1

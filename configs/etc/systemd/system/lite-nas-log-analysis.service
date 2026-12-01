@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 After=docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_log_analysis.slice
+After=system-lite_nas_log_analysis.slice
 
 [Service]
 Type=simple
@@ -16,6 +18,7 @@ ExecStartPre=/usr/bin/rm -f /run/lite-nas-log-analysis/rsyslog.sock
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-log-analysis \
+    --cgroup-parent=system-lite_nas_log_analysis.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

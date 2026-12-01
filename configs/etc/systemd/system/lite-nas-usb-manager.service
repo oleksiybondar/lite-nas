@@ -6,6 +6,8 @@ BindsTo=usbguard.service
 PartOf=usbguard.service
 After=docker.service network-online.target nats-server.service usbguard.service lite-nas-before-startup.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
 Wants=network-online.target lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
+Requires=system-lite_nas_usb_manager.slice
+After=system-lite_nas_usb_manager.slice
 
 [Service]
 Type=simple
@@ -14,6 +16,7 @@ EnvironmentFile=/etc/lite-nas/usb-manager.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-usb-manager \
+    --cgroup-parent=system-lite_nas_usb_manager.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

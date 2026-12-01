@@ -32,7 +32,7 @@ func (store Store) Diff(spec Spec, version string) ([]Difference, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	entries, err := stageArchive(archive, stage)
+	entries, err := stageRestoreArchive(archive, stage, spec)
 	if err != nil {
 		return nil, err
 	}

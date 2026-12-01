@@ -1,0 +1,6 @@
+[Unit]
+Description=LiteNAS Moments model CPU controls
+
+[Slice]
+CPUWeight=25
+CPUQuota=200%

@@ -124,6 +124,7 @@ deploy.fileService.installEnvironment() {
 }
 
 deploy.fileService.installUnitFile() {
+	deploy.containerizedGoService.installResourceSlice file-service /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_FILE_SERVICE_UNIT_SOURCE" \
 		/etc/systemd/system/lite-nas-file-service.service
 }

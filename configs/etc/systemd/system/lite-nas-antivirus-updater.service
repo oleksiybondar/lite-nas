@@ -11,6 +11,7 @@ EnvironmentFile=/etc/lite-nas/antivirus-updater.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-antivirus-updater \
+    --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS antivirus scanner container resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=200%
+MemoryHigh=2G

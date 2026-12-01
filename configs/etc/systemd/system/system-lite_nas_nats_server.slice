@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS NATS container resource controls
+
+[Slice]
+CPUWeight=200
+CPUQuota=100%
+MemoryHigh=256M

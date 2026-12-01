@@ -4,6 +4,8 @@ After=docker.service network-online.target nats-server.service lite-nas-network-
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 AssertSecurity=apparmor
+Requires=system-lite_nas_network_security.slice
+After=system-lite_nas_network_security.slice
 
 [Service]
 Type=simple
@@ -11,6 +13,7 @@ EnvironmentFile=/etc/lite-nas/network-security.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-network-security \
+    --cgroup-parent=system-lite_nas_network_security.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

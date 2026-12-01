@@ -17,6 +17,7 @@ ExecStartPre=/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/lite-nas-backup-
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-backup-restore \
+    --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

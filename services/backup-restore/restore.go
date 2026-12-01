@@ -61,7 +61,7 @@ func (store Store) Restore(spec Spec, version string, mode RestoreMode) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	entries, err := stageArchive(archive, stage)
+	entries, err := stageRestoreArchive(archive, stage, spec)
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,63 @@ func (store Store) Restore(spec Spec, version string, mode RestoreMode) error {
 		entries[i].path = store.hostPath(entries[i].path)
 	}
 	return applyEntries(entries)
+}
+
+// stageRestoreArchive skips retired selections from old snapshots before validation and application.
+func stageRestoreArchive(source io.Reader, stage string, spec Spec) ([]stagedEntry, error) {
+	entries, err := stageArchive(source, stage)
+	if err != nil {
+		return nil, err
+	}
+	kept := entries[:0]
+	for _, entry := range entries {
+		if retiredBackupPath(spec.Application, entry.path) && !selectedPath(spec, entry.path) {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept, nil
+}
+
+// retiredBackupPath matches only files removed by the deployment recipe migration.
+func retiredBackupPath(application, path string) bool {
+	switch application {
+	case "apparmor":
+		switch path {
+		case "/etc/apparmor.d/usr.sbin.nginx",
+			"/etc/apparmor.d/usr.lib.postfix.sbin",
+			"/etc/apparmor.d/lite-nas-systemd-unit-file-control",
+			"/etc/apparmor.d/usr.libexec.lite-nas.antivirus",
+			"/etc/apparmor.d/usr.libexec.lite-nas.auth-service",
+			"/etc/apparmor.d/usr.libexec.lite-nas.backup-restore",
+			"/etc/apparmor.d/usr.libexec.lite-nas.file-service",
+			"/etc/apparmor.d/usr.libexec.lite-nas.journal-manager",
+			"/etc/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer",
+			"/etc/apparmor.d/usr.libexec.lite-nas.litenas-integrity",
+			"/etc/apparmor.d/usr.libexec.lite-nas.moments",
+			"/etc/apparmor.d/usr.libexec.lite-nas.mount-monitor",
+			"/etc/apparmor.d/usr.libexec.lite-nas.network-security",
+			"/etc/apparmor.d/usr.libexec.lite-nas.operational-safety-automation",
+			"/etc/apparmor.d/usr.libexec.lite-nas.resources-monitor",
+			"/etc/apparmor.d/usr.libexec.lite-nas.service-metrics",
+			"/etc/apparmor.d/usr.libexec.lite-nas.service-watchdog",
+			"/etc/apparmor.d/usr.libexec.lite-nas.services-manager",
+			"/etc/apparmor.d/usr.libexec.lite-nas.session-manager",
+			"/etc/apparmor.d/usr.libexec.lite-nas.stream-service",
+			"/etc/apparmor.d/usr.libexec.lite-nas.system-service-monitor",
+			"/etc/apparmor.d/usr.libexec.lite-nas.usb-manager",
+			"/etc/apparmor.d/usr.libexec.lite-nas.web-gateway":
+			return true
+		}
+	case "systemd":
+		switch path {
+		case "/etc/systemd/system/lite-nas-log-analysis.socket",
+			"/etc/systemd/system/lite-nas-systemd-unit-file-control.socket",
+			"/etc/systemd/system/lite-nas-systemd-unit-file-control@.service":
+			return true
+		}
+	}
+	return false
 }
 
 // stageArchive fully validates and copies regular content into private staging.

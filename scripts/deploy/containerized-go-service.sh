@@ -67,6 +67,13 @@ deploy.containerizedGoService.installImage() {
 	deploy.refreshDockerAideRules || return 1
 }
 
+# Install the resource-control slice alongside a container service unit.
+deploy.containerizedGoService.installResourceSlice() {
+	local service="$1" unit_dir="$2"
+	local slice="system-lite_nas_${service//-/_}.slice"
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$slice" "$unit_dir/$slice"
+}
+
 # Install and load the named container AppArmor profile from repository policy.
 deploy.containerizedGoService.installProfile() {
 	local profile="$1"

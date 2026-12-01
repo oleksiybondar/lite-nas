@@ -3,6 +3,8 @@ Description=LiteNAS Moments caption model service
 After=docker.service nats-server.service lite-nas-before-startup.service
 Wants=docker.service nats-server.service
 Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_moments_models-captions.slice
+After=system-lite_nas_moments_models-captions.slice
 
 [Service]
 Type=simple
@@ -16,6 +18,7 @@ ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-moments-captions \
+    --cgroup-parent=system-lite_nas_moments_models-captions.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \
@@ -25,9 +28,8 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-moments-captions \
     --pids-limit=64 \
-    --memory=2500m \
-    --memory-swap=2500m \
-    --cpus=1.0 \
+    --memory=2560m \
+    --memory-swap=2560m \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
     --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \

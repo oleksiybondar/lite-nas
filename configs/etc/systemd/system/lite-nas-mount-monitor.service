@@ -4,6 +4,8 @@ After=apparmor.service docker.service network-online.target nats-server.service 
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 AssertSecurity=apparmor
+Requires=system-lite_nas_mount_monitor.slice
+After=system-lite_nas_mount_monitor.slice
 
 [Service]
 Type=simple
@@ -12,6 +14,7 @@ EnvironmentFile=/etc/lite-nas/mount-monitor.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-mount-monitor \
+    --cgroup-parent=system-lite_nas_mount_monitor.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

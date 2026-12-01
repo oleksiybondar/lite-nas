@@ -160,6 +160,7 @@ deploy.systemMetrics.installUnitFile() {
 		exit 1
 	fi
 
+	deploy.containerizedGoService.installResourceSlice system-metrics "${LITE_NAS_SYSTEM_METRICS_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_SYSTEM_METRICS_UNIT_TEMPLATE" "$LITE_NAS_SYSTEM_METRICS_UNIT_TARGET"
 }
 

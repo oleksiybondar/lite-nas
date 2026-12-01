@@ -227,56 +227,66 @@ fi
 if [ -f "$target_dir/lite-nas/before-startup.sh" ]; then
 	cp -p "$target_dir/lite-nas/before-startup.sh" "$before_startup_saved/before-startup.sh"
 fi
-# Migrate exact retired selections after preserving locally edited backup recipes.
-# Retain the paths as optional so existing snapshots can still be read.
-migrate_retired_backup_selection() {
-	local spec="$1" retired="$2" temporary_spec
+# Preserve local recipe settings, drop retired selections, and add missing packaged file paths.
+reconcile_backup_selections() {
+	local spec="$1" packaged_spec="$2" temporary_spec retired_paths
 	shift 2
 	[ -f "$spec" ] || return 0
+	retired_paths="$(printf '%s\n' "$@")"
 	temporary_spec="$(mktemp "${spec}.XXXXXX")" || return 1
-	if ! awk -v retired="$retired" '
-		function flush(    i) {
-			for (i = 1; i <= count; i++) {
-				if (selected && i == optional) print "optional=true"
-				else print lines[i]
-			}
-			if (selected && !optional) print "optional=true"
-			count = selected = optional = 0
+	if ! awk -v retired_paths="$retired_paths" '
+		BEGIN {
+			count = split(retired_paths, paths, "\n")
+			for (i = 1; i <= count; i++) retired[paths[i]] = 1
 		}
-		/^[[:space:]]*\[/ { flush() }
+		function flush(    name, directory, covered) {
+			if (!packaged) {
+				if (path == "" || !(path in retired)) {
+					printf "%s", contents
+					sections[section] = 1
+					if (path != "") selected[path] = 1
+					if (section ~ /^directory\./) directories[path] = 1
+				}
+			} else if (section ~ /^file\./ && path != "" && !(path in selected) && !(path in retired)) {
+				covered = 0
+				for (directory in directories) {
+					if (index(path, directory "/") == 1) covered = 1
+				}
+				if (!covered) {
+					name = section
+					while (name in sections) name = name "-current"
+					printf "\n[%s]\npath=%s\noptional=true\n", name, path
+					sections[name] = selected[path] = 1
+				}
+			}
+			contents = section = path = ""
+		}
+		FNR == 1 && NR != 1 {
+			# Flush the last local section before reading packaged defaults.
+			flush()
+			packaged = 1
+		}
+		/^[[:space:]]*\[[^]]+\]/ {
+			flush()
+			section = $0
+			sub(/^[[:space:]]*\[/, "", section)
+			sub(/\].*$/, "", section)
+		}
 		{
-			lines[++count] = $0
+			contents = contents $0 ORS
 			key = $0
 			sub(/^[[:space:]]*/, "", key)
-			sub(/[[:space:]]*=[[:space:]]*/, "=", key)
-			sub(/[[:space:]]*$/, "", key)
-			if (key == "path=" retired) selected = 1
-			if (key ~ /^optional=/) optional = count
+			if (key ~ /^path[[:space:]]*=/) {
+				sub(/^path[[:space:]]*=[[:space:]]*/, "", key)
+				sub(/[[:space:]]+$/, "", key)
+				path = key
+			}
 		}
 		END { flush() }
-	' "$spec" >"$temporary_spec"; then
+	' "$spec" "$packaged_spec" >"$temporary_spec"; then
 		rm -f -- "$temporary_spec"
 		return 1
 	fi
-	local section path
-	while [ "$#" -gt 0 ]; do
-		section="$1" path="$2"
-		shift 2
-		if awk -F= -v path="$path" '
-			/^[[:space:]]*path[[:space:]]*=/ {
-				value = $2
-				gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
-				if (value == path) found = 1
-			}
-			END { exit !found }
-		' "$temporary_spec"; then
-			continue
-		fi
-		while grep -Fxq "[file.$section]" "$temporary_spec"; do
-			section="$section-current"
-		done
-		printf '\n[file.%s]\npath=%s\noptional=true\n' "$section" "$path" >>"$temporary_spec" || return 1
-	done
 	if cmp -s -- "$spec" "$temporary_spec"; then
 		rm -f -- "$temporary_spec"
 		return
@@ -329,24 +339,44 @@ for rule_service in log-analysis security-automation; do
 		"$source_dir/lite-nas/$rule_service/rules.d" "$target_dir/lite-nas/$rule_service/rules.d"
 done
 migrate_redundant_postfix_backup_selection
-migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+# Backup restore can restart service units. The updater timer is managed by deployment.
+antivirus_spec="$target_dir/lite-nas/backup.d/antivirus.conf"
+if [ -f "$antivirus_spec" ]; then
+	sed -E -i '/^[[:space:]]*restart_units[[:space:]]*=/ {
+		s/(=[[:space:]]*)lite-nas-antivirus-updater\.timer[[:space:]]*(,[[:space:]]*|$)/\1/
+		s/,[[:space:]]*lite-nas-antivirus-updater\.timer[[:space:]]*(,|$)/\1/
+	}' "$antivirus_spec"
+fi
+reconcile_backup_selections "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	"$source_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.sbin.nginx \
+	/etc/apparmor.d/usr.lib.postfix.sbin \
+	/etc/apparmor.d/lite-nas-systemd-unit-file-control \
 	/etc/apparmor.d/usr.libexec.lite-nas.antivirus \
-	antivirus-container /etc/apparmor.d/usr.libexec.lite-nas.antivirus-container \
-	antivirus-updater /etc/apparmor.d/usr.libexec.lite-nas.antivirus-updater
-migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
 	/etc/apparmor.d/usr.libexec.lite-nas.auth-service \
-	auth-container /etc/apparmor.d/usr.libexec.lite-nas.auth-container
-migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.backup-restore \
+	/etc/apparmor.d/usr.libexec.lite-nas.file-service \
 	/etc/apparmor.d/usr.libexec.lite-nas.journal-manager \
-	journal-manager /etc/apparmor.d/lite-nas-journal-manager
-migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.lite-nas-file-writer \
+	/etc/apparmor.d/usr.libexec.lite-nas.litenas-integrity \
+	/etc/apparmor.d/usr.libexec.lite-nas.moments \
+	/etc/apparmor.d/usr.libexec.lite-nas.mount-monitor \
+	/etc/apparmor.d/usr.libexec.lite-nas.network-security \
 	/etc/apparmor.d/usr.libexec.lite-nas.operational-safety-automation \
-	security-automation-container /etc/apparmor.d/lite-nas-security-automation \
-	security-automation-effect /etc/apparmor.d/lite-nas-security-automation-effect \
-	operational-safety-automation-container /etc/apparmor.d/lite-nas-operational-safety-automation \
-	operational-safety-automation-effect /etc/apparmor.d/lite-nas-operational-safety-automation-effect
-migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/systemd.conf" \
-	/etc/systemd/system/lite-nas-log-analysis.socket
+	/etc/apparmor.d/usr.libexec.lite-nas.resources-monitor \
+	/etc/apparmor.d/usr.libexec.lite-nas.service-metrics \
+	/etc/apparmor.d/usr.libexec.lite-nas.service-watchdog \
+	/etc/apparmor.d/usr.libexec.lite-nas.services-manager \
+	/etc/apparmor.d/usr.libexec.lite-nas.session-manager \
+	/etc/apparmor.d/usr.libexec.lite-nas.stream-service \
+	/etc/apparmor.d/usr.libexec.lite-nas.system-service-monitor \
+	/etc/apparmor.d/usr.libexec.lite-nas.usb-manager \
+	/etc/apparmor.d/usr.libexec.lite-nas.web-gateway
+reconcile_backup_selections "$target_dir/lite-nas/backup.d/systemd.conf" \
+	"$source_dir/lite-nas/backup.d/systemd.conf" \
+	/etc/systemd/system/lite-nas-log-analysis.socket \
+	/etc/systemd/system/lite-nas-systemd-unit-file-control.socket \
+	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is
 # also copied from the saved local backup.d tree above. Remove it after all
 # config copies so package upgrades and later deployments cannot restore it.

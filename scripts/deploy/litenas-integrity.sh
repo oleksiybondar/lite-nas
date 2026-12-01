@@ -151,6 +151,7 @@ deploy.liteNASIntegrity.installUnitFile() {
 		exit 1
 	fi
 
+	deploy.containerizedGoService.installResourceSlice integrity "${LITE_NAS_INTEGRITY_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_INTEGRITY_UNIT_TEMPLATE" "$LITE_NAS_INTEGRITY_UNIT_TARGET"
 }
 

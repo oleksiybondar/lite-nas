@@ -34,6 +34,7 @@ create_systemd_validation_root() {
 		"$systemd_root/etc/lite-nas" \
 		"$systemd_root/usr/bin" \
 		"$systemd_root/usr/libexec/lite-nas"
+	cp configs/etc/systemd/system/system-lite_nas_*.slice "$systemd_root/etc/systemd/system/"
 	cp configs/etc/systemd/system/lite-nas-before-startup.service \
 		"$systemd_root/etc/systemd/system/lite-nas-before-startup.service"
 	cp configs/etc/lite-nas/before-startup.sh \

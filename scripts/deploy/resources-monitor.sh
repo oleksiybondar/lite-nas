@@ -108,6 +108,7 @@ deploy.resourcesMonitor.installUnitFile() {
 		log.error "Missing resources-monitor systemd unit template: $LITE_NAS_RESOURCES_MONITOR_UNIT_TEMPLATE"
 		exit 1
 	fi
+	deploy.containerizedGoService.installResourceSlice resources-monitor "${LITE_NAS_RESOURCES_MONITOR_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_RESOURCES_MONITOR_UNIT_TEMPLATE" "$LITE_NAS_RESOURCES_MONITOR_UNIT_TARGET"
 }
 

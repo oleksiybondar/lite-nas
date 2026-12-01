@@ -182,6 +182,7 @@ deploy.zfsMetrics.installUnitFile() {
 		log.error "Missing zfs-metrics systemd unit template: $LITE_NAS_ZFS_METRICS_UNIT_TEMPLATE"
 		exit 1
 	fi
+	deploy.containerizedGoService.installResourceSlice zfs-metrics "${LITE_NAS_ZFS_METRICS_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_ZFS_METRICS_UNIT_TEMPLATE" "$LITE_NAS_ZFS_METRICS_UNIT_TARGET"
 }
 

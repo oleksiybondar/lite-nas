@@ -4,6 +4,8 @@ After=docker.service lite-nas-security-automation-effect.socket network-online.t
 Wants=network-online.target
 Requires=docker.service lite-nas-security-automation-effect.socket nats-server.service lite-nas-before-startup.service
 AssertSecurity=apparmor
+Requires=system-lite_nas_security_automation.slice
+After=system-lite_nas_security_automation.slice
 
 [Service]
 Type=simple
@@ -12,6 +14,7 @@ EnvironmentFile=/etc/lite-nas/security-automation.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-security-automation \
+    --cgroup-parent=system-lite_nas_security_automation.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

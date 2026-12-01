@@ -1,0 +1,6 @@
+[Unit]
+Description=LiteNAS mount-monitor container resource controls
+
+[Slice]
+CPUWeight=200
+CPUQuota=20%

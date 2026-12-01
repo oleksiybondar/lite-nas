@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=apparmor.service docker.service network-online.target nats-server.service lite-nas-security-logging-manager.service systemd-journald.service usbguard.service ufw.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service lite-nas-system-logging-manager.service lite-nas-security-email-notifier.service lite-nas-system-email-notifier.service lite-nas-system-metrics.service lite-nas-network-metrics.service lite-nas-process-metrics.service lite-nas-disk-metrics.service lite-nas-service-metrics.service lite-nas-zfs-metrics.service lite-nas-resources-monitor.service lite-nas-integrity.service lite-nas-mount-monitor.service lite-nas-antivirus.service lite-nas-system-service-monitor.service lite-nas-log-analysis.service lite-nas-network-security.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_service_watchdog.slice
+After=system-lite_nas_service_watchdog.slice
 
 [Service]
 Type=simple
@@ -11,6 +13,7 @@ EnvironmentFile=/etc/lite-nas/service-watchdog.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-service-watchdog \
+    --cgroup-parent=system-lite_nas_service_watchdog.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

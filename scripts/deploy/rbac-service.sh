@@ -154,6 +154,7 @@ deploy.rbacService.installUnitFile() {
 		exit 1
 	fi
 
+	deploy.containerizedGoService.installResourceSlice rbac "${LITE_NAS_RBAC_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_RBAC_UNIT_TEMPLATE" "$LITE_NAS_RBAC_UNIT_TARGET"
 }
 

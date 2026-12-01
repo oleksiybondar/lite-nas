@@ -57,6 +57,7 @@ deploy.journalManager.deploy() {
 		/usr/libexec/lite-nas/journal-manager || return 1
 	deploy.containerizedGoService.removeHostBinary /usr/libexec/lite-nas/journal-manager || return 1
 	deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-journal-manager || return 1
+	deploy.containerizedGoService.installResourceSlice journal-manager /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$unit" "/etc/systemd/system/$unit" || return 1
 	if [ "$should_start" = 1 ]; then
 		deploy.enableAndRefreshService "$unit" || return 1

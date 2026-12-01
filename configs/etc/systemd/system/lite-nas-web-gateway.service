@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_web_gateway.slice
+After=system-lite_nas_web_gateway.slice
 
 [Service]
 # The application appends to its dedicated host log.
@@ -13,6 +15,7 @@ EnvironmentFile=/etc/lite-nas/web-gateway.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-web-gateway \
+    --cgroup-parent=system-lite_nas_web_gateway.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

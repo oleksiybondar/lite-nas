@@ -3,12 +3,15 @@ Description=LiteNAS NATS container
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+Requires=system-lite_nas_nats_server.slice
+After=system-lite_nas_nats_server.slice
 
 [Service]
 EnvironmentFile=/etc/lite-nas/nats-server.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-nats \
+    --cgroup-parent=system-lite_nas_nats_server.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -20,7 +23,6 @@ ExecStart=/usr/bin/docker run \
     --pids-limit=128 \
     --memory=384m \
     --memory-swap=384m \
-    --cpus=2 \
     --user=${NATS_UID}:${NATS_GID} \
     --tmpfs /tmp:rw,nosuid,nodev,size=32m \
     --volume /etc/nats-server.conf:/etc/nats-server.conf:ro \

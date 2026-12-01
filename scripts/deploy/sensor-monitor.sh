@@ -151,6 +151,7 @@ deploy.sensorMonitor.deploy() {
 	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_SENSOR_MONITOR_BINARY_TARGET" || return 1
 	install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/runtime/sensor-monitor-container.sh" \
 		/usr/libexec/lite-nas/sensor-monitor-container || return 1
+	deploy.containerizedGoService.installResourceSlice sensor-monitor "${LITE_NAS_SENSOR_MONITOR_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_SENSOR_MONITOR_UNIT_TEMPLATE" "$LITE_NAS_SENSOR_MONITOR_UNIT_TARGET" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1
 

@@ -128,6 +128,7 @@ deploy.securityEmailNotifier.installUnitFile() {
 		log.error "Missing security-email-notifier systemd unit template: $LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TEMPLATE"
 		exit 1
 	fi
+	deploy.containerizedGoService.installResourceSlice security-email-notifier "${LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TEMPLATE" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_UNIT_TARGET"
 }
 

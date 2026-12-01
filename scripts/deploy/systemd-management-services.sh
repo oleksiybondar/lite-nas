@@ -297,6 +297,11 @@ deploy.systemdManagementServices.deploy() {
 		"$LITE_NAS_REPO_ROOT/docker/$name/Dockerfile" "$name" "$archive" || return 1
 	deploy.containerizedGoService.installProfile "$profile" || return 1
 	deploy.containerizedGoService.removeHostBinary "/usr/libexec/lite-nas/$name" || return 1
+	case "$name" in
+	service-metrics | services-manager | session-manager | mount-monitor | service-watchdog)
+		deploy.containerizedGoService.installResourceSlice "$name" /etc/systemd/system || return 1
+		;;
+	esac
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/$user.service" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1
 

@@ -2,6 +2,8 @@
 Description=LiteNAS ZFS Manager
 Requires=docker.service nats-server.service
 After=docker.service nats-server.service
+Requires=system-lite_nas_zfs_manager.slice
+After=system-lite_nas_zfs_manager.slice
 
 [Service]
 Type=simple
@@ -19,6 +21,7 @@ Environment=ZFS_MANAGER_IMAGE=lite-nas/zfs-manager:local
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-zfs-manager \
+    --cgroup-parent=system-lite_nas_zfs_manager.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

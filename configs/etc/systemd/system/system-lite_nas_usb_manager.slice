@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS usb-manager container resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=35%
+MemoryHigh=24M

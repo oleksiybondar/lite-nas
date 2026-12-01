@@ -115,6 +115,7 @@ deploy.diskMetrics.deploy() {
 		"$LITE_NAS_REPO_ROOT/docker/disk-metrics/Dockerfile" disk-metrics "$image_archive" || return 1
 	deploy.containerizedGoService.installProfile "$LITE_NAS_DISK_METRICS_PROFILE" || return 1
 	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_DISK_METRICS_BINARY_TARGET" || return 1
+	deploy.containerizedGoService.installResourceSlice disk-metrics "${LITE_NAS_DISK_METRICS_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_DISK_METRICS_UNIT_TEMPLATE" "$LITE_NAS_DISK_METRICS_UNIT_TARGET" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1
 

@@ -2,6 +2,8 @@
 Description=LiteNAS Users Manager
 Requires=docker.service nats-server.service lite-nas-auth.service
 After=docker.service nats-server.service lite-nas-auth.service
+Requires=system-lite_nas_users_manager.slice
+After=system-lite_nas_users_manager.slice
 
 [Service]
 Type=simple
@@ -15,6 +17,7 @@ Environment=USERS_MANAGER_IMAGE=lite-nas/users-manager:local
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-users-manager \
+    --cgroup-parent=system-lite_nas_users_manager.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

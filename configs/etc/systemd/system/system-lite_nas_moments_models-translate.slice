@@ -1,0 +1,5 @@
+[Unit]
+Description=LiteNAS Moments translate model memory controls
+
+[Slice]
+MemoryHigh=1280M

@@ -3,6 +3,8 @@ Description=LiteNAS auth service
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=docker.service network-online.target nats-server.service lite-nas-rbac.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_auth.slice
+After=system-lite_nas_auth.slice
 
 [Service]
 Type=simple
@@ -13,6 +15,7 @@ Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:local
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-auth \
+    --cgroup-parent=system-lite_nas_auth.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

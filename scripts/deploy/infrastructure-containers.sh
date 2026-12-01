@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 # Existing backup specs survive config deployment, so append new mounts on upgrades.
 deploy.infrastructure.backupPath() {
@@ -90,6 +92,7 @@ deploy.infrastructure.validateNatsConfig() {
 # Load NATS after TLS material exists, retaining its host account and service name.
 deploy.infrastructure.nats() {
 	local uid gid
+	deploy.containerizedGoService.installResourceSlice nats-server /etc/systemd/system || return 1
 	deploy.infrastructure.prepare nats nats-server.log nats-server lite-nas/nats:local usr.libexec.lite-nas.nats-container "${1:-}" || return 1
 	uid="$(id -u nats)" && gid="$(id -g nats)" || return 1
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
@@ -102,6 +105,7 @@ deploy.infrastructure.nats() {
 		install -D -m 0600 /dev/stdin /etc/lite-nas/nats-server.env
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf container-identity /etc/lite-nas/nats-server.env
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-container /etc/systemd/system/nats-server.service
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-server-slice /etc/systemd/system/system-lite_nas_nats_server.slice || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/apparmor.conf nats-container /etc/apparmor.d/usr.libexec.lite-nas.nats-container
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		deploy.infrastructure.validateNatsConfig "$uid:$gid" || return 1

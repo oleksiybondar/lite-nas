@@ -4,6 +4,8 @@ DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
 # shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
+# shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/nginx.sh"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/nginx-container.sh"
@@ -111,7 +113,15 @@ deploy.moments.deploy() {
 			setfacl -m u:syslog:r "$log_path" || return 1
 		fi
 	done
-	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service
+	local model_slice
+	for model_slice in system-lite_nas_moments_models{,-translate,-vectors,-captions}.slice; do
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$model_slice" \
+			"/etc/systemd/system/$model_slice" || return 1
+	done
+	deploy.containerizedGoService.installResourceSlice moments /etc/systemd/system || return 1
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service || return 1
+	# Remove the obsolete launcher quota written by previous deployments.
+	rm -f /etc/systemd/system/lite-nas-moments.service.d/200-percent-total-cpu.conf || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-media-processor.service" /etc/systemd/system/lite-nas-moments-media-processor.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-captions.service" /etc/systemd/system/lite-nas-moments-captions.service
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-vectors.service" /etc/systemd/system/lite-nas-moments-vectors.service
@@ -398,20 +408,9 @@ deploy.moments.smokeTestEmbedding() {
 		"$image_tag" /opt/lite-nas/smoke_embedding_model.py "$model"
 }
 
-# Print a systemd quota equal to two CPUs of total capacity.
-deploy.moments.cpuQuota() {
-	printf '200%%\n'
-}
-
-# Enables the Moments service with a quota shared by the API and model workers.
+# Enable the model workers and the Moments API.
 deploy.moments.enableAndStart() {
 	if deploy.hasUsableSystemd; then
-		local quota dropin_dir
-		quota="$(deploy.moments.cpuQuota)" || quota=200%
-		dropin_dir=/etc/systemd/system/lite-nas-moments.service.d
-		install -d -m 0755 "$dropin_dir" || return 1
-		printf '[Service]\nCPUQuota=%s\n' "$quota" >"$dropin_dir/200-percent-total-cpu.conf" || return 1
-		chmod 0644 "$dropin_dir/200-percent-total-cpu.conf" || return 1
 		systemctl daemon-reload || return 1
 		deploy.enableAndRefreshService lite-nas-moments-media-processor.service || return 1
 		deploy.enableAndRefreshService lite-nas-moments-captions.service || return 1

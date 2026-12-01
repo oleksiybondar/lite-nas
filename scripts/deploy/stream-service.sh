@@ -113,6 +113,7 @@ deploy.streamService.installEnvironment() {
 }
 
 deploy.streamService.installUnitFile() {
+	deploy.containerizedGoService.installResourceSlice stream-service /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_STREAM_SERVICE_UNIT_SOURCE" \
 		/etc/systemd/system/lite-nas-stream-service.service
 }

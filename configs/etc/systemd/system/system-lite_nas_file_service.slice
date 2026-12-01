@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS file-service container resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=200%
+MemoryHigh=512M

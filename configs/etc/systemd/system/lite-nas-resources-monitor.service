@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 After=docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_resources_monitor.slice
+After=system-lite_nas_resources_monitor.slice
 
 [Service]
 # The application appends to its dedicated host log.
@@ -13,6 +15,7 @@ EnvironmentFile=/etc/lite-nas/resources-monitor.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-resources-monitor \
+    --cgroup-parent=system-lite_nas_resources_monitor.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

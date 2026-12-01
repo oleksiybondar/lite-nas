@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 # deploy.usersManager.deploy installs the privileged account container and host unit.
 deploy.usersManager.deploy() {
@@ -92,6 +94,7 @@ deploy.usersManager.deploy() {
 	fi
 	rm -rf "$cache_dir"
 	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
+	deploy.containerizedGoService.installResourceSlice users-manager /etc/systemd/system || return 1
 	install -D -m 0644 -- "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-users-manager.service" /etc/systemd/system/lite-nas-users-manager.service || return 1
 	if [ "$should_start" = 1 ]; then deploy.enableAndRefreshService lite-nas-users-manager.service; fi
 }

@@ -133,6 +133,7 @@ deploy.processMetrics.installUnitFile() {
 		return 1
 	fi
 
+	deploy.containerizedGoService.installResourceSlice process-metrics "${LITE_NAS_PROCESS_METRICS_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$LITE_NAS_PROCESS_METRICS_UNIT_TEMPLATE" "$LITE_NAS_PROCESS_METRICS_UNIT_TARGET"
 }
 

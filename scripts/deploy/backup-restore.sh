@@ -12,20 +12,6 @@ deploy.backupRestore.requireTools() {
 	done
 }
 
-# Keep accepting old archives that include the retired host-executable profile.
-deploy.backupRestore.allowLegacyProfileSnapshot() {
-	local spec="$1"
-	local legacy_path='path=/etc/apparmor.d/usr.libexec.lite-nas.backup-restore'
-	if awk -v legacy_path="$legacy_path" '
-		/^\[/ { legacy = 0 }
-		$0 == legacy_path { selected = legacy = 1 }
-		legacy && /^optional=/ { optional = 1 }
-		END { exit !(selected && !optional) }
-	' "$spec"; then
-		sed -i '/^path=\/etc\/apparmor\.d\/usr\.libexec\.lite-nas\.backup-restore$/a optional=true' "$spec"
-	fi
-}
-
 deploy.backupRestore.deploy() {
 	local binary="$1" should_start="${2:-1}" archive="${3:-}"
 	local name=backup-restore image=lite-nas/backup-restore:local
@@ -49,7 +35,6 @@ deploy.backupRestore.deploy() {
 		/etc/tmpfiles.d/lite-nas-backup-restore.conf || return 1
 	deploy.installMergedConfig "$source_etc/lite-nas/backup.d/$name.conf" \
 		"/etc/lite-nas/backup.d/$name.conf" root root || return 1
-	deploy.backupRestore.allowLegacyProfileSnapshot /etc/lite-nas/backup.d/apparmor.conf || return 1
 
 	# Restore preserves the ownership of host files and applies UFW on the host network.
 	uid="$(id -u root)" && gid="$(id -g root)" || return 1

@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_stream_service.slice
+After=system-lite_nas_stream_service.slice
 
 [Service]
 Type=simple
@@ -11,6 +13,7 @@ EnvironmentFile=/etc/lite-nas/stream-service.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-stream-service \
+    --cgroup-parent=system-lite_nas_stream_service.slice \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -20,7 +23,6 @@ ExecStart=/usr/bin/docker run \
     --cap-add=SETUID \
     --cap-add=SETGID \
     --memory=1g \
-    --cpus=2 \
     --pids-limit=256 \
     --security-opt=apparmor=lite-nas-stream-service \
     --user=${STREAM_SERVICE_UID}:${STREAM_SERVICE_GID} \

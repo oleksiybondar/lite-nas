@@ -119,6 +119,7 @@ deploy.securityMonitor.deployAntivirus() {
 	deploy.containerizedGoService.installProfile usr.libexec.lite-nas.antivirus-updater || return 1
 	deploy.containerizedGoService.removeHostBinary /usr/libexec/lite-nas/antivirus || return 1
 
+	deploy.containerizedGoService.installResourceSlice antivirus /etc/systemd/system || return 1
 	install -D -m 0644 "$unit_source" /etc/systemd/system/lite-nas-antivirus.service || return 1
 	install -D -m 0644 "$updater_source" /etc/systemd/system/lite-nas-antivirus-updater.service || return 1
 	install -D -m 0644 "$updater_timer_source" /etc/systemd/system/lite-nas-antivirus-updater.timer || return 1
@@ -214,6 +215,7 @@ deploy.securityMonitor.deployNetworkSecurity() {
 		/usr/libexec/lite-nas/network-security || return 1
 	deploy.containerizedGoService.installProfile lite-nas-network-security || return 1
 	deploy.containerizedGoService.removeHostBinary /usr/libexec/lite-nas/network-security || return 1
+	deploy.containerizedGoService.installResourceSlice network-security /etc/systemd/system || return 1
 	install -D -m 0644 "$unit_source" /etc/systemd/system/lite-nas-network-security.service || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn "$rule_source" || return 1
 
@@ -443,6 +445,11 @@ deploy.securityMonitor.deploy() {
 		deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/backup.d/$name.conf" \
 			"/etc/lite-nas/backup.d/$name.conf" root root || return 1
 	fi
+	case "$name" in
+	log-analysis | security-automation | operational-safety-automation)
+		deploy.containerizedGoService.installResourceSlice "$name" /etc/systemd/system || return 1
+		;;
+	esac
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/lite-nas-$name.service"
 	if [ "$name" = "log-analysis" ]; then
 		deploy.containerizedGoService.removeHostBinary "$target" || return 1
