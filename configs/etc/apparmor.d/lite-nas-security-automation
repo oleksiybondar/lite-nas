@@ -1,0 +1,30 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-security-automation flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+
+  signal (receive) set=(term,kill) peer=runc,
+
+  /usr/libexec/lite-nas/security-automation mr,
+  /etc/lite-nas/security-automation.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-security-automation/** r,
+  /etc/lite-nas/certificates/identities/root-ca.crt r,
+  /etc/lite-nas/certificates/identities/lite-nas-security-automation/** r,
+  /var/log/security-automation.log rw,
+
+  /etc/lite-nas/security-automation/rules.d/ r,
+  /etc/lite-nas/security-automation/rules.d/*.json r,
+  /run/lite-nas-security-automation-effect/host.sock rw,
+  /var/lib/lite-nas/security-automation/ rw,
+  /var/lib/lite-nas/security-automation/** rwkl,
+  /sys/class/net/ r,
+  /sys/devices/** r,
+  network netlink raw,
+
+  include if exists <local/lite-nas-security-automation>
+}

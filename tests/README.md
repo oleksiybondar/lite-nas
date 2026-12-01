@@ -163,22 +163,36 @@ Network Security, and Security Logging Manager active. The helper spaces the
 last probes to accommodate UFW log rate limiting; the test can take about a
 minute before alert polling starts.
 
-## Security Automation effect enrollment
+## Automation effect enrollment
 
-The gateway authorization and rule-list cases run against the normal installed
-service. The UFW and SSH effect cases require a dedicated test host with the
-relevant rules permanently enrolled in its installed `rules.d` and the
-service restarted. Set `LITENAS_AUTOMATION_ENROLLMENT=1` only after the host has
-verified `network_reconnaissance` (single scan alert, source IP block and exact
-rollback) and `repeated_sudo_denial` (SSH session attribution and one-way
-termination). The tests then inspect the real UFW rules and SSH disconnect,
-rather than accepting an RPC success response as proof. The source-IP fixtures
-normalize their own incident after each case. The test runner needs
-passwordless `sudo -n /usr/sbin/ufw status` for read-only effect checks. The
-packaged host-changing candidate rules are disabled; the current service does
-not yet execute or restore host effects, so the effect suite remains gated
-until enrollment. The two alert-only startup defaults can be temporarily
-suspended and resumed through the operator UI without changing `rules.d`.
+The authorization and inventory cases run on a normal installed system.
+Run the host-effect cases on a dedicated test installation. With active UFW
+and a verified physical ingress interface, set
+`LITENAS_AUTOMATION_ENROLLMENT=1` to exercise the packaged
+`network_scan_sequence`, `network_reconnaissance`, and
+`repeated_sudo_denial` rules. The scan sequence injects synthetic logging
+events through the authenticated CLI. The tests verify an owned live UFW rule,
+explicit rollback, and a keyed detector reset. The fixture authenticates
+`testadmin` and primes sudo in its own terminal for UFW read-back. The session
+termination cases use an attributed local test login and the provisioned
+loopback SSH test account when logind reports its terminal. The
+browser-session test uses the host-local Gateway
+listener to simulate direct ingress and verify refresh of the revoked session
+returns HTTP 401.
+
+For CPU tests, install the documented operational safety CPU chain on a test
+host with usable cpufreq policies. Configure all caps for that host, start at
+the configured normal ceiling, and use short test cooldowns so the full chain
+can recover within 90 seconds. Use `LITENAS_OPERATIONAL_SAFETY_ENROLLMENT=1`
+to run the CPU cases. The tests publish and normalize synthetic temperature
+alerts, read every live policy ceiling, verify a new alert cancels cooldown,
+and exercise manual CLI restoration.
+
+To test USBGuard on a dedicated host, enroll an expendable device by setting
+`LITENAS_AUTOMATION_USB_PORT`, `LITENAS_AUTOMATION_USB_PRODUCT`, and
+`LITENAS_AUTOMATION_USB_HASH` to the exact values from `usbguard list-devices`.
+Start with the device allowed. The test verifies its live block policy and
+restores the recorded allow policy through the automation CLI.
 
 ## UI Page Objects
 

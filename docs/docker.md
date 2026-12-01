@@ -557,6 +557,51 @@ rules and installs Log Analysis rules covered by the Log Analysis directory
 backup. Run deployment after cross-host restores to regenerate their
 identity environment files before restarting the services.
 
+## Automation services
+
+Security Automation and Operational Safety Automation use the dedicated host
+accounts `lite-nas-security-automation` and `lite-nas-ops-automation`. The
+deployment scripts generate their `/etc/lite-nas/*.env` files from the host
+UID, primary GID, and the `lite-nas` GID used to read configuration and rules.
+Their containers use the host network for loopback NATS and `--userns host` to
+preserve bind-mount and socket permissions. Both have a read-only root
+filesystem, no capabilities, and no new privileges.
+
+| Service | Read-only mounts | Writable mounts |
+| --- | --- | --- |
+| Security Automation | Service configuration and rules, its NATS and service identity credentials and trust roots, token verification certificate, and its own effect socket directory | The incident journal under `/var/lib/lite-nas/security-automation` and the individual host application log |
+| Operational Safety Automation | Service configuration and rules, its NATS and service identity credentials and trust roots, token verification certificate, and its own effect socket directory | The event ID store under `/var/lib/lite-nas/operational-safety-automation/event-ids` and the individual host application log |
+
+The Docker launcher and host effect helpers have separate systemd confinement.
+Each root-owned socket admits connections from its dedicated service group.
+The socket-activated UFW helper retains NET_ADMIN and NET_RAW to apply and
+verify the two existing narrowly scoped UFW rule forms. The CPU helper runs as
+host root with an empty capability set because sysfs CPU policy attributes are
+root-owned. It runs the existing bounded `cpupower` operation and reads policy
+limits back. Each helper has a separate AppArmor profile, validates its typed
+operands, and serializes host changes through verification and rollback.
+
+Local deployment uses `scripts/deploy-security-automation.sh` and
+`scripts/deploy-operational-safety-automation.sh`. The Debian package supplies
+the images and the host helper executables. The shared image install function
+refreshes AIDE's immutable image rules after each image build or load. File
+logs use host logrotate and Log Analysis forwarding, while launcher and
+helper diagnostics are available through the host journal.
+
+Backup specifications include the rule and config files, identities,
+generated environment files, systemd units, AppArmor profiles, and Log
+Analysis drop-ins. Let active CPU tasks reach their normal limits before
+stopping Operational Safety Automation for a restore. Its recipe leaves
+service startup to the operator because CPU tasks are held in memory.
+
+For a cross-host restore, stop both automation units. Clear `restart_units`
+in the target Security Automation recipe and restart Backup and Restore to
+load that recipe before restoring files. Regenerate both identity files
+with the service deployment scripts and `--no-start`. Restore the original
+restart setting and reload Backup and Restore after the cross-host restore
+is complete. Verify the target UFW interfaces and enrolled CPU limits before
+starting the automation units.
+
 ## Adding another Dockerized service
 
 Use these steps when moving a service into an image or adding a new one:

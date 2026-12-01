@@ -11,11 +11,21 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"lite-nas/shared/automationhost"
 )
 
 const (
 	cpuPolicyRoot = "/sys/devices/system/cpu/cpufreq"
 )
+
+const cpuCapSocket = "/run/lite-nas-operational-safety-automation-effect/host.sock"
+
+type cpuCapRequest struct {
+	Cap      string
+	Expected string
+	Manual   bool
+}
 
 var cpuPolicyName = regexp.MustCompile(`^policy[0-9]+$`)
 
@@ -30,7 +40,7 @@ func applyCPUCap(ctx context.Context, capKHz, expectedKHz uint64) error {
 	if capKHz == 0 {
 		return errors.New("CPU cap must be positive")
 	}
-	return runCPUCapAtMode(ctx, cpuPolicyRoot, strconv.FormatUint(capKHz, 10), strconv.FormatUint(expectedKHz, 10), false)
+	return automationhost.Call(ctx, cpuCapSocket, 30*time.Second, cpuCapRequest{Cap: strconv.FormatUint(capKHz, 10), Expected: strconv.FormatUint(expectedKHz, 10)})
 }
 
 // applyManualCPUCap applies an authorized cap through cpupower.
@@ -38,7 +48,7 @@ func applyManualCPUCap(ctx context.Context, capKHz uint64) error {
 	if capKHz == 0 {
 		return errors.New("CPU cap must be positive")
 	}
-	return runCPUCapAtMode(ctx, cpuPolicyRoot, strconv.FormatUint(capKHz, 10), "0", true)
+	return automationhost.Call(ctx, cpuCapSocket, 30*time.Second, cpuCapRequest{Cap: strconv.FormatUint(capKHz, 10), Expected: "0", Manual: true})
 }
 
 // runCPUCapHelperAt applies the fixed policy operation at an injected root for tests.

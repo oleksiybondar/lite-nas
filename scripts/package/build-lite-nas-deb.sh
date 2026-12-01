@@ -898,6 +898,8 @@ for containerized_service in \
 	stream-service \
 	log-analysis \
 	network-security \
+	security-automation \
+	operational-safety-automation \
 	mount-monitor \
 	service-metrics \
 	session-manager \
@@ -1083,6 +1085,8 @@ for containerized_service in \
 	sensor-monitor \
 	log-analysis \
 	network-security \
+	security-automation \
+	operational-safety-automation \
 	mount-monitor \
 	service-metrics \
 	session-manager \

@@ -1,0 +1,30 @@
+[Unit]
+Description=LiteNAS security-automation host effect
+
+After=lite-nas-before-startup.service
+Requires=lite-nas-before-startup.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/lite-nas/security-automation host-effect-helper
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+AppArmorProfile=lite-nas-security-automation-effect
+RuntimeMaxSec=40s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeDirectory=lite-nas-security-ufw-%i
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=/run/lite-nas-security-ufw-%i
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ReadWritePaths=/run/lite-nas-security-automation-effect /etc/ufw -/var/lib/ufw -/run
+UMask=0027

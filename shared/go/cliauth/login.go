@@ -40,7 +40,9 @@ func Login(ctx context.Context, client messaging.Client, ask Prompt) (string, er
 		return "", errors.New("invalid credentials")
 	}
 	var response contract.LoginResponse
-	err = client.Request(ctx, contract.LoginRPCSubject, contract.LoginRequest{Username: username, Password: password}, &response)
+	err = client.Request(ctx, contract.LoginRPCSubject, contract.LoginRequest{
+		Username: username, Password: password, UserAgent: "LiteNAS CLI",
+	}, &response)
 	password = ""
 	if err != nil {
 		return "", err

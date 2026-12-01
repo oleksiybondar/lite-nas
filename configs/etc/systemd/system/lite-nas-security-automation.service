@@ -1,18 +1,45 @@
 [Unit]
 Description=LiteNAS security automation service
-After=network-online.target nats-server.service lite-nas-security-logging-manager.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
+After=docker.service lite-nas-security-automation-effect.socket network-online.target nats-server.service lite-nas-security-logging-manager.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
+Requires=docker.service lite-nas-security-automation-effect.socket nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
 
 [Service]
 Type=simple
-User=lite-nas-security-automation
-Group=lite-nas-security-automation
-ExecStart=/usr/libexec/lite-nas/security-automation
+EnvironmentFile=/etc/lite-nas/security-automation.env
+# The file log and durable automation state are the only writable host mounts.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-security-automation \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-security-automation \
+    --security-opt=no-new-privileges \
+    --user=${SECURITY_AUTOMATION_UID}:${SECURITY_AUTOMATION_GID} \
+    --group-add=${SECURITY_AUTOMATION_LITE_NAS_GID} \
+    --mount type=bind,src=/etc/lite-nas/security-automation.conf,dst=/etc/lite-nas/security-automation.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-security-automation,dst=/etc/lite-nas/certificates/transport/lite-nas-security-automation,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/root-ca.crt,dst=/etc/lite-nas/certificates/identities/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/lite-nas-security-automation,dst=/etc/lite-nas/certificates/identities/lite-nas-security-automation,readonly \
+    --mount type=bind,src=/var/log/lite-nas/security-automation.log,dst=/var/log/security-automation.log \
+    --mount type=bind,src=/etc/lite-nas/security-automation,dst=/etc/lite-nas/security-automation,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/run/lite-nas-security-automation-effect,dst=/run/lite-nas-security-automation-effect,readonly \
+    --mount type=bind,src=/var/lib/lite-nas/security-automation,dst=/var/lib/lite-nas/security-automation \
+    ${SECURITY_AUTOMATION_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-security-automation
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-security-automation
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
-NoNewPrivileges=no
+NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
@@ -26,19 +53,14 @@ ProtectProc=invisible
 ProtectSystem=strict
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-IPAddressDeny=any
-IPAddressAllow=127.0.0.1
-IPAddressAllow=::1
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas/security-automation.conf /etc/lite-nas/security-automation /etc/lite-nas/certificates/transport /etc/lite-nas/certificates/auth
-ReadWritePaths=/var/log/lite-nas/security-automation.log /var/lib/lite-nas/security-automation /etc/ufw -/run/sudo -/var/lib/sudo -/var/db/sudo
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

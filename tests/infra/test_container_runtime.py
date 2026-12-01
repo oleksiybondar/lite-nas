@@ -792,6 +792,18 @@ def test_zfs_service_images_include_shared_zfs_tools(
             marks=pytest.mark.NetworkSecurity,
             id="network-security",
         ),
+        pytest.param(
+            "lite-nas/security-automation:local",
+            "10001:10001",
+            marks=pytest.mark.SecurityAutomation,
+            id="security-automation",
+        ),
+        pytest.param(
+            "lite-nas/operational-safety-automation:local",
+            "10001:10001",
+            marks=pytest.mark.OperationalSafetyAutomation,
+            id="operational-safety-automation",
+        ),
     ],
 )
 def test_service_images_default_to_non_root_numeric_users(

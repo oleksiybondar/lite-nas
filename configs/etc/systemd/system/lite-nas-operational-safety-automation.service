@@ -1,15 +1,41 @@
 [Unit]
 Description=LiteNAS operational safety automation service
-After=network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
+After=docker.service lite-nas-operational-safety-automation-effect.socket network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=nats-server.service lite-nas-before-startup.service
+Requires=docker.service lite-nas-operational-safety-automation-effect.socket nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
 
 [Service]
 Type=simple
-User=root
-Group=lite-nas-ops-automation
-SupplementaryGroups=lite-nas lite-nas-security lite-nas-operator
-ExecStart=/usr/libexec/lite-nas/operational-safety-automation
+EnvironmentFile=/etc/lite-nas/operational-safety-automation.env
+# The file log and durable automation state are the only writable host mounts.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-operational-safety-automation \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-operational-safety-automation \
+    --security-opt=no-new-privileges \
+    --user=${OPERATIONAL_SAFETY_AUTOMATION_UID}:${OPERATIONAL_SAFETY_AUTOMATION_GID} \
+    --group-add=${OPERATIONAL_SAFETY_AUTOMATION_LITE_NAS_GID} \
+    --mount type=bind,src=/etc/lite-nas/operational-safety-automation.conf,dst=/etc/lite-nas/operational-safety-automation.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-ops-automation,dst=/etc/lite-nas/certificates/transport/lite-nas-ops-automation,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/root-ca.crt,dst=/etc/lite-nas/certificates/identities/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/lite-nas-ops-automation,dst=/etc/lite-nas/certificates/identities/lite-nas-ops-automation,readonly \
+    --mount type=bind,src=/var/log/lite-nas/operational-safety-automation.log,dst=/var/log/operational-safety-automation.log \
+    --mount type=bind,src=/etc/lite-nas/operational-safety-automation,dst=/etc/lite-nas/operational-safety-automation,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/run/lite-nas-operational-safety-automation-effect,dst=/run/lite-nas-operational-safety-automation-effect,readonly \
+    --mount type=bind,src=/var/lib/lite-nas/operational-safety-automation/event-ids,dst=/var/lib/lite-nas/operational-safety-automation/event-ids \
+    ${OPERATIONAL_SAFETY_AUTOMATION_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-operational-safety-automation
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-operational-safety-automation
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/
@@ -22,24 +48,19 @@ ProtectHome=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes
-ProtectKernelTunables=no
+ProtectKernelTunables=yes
 ProtectProc=invisible
 ProtectSystem=strict
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-IPAddressDeny=any
-IPAddressAllow=127.0.0.1
-IPAddressAllow=::1
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-ReadOnlyPaths=/etc/lite-nas/operational-safety-automation.conf /etc/lite-nas/operational-safety-automation /etc/lite-nas/certificates/transport /etc/lite-nas/certificates/auth
-ReadWritePaths=/var/log/lite-nas/operational-safety-automation.log /var/lib/lite-nas/operational-safety-automation -/sys/devices/system/cpu/cpufreq
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]

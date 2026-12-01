@@ -108,6 +108,26 @@ APPARMOR_PROFILE_CASES = [
         "/usr/libexec/lite-nas/security-logging-manager-cli",
         id="security-logging-manager-cli-profile",
     ),
+    pytest.param(
+        "lite-nas-security-automation",
+        marks=pytest.mark.SecurityAutomation,
+        id="security-automation-profile",
+    ),
+    pytest.param(
+        "lite-nas-security-automation-effect",
+        marks=pytest.mark.SecurityAutomation,
+        id="security-automation-effect-profile",
+    ),
+    pytest.param(
+        "lite-nas-operational-safety-automation",
+        marks=pytest.mark.OperationalSafetyAutomation,
+        id="operational-safety-automation-profile",
+    ),
+    pytest.param(
+        "lite-nas-operational-safety-automation-effect",
+        marks=pytest.mark.OperationalSafetyAutomation,
+        id="operational-safety-automation-effect-profile",
+    ),
     pytest.param("lite-nas-nginx", marks=pytest.mark.Nginx, id="nginx-profile"),
     pytest.param("lite-nas-nats", marks=pytest.mark.NATS, id="nats-profile"),
     pytest.param("lite-nas-postfix", marks=pytest.mark.Postfix, id="postfix-profile"),

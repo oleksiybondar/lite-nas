@@ -57,9 +57,9 @@ func TestPackagedPostfixSpecDoesNotSelectNestedFiles(t *testing.T) {
 }
 
 // Requirements: backup-restore/FR-002, operational-safety-automation/BR-001.
-// TestPackagedOperationalSafetySpecIncludesRuleSkeleton checks that a future
-// configured rule set is captured with its owning service configuration.
-func TestPackagedOperationalSafetySpecIncludesRuleSkeleton(t *testing.T) {
+// TestPackagedOperationalSafetySpecSelectsRuntimeConfiguration checks that
+// the recipe captures the service rules, identity, state, and unit files.
+func TestPackagedOperationalSafetySpecSelectsRuntimeConfiguration(t *testing.T) {
 	path := "../../configs/etc/lite-nas/backup.d/operational-safety-automation.conf"
 	got, err := LoadSpec(path, "operational-safety-automation")
 	if err != nil {
@@ -71,6 +71,15 @@ func TestPackagedOperationalSafetySpecIncludesRuleSkeleton(t *testing.T) {
 			{Path: "/etc/lite-nas/operational-safety-automation.conf"},
 			{Path: "/etc/lite-nas/operational-safety-automation", Directory: true},
 			{Path: "/var/lib/lite-nas/operational-safety-automation/event-ids", Directory: true},
+			{Path: "/etc/lite-nas/operational-safety-automation.env"},
+			{Path: "/etc/lite-nas/log-analysis/rules.d/operational-safety-automation.json"},
+			{Path: "/etc/systemd/system/lite-nas-operational-safety-automation.service"},
+			{Path: "/etc/systemd/system/lite-nas-operational-safety-automation-effect.socket"},
+			{Path: "/etc/systemd/system/lite-nas-operational-safety-automation-effect@.service"},
+			{Path: "/etc/lite-nas/certificates/transport/root-ca.crt"},
+			{Path: "/etc/lite-nas/certificates/transport/lite-nas-ops-automation", Directory: true},
+			{Path: "/etc/lite-nas/certificates/identities/root-ca.crt"},
+			{Path: "/etc/lite-nas/certificates/identities/lite-nas-ops-automation", Directory: true},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

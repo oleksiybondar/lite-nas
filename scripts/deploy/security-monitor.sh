@@ -231,7 +231,6 @@ deploy.securityMonitor.deploy() {
 	local should_start="${3:-1}"
 	local user="lite-nas-$name"
 	if [ "$name" = "operational-safety-automation" ]; then
-		rm -f /etc/sudoers.d/lite-nas-operational-safety-automation
 		user="lite-nas-ops-automation"
 	fi
 	local extra_groups="lite-nas,$user"
@@ -243,7 +242,7 @@ deploy.securityMonitor.deploy() {
 	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d"
 	local rules_target=/etc/lite-nas/log-analysis/rules.d
 	local image_archive="${LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE:-}"
-	local image="lite-nas/log-analysis:local"
+	local image="lite-nas/$name:local"
 	local log_dir=/var/log/lite-nas
 
 	if [ "$name" = "antivirus" ]; then
@@ -273,6 +272,15 @@ deploy.securityMonitor.deploy() {
 		{ [ "$name" = "log-analysis" ] && [ ! -f "$source_binary" ] && [ -z "$image_archive" ] && [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; }; then
 		log.error "Missing binary, configuration, or unit for $name"
 		return 1
+	fi
+	if [ "$name" != "log-analysis" ]; then
+		image_archive="${4:-}"
+		deploy.containerizedGoService.requireTools || return 1
+		deploy.containerizedGoService.installImage "$source_binary" "$image" \
+			"$LITE_NAS_REPO_ROOT/docker/$name/Dockerfile" "$name" "$image_archive" || return 1
+		if deploy.hasUsableSystemd && systemctl cat "lite-nas-$name.service" >/dev/null 2>&1; then
+			systemctl stop "lite-nas-$name.service" || return 1
+		fi
 	fi
 	deploy.securityMonitor.ensureGroup lite-nas
 	deploy.securityMonitor.ensureGroup "$user"
@@ -384,7 +392,7 @@ deploy.securityMonitor.deploy() {
 			fi
 		fi
 		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/security-automation
-		deploy.installSudoersTemplate "$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-security-automation" /etc/sudoers.d/lite-nas-security-automation
+		deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-security-automation || return 1
 	fi
 	if [ "$name" = "operational-safety-automation" ]; then
 		chown root:root "$target"
@@ -393,7 +401,16 @@ deploy.securityMonitor.deploy() {
 		local safety_rules_target=/etc/lite-nas/operational-safety-automation/rules.d
 		install -d -m 0750 -o root -g lite-nas /etc/lite-nas/operational-safety-automation
 		deploy.securityMonitor.installRuleDropins /etc/lite-nas/operational-safety-automation/rules.json "$safety_rules_source" "$safety_rules_target" root
-		install -d -m 0700 -o "$user" -g "$user" /var/lib/lite-nas/operational-safety-automation/event-ids
+		local event_id_directory=/var/lib/lite-nas/operational-safety-automation/event-ids
+		if [ -L "${event_id_directory%/*}" ] || [ -L "$event_id_directory" ] ||
+			{ [ -e "$event_id_directory" ] && [ ! -d "$event_id_directory" ]; }; then
+			log.error "Expected a real Operational Safety event ID directory."
+			return 1
+		fi
+		install -d -m 0700 -o "$user" -g "$user" "$event_id_directory" || return 1
+		# The former root service wrote the counters as mode 0600.
+		find "$event_id_directory" -maxdepth 1 -type f -links 1 \
+			-exec chown --no-dereference -- "$user:$user" {} + || return 1
 	fi
 	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas
 	if [ "$name" = "log-analysis" ]; then
@@ -403,11 +420,28 @@ deploy.securityMonitor.deploy() {
 			"$user" "$user" /etc/lite-nas/log-analysis.env LOG_ANALYSIS "$image" \
 			lite-nas adm || return 1
 	else
-		if [ ! -f "$log_target" ]; then
-			install -m 0640 -o "$user" -g "$user" /dev/null "$log_target"
+		local prefix="${name^^}" effect="lite-nas-$name-effect"
+		prefix="${prefix//-/_}"
+		deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
+			"/var/log/$name.log" "/var/log/lite-nas/$name.log" || return 1
+		deploy.containerizedGoService.prepareLogTarget "$user" "$user" "$log_dir" "$log_target" || return 1
+		deploy.containerizedGoService.installEnvironment \
+			"$user" "$user" "/etc/lite-nas/$name.env" "$prefix" "$image" lite-nas || return 1
+		if [ "$name" = "operational-safety-automation" ]; then
+			deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-operational-safety-automation || return 1
+			deploy.containerizedGoService.removeLegacyProfile \
+				/etc/apparmor.d/usr.libexec.lite-nas.operational-safety-automation "$target" || return 1
 		fi
-		# Existing logs may belong to an earlier service account after an upgrade.
-		chown "$user:$user" "$log_target"
+		deploy.containerizedGoService.installProfile "lite-nas-$name" || return 1
+		deploy.containerizedGoService.installProfile "$effect" || return 1
+		local suffix
+		for suffix in .socket @.service; do
+			install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$effect$suffix" \
+				"/etc/systemd/system/$effect$suffix" || return 1
+		done
+		deploy.containerizedGoService.installLogAnalysisDropIn "$rules_source/$name.json" || return 1
+		deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/backup.d/$name.conf" \
+			"/etc/lite-nas/backup.d/$name.conf" root root || return 1
 	fi
 	install -D -m 0644 "$unit_source" "/etc/systemd/system/lite-nas-$name.service"
 	if [ "$name" = "log-analysis" ]; then
@@ -431,7 +465,8 @@ deploy.securityMonitor.deploy() {
 		if [ "$name" = "log-analysis" ]; then
 			deploy.securityMonitor.refreshLogAnalysis
 		else
-			deploy.enableAndRefreshService "lite-nas-$name.service"
+			deploy.enableAndRefreshService "lite-nas-$name.service" || return 1
+			deploy.containerizedGoService.activateLogAnalysisForwarding
 		fi
 	fi
 }

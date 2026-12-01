@@ -339,6 +339,12 @@ migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
 migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
 	/etc/apparmor.d/usr.libexec.lite-nas.journal-manager \
 	journal-manager /etc/apparmor.d/lite-nas-journal-manager
+migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/apparmor.conf" \
+	/etc/apparmor.d/usr.libexec.lite-nas.operational-safety-automation \
+	security-automation-container /etc/apparmor.d/lite-nas-security-automation \
+	security-automation-effect /etc/apparmor.d/lite-nas-security-automation-effect \
+	operational-safety-automation-container /etc/apparmor.d/lite-nas-operational-safety-automation \
+	operational-safety-automation-effect /etc/apparmor.d/lite-nas-operational-safety-automation-effect
 migrate_retired_backup_selection "$target_dir/lite-nas/backup.d/systemd.conf" \
 	/etc/systemd/system/lite-nas-log-analysis.socket
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is

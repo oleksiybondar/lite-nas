@@ -179,8 +179,8 @@ deploy_runtime_files_without_start() {
 	deploy.usbManager.deploy "" 0 "$PACKAGE_ROOT/usb-manager-image.tar"
 	deploy.securityMonitor.deploy "log-analysis" "$PACKAGE_ROOT/log-analysis" 0
 	deploy.securityMonitor.deploy "network-security" "" 0 "$PACKAGE_ROOT/network-security-image.tar"
-	deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0
-	deploy.securityMonitor.deploy "operational-safety-automation" "$PACKAGE_ROOT/operational-safety-automation" 0
+	deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0 "$PACKAGE_ROOT/security-automation-image.tar"
+	deploy.securityMonitor.deploy "operational-safety-automation" "$PACKAGE_ROOT/operational-safety-automation" 0 "$PACKAGE_ROOT/operational-safety-automation-image.tar"
 }
 
 while [ "$#" -gt 0 ]; do

@@ -86,9 +86,12 @@ create_systemd_validation_root() {
 	cp configs/etc/systemd/system/lite-nas-usb-manager.service "$systemd_root/etc/systemd/system/lite-nas-usb-manager.service"
 	cp configs/etc/systemd/system/lite-nas-log-analysis.service "$systemd_root/etc/systemd/system/lite-nas-log-analysis.service"
 	cp configs/etc/systemd/system/lite-nas-network-security.service "$systemd_root/etc/systemd/system/lite-nas-network-security.service"
-	cp configs/etc/systemd/system/lite-nas-operational-safety-automation.service "$systemd_root/etc/systemd/system/lite-nas-operational-safety-automation.service"
+	local automation_unit
+	for automation_unit in configs/etc/systemd/system/lite-nas-{security-automation,operational-safety-automation}{.service,-effect.socket,-effect@.service}; do
+		cp "$automation_unit" "$systemd_root/etc/systemd/system/"
+	done
 
-	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics system-logging-manager security-logging-manager system-email-notifier security-email-notifier log-analysis operational-safety-automation; do
+	for binary in auth-service rbac-service system-metrics sensor-monitor process-metrics disk-metrics system-logging-manager security-logging-manager system-email-notifier security-email-notifier log-analysis security-automation operational-safety-automation; do
 		printf '#!/bin/sh\nexit 0\n' >"$systemd_root/usr/libexec/lite-nas/$binary"
 		chmod 0755 "$systemd_root/usr/libexec/lite-nas/$binary"
 	done
@@ -136,13 +139,15 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 )
 log.popTask
 
-log.pushTask "Validating Network Security AppArmor profile"
+log.pushTask "Validating Network Security and automation AppArmor profiles"
 (
 	profile_cache="$(mktemp -d)"
 	trap 'rm -rf "$profile_cache"' EXIT
-	apparmor_parser -Q -W -L "$profile_cache" \
-		-I configs/etc/apparmor.d -I /etc/apparmor.d \
-		configs/etc/apparmor.d/lite-nas-network-security
+	for profile in lite-nas-network-security lite-nas-{security-automation,operational-safety-automation}{,-effect}; do
+		apparmor_parser -Q -W -L "$profile_cache" \
+			-I configs/etc/apparmor.d -I /etc/apparmor.d \
+			"configs/etc/apparmor.d/$profile"
+	done
 )
 log.popTask
 
@@ -244,7 +249,12 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 		lite-nas-usb-manager.service \
 		lite-nas-log-analysis.service \
 		lite-nas-network-security.service \
+		lite-nas-security-automation.service \
+		lite-nas-security-automation-effect.socket \
+		lite-nas-security-automation-effect@verify.service \
 		lite-nas-operational-safety-automation.service \
+		lite-nas-operational-safety-automation-effect.socket \
+		lite-nas-operational-safety-automation-effect@verify.service \
 		lite-nas-web-gateway.service \
 		lite-nas-file-service.service \
 		lite-nas-stream-service.service

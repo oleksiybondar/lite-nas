@@ -262,7 +262,6 @@ assert_cmd "antivirus Log Analysis drop-in packaged" \
 assert_cmd "antivirus rsyslog forwarding packaged" \
 	assert_file_contains "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf" 'Tag="lite-nas-antivirus"'
 assert_cmd "rsyslogd Log Analysis AppArmor include packaged" assert_file "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis"
-assert_cmd "Security Automation sudoers packaged" assert_file "$packaged_config_root/sudoers.d/lite-nas-security-automation"
 assert_cmd "Mount Monitor uses the host PID 1 mount table read-only" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-mount-monitor.service" \
 	'type=bind,src=/proc/1/mountinfo,dst=/mnt/host/mountinfo,readonly'
@@ -425,6 +424,9 @@ assert_cmd "network-security rsyslog tag selected" \
 assert_cmd "network-security rsyslog AppArmor access packaged" \
 	assert_file_contains "$packaged_config_root/apparmor.d/rsyslog.d/lite-nas-log-analysis" \
 	'/var/log/lite-nas/network-security.log r,'
+assert_cmd "security-automation image packaged" assert_file usr/libexec/lite-nas/security-automation-image.tar
+assert_cmd "security-automation effect socket packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-security-automation-effect.socket"
+assert_cmd "security-automation effect profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-security-automation-effect"
 assert_cmd "security-automation binary packaged" assert_executable usr/libexec/lite-nas/security-automation
 assert_cmd "security-automation config packaged" assert_file "$packaged_config_root/lite-nas/security-automation.conf"
 assert_cmd "security-automation rules packaged" assert_file "$packaged_config_root/lite-nas/security-automation/rules.d/authentication.json"
@@ -432,9 +434,8 @@ assert_cmd "security-automation common rules packaged" assert_file "$packaged_co
 assert_cmd "security-automation backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/security-automation.conf"
 assert_cmd "security-automation unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-security-automation.service"
 # shellcheck disable=SC2016 # The expected file content contains a literal variable reference.
-assert_cmd "security-automation package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0'
+assert_cmd "security-automation package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.securityMonitor.deploy "security-automation" "$PACKAGE_ROOT/security-automation" 0 "$PACKAGE_ROOT/security-automation-image.tar"'
 assert_cmd "security-automation package start wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.enableAndRefreshService "lite-nas-security-automation.service"'
-assert_cmd "security-automation sudoers install wired" assert_file_contains usr/libexec/lite-nas/scripts/deploy/security-monitor.sh "deploy.installSudoersTemplate \"\$LITE_NAS_REPO_ROOT/configs/etc/sudoers.d/lite-nas-security-automation\" /etc/sudoers.d/lite-nas-security-automation"
 assert_cmd "security-automation CLI config packaged" assert_file "$packaged_config_root/lite-nas/security-automation-cli.conf"
 assert_cmd "security-automation CLI binary packaged" assert_executable usr/libexec/lite-nas/security-automation-cli
 assert_cmd "security-automation CLI command linked" assert_symlink_target usr/bin/security-automation-cli /usr/libexec/lite-nas/security-automation-cli
@@ -613,12 +614,15 @@ assert_cmd "sensor monitor dynamic device launcher packaged" assert_executable u
 assert_cmd "sensor monitor NATS certificate creation wired" assert_file_contains usr/libexec/lite-nas/scripts/deploy/sensor-monitor.sh 'rotate-nats-certificates.sh'
 assert_cmd "sensor monitor backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/sensor-monitor.conf"
 assert_cmd "operational safety config packaged" assert_file "$packaged_config_root/lite-nas/operational-safety-automation.conf"
+assert_cmd "operational-safety-automation image packaged" assert_file usr/libexec/lite-nas/operational-safety-automation-image.tar
+assert_cmd "operational-safety-automation effect socket packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-operational-safety-automation-effect.socket"
+assert_cmd "operational-safety-automation effect profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-operational-safety-automation-effect"
 assert_cmd "operational safety binary packaged" assert_executable usr/libexec/lite-nas/operational-safety-automation
 assert_cmd "operational safety rule skeleton packaged" assert_file "$packaged_config_root/lite-nas/operational-safety-automation/rules.d/common.json"
 assert_cmd "operational safety backup spec packaged" assert_file "$packaged_config_root/lite-nas/backup.d/operational-safety-automation.conf"
 assert_cmd "operational safety unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-operational-safety-automation.service"
-assert_cmd "operational safety AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.operational-safety-automation"
-assert_cmd "operational safety package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.securityMonitor.deploy \"operational-safety-automation\" \"\$PACKAGE_ROOT/operational-safety-automation\" 0"
+assert_cmd "operational safety AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-operational-safety-automation"
+assert_cmd "operational safety package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.securityMonitor.deploy \"operational-safety-automation\" \"\$PACKAGE_ROOT/operational-safety-automation\" 0 \"\$PACKAGE_ROOT/operational-safety-automation-image.tar\""
 assert_cmd "operational safety package start wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.enableAndRefreshService "lite-nas-operational-safety-automation.service"'
 assert_cmd "web-gateway.conf packaged" assert_file "$packaged_config_root/lite-nas/web-gateway.conf"
 assert_cmd "moments.conf packaged" assert_file "$packaged_config_root/lite-nas/moments.conf"

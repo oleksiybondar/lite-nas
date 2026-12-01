@@ -5,18 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"lite-nas/shared/automationhost"
 	authcontract "lite-nas/shared/contracts/auth"
 	contract "lite-nas/shared/contracts/securityautomation"
 	"lite-nas/shared/workers"
 )
 
-const automationExecutable = "/usr/libexec/lite-nas/security-automation"
+const ufwSocket = "/run/lite-nas-security-automation-effect/host.sock"
+
+type ufwRequest struct {
+	Operation  string
+	IncidentID string
+	Interface  string
+	Source     string
+	ActionName string
+}
 
 var (
 	verifiedWebAlert  = regexp.MustCompile(`^Security rule triggered: pam_web_api_password_guessing via Web/API for account ([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}) from ([0-9A-Fa-f:.]+)$`)
@@ -251,19 +259,14 @@ func discoverPhysicalIngressInterfaces() ([]string, error) {
 	return names, nil
 }
 
-// invokePrivilegedUFW asks sudo to run only the root-validated helper form.
+// invokePrivilegedUFW requests a fixed operation from the confined host helper.
 func invokePrivilegedUFW(ctx context.Context, operation, incidentID, iface, source, actionName string) error {
 	if _, err := ufwHelperArguments(operation, incidentID, iface, source, actionName, physicalIngressInterface); err != nil {
 		return err
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(commandCtx, "/usr/bin/sudo", "-n", automationExecutable,
-		"ufw-helper", operation, incidentID, iface, source, actionName).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("privileged UFW helper failed: %w: %s", err, output)
-	}
-	return nil
+	return automationhost.Call(ctx, ufwSocket, 45*time.Second, ufwRequest{
+		Operation: operation, IncidentID: incidentID, Interface: iface, Source: source, ActionName: actionName,
+	})
 }
 
 // applyIncident verifies each physical-interface rule before reporting mitigation.

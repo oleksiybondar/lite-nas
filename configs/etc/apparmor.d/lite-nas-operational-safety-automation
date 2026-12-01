@@ -1,0 +1,27 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-operational-safety-automation flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+
+  signal (receive) set=(term,kill) peer=runc,
+
+  /usr/libexec/lite-nas/operational-safety-automation mr,
+  /etc/lite-nas/operational-safety-automation.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-ops-automation/** r,
+  /etc/lite-nas/certificates/identities/root-ca.crt r,
+  /etc/lite-nas/certificates/identities/lite-nas-ops-automation/** r,
+  /var/log/operational-safety-automation.log rw,
+
+  /etc/lite-nas/operational-safety-automation/rules.d/ r,
+  /etc/lite-nas/operational-safety-automation/rules.d/*.json r,
+  /run/lite-nas-operational-safety-automation-effect/host.sock rw,
+  /var/lib/lite-nas/operational-safety-automation/event-ids/ rw,
+  /var/lib/lite-nas/operational-safety-automation/event-ids/** rwkl,
+
+  include if exists <local/lite-nas-operational-safety-automation>
+}

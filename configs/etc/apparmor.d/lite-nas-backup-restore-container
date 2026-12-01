@@ -201,6 +201,8 @@ profile lite-nas-backup-restore-container flags=(attach_disconnected,mediate_del
   /mnt/host/etc/apparmor.d/{lite-nas-journal-manager,lite-nas-usb-manager-container} rw,
   /mnt/host/etc/apparmor.d/{lite-nas-backup-restore-container,lite-nas-file-service} rw,
   /mnt/host/etc/apparmor.d/{lite-nas-litenas-integrity-container,lite-nas-mount-monitor-container} rw,
+  /mnt/host/etc/apparmor.d/{lite-nas-security-automation,lite-nas-security-automation-effect} rw,
+  /mnt/host/etc/apparmor.d/{lite-nas-operational-safety-automation,lite-nas-operational-safety-automation-effect} rw,
   /mnt/host/etc/apparmor.d/{lite-nas-network-security,lite-nas-service-metrics-container} rw,
   /mnt/host/etc/apparmor.d/{lite-nas-service-watchdog-container,lite-nas-services-manager-container} rw,
   /mnt/host/etc/apparmor.d/{lite-nas-stream-service,lite-nas-system-service-monitor-container} rw,

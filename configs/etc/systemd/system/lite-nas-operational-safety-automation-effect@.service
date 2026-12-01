@@ -1,0 +1,28 @@
+[Unit]
+Description=LiteNAS operational-safety-automation host effect
+
+After=lite-nas-before-startup.service
+Requires=lite-nas-before-startup.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/lite-nas/operational-safety-automation host-effect-helper
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+AppArmorProfile=lite-nas-operational-safety-automation-effect
+RuntimeMaxSec=40s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+ReadOnlyPaths=/sys
+ReadWritePaths=/run/lite-nas-operational-safety-automation-effect -/sys/devices/system/cpu/cpufreq
+UMask=0027

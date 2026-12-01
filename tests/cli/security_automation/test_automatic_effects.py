@@ -1,119 +1,173 @@
 """Installed automatic Security Automation effect checks on an enrolled host."""
 
 import re
+import shlex
 import time
 
 import pytest
 from constants import (
+    SECURITY_LOGGING_MANAGER_CLI_BINARY,
     SECURITY_LOGGING_MANAGER_LOGIN,
     SECURITY_LOGGING_MANAGER_PASSWORD,
     TEST_SUDO_LOGIN,
     TEST_SUDO_PASSWORD,
 )
 from fixtures.api_client import RedactTestPassword
-from fixtures.security_automation import run_automation_cli, wait_for_ufw_source
+from fixtures.security_automation import (
+    execute_alert_command,
+    new_alert_id,
+    publish_https_alert,
+    publish_scan_alert,
+    run_automation_cli,
+    wait_for_ufw_source,
+)
 from hyperiontf import CLIClient, expect
 
 pytestmark = [pytest.mark.cli, pytest.mark.SecurityAutomation]
 SSH_TERMINATION_TIMEOUT = 45
 
 
-def restore_test_source(client: CLIClient, address: str) -> None:
-    """Normalize only an active incident attributed to this test source."""
-    active = run_automation_cli(
-        client,
-        SECURITY_LOGGING_MANAGER_LOGIN,
-        SECURITY_LOGGING_MANAGER_PASSWORD,
-        "active",
-    )
-    for item in (active or {}).get("items", []):
-        if isinstance(item, dict) and item.get("target") == address:
-            incident_id = item.get("incident_id")
-            if isinstance(incident_id, str) and re.fullmatch(r"[A-Za-z0-9]{1,64}", incident_id):
-                run_automation_cli(
-                    client,
-                    SECURITY_LOGGING_MANAGER_LOGIN,
-                    SECURITY_LOGGING_MANAGER_PASSWORD,
-                    "force-normalize",
-                    incident_id,
-                )
+SCAN_RULE = "network_scan_sequence"
 
 
 @pytest.mark.NetworkSecurity
-@pytest.mark.usefixtures("enrolled_automation")
-def test_local_scan_automatically_blocks_source_in_ufw(
-    cli_client: CLIClient,
-    testsudo_cli_client: CLIClient,
+def test_scan_sequence_automatically_blocks_source_in_ufw(
+    security_cli_client: CLIClient,
+    testadmin_cli_client: CLIClient,
+    source_ip_cleanup: str,
 ) -> None:
-    """Test case: a detected local scan applies the source block in UFW.
+    """Verify an ordered pair of synthetic alerts produces an owned host UFW deny.
 
-    Preparation:
-    - A dedicated host has enrolled `network_reconnaissance` with a tested
-      single-alert threshold and the root-owned isolated scan helper.
-
-    Action:
-    - Scan blocked ports from a temporary network namespace.
-
-    Expected result:
-    - UFW contains a DENY rule for the helper's actual source IP.
-
-    Requirement: security-automation/FR-001, security-automation/FR-005.
+    Preparation: An enrolled system has active UFW and a verified ingress device.
+    Action: Publish horizontal and vertical observations through the logging CLI.
+    Expected result: The running firewall denies all traffic from the test IP.
     """
-    testsudo_cli_client.execute(
-        "sudo -n -- /usr/local/libexec/lite-nas-test-port-scan --ports", timeout=180
+    publish_scan_alert(
+        security_cli_client, source_ip_cleanup, new_alert_id("secnet"), horizontal=True
     )
-    testsudo_cli_client.assert_exit_code(0)
-    match = re.search(
-        r"\bsource_ip=(198\.18\.[0-9]{1,3}\.[0-9]{1,3})\b", testsudo_cli_client.output
+    publish_scan_alert(
+        security_cli_client, source_ip_cleanup, new_alert_id("secnet"), horizontal=False
     )
-    if match is None:
-        pytest.fail("scan helper returned no benchmark-network source IP")
-    address = match.group(1)
-    try:
-        expect(wait_for_ufw_source(cli_client, address, True)).to_be(True)
-    finally:
-        restore_test_source(cli_client, address)
+    expect(wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, True, scan=True)).to_be(
+        True
+    )
+
+
+@pytest.mark.NetworkSecurity
+def test_direct_https_alert_blocks_only_the_test_source(
+    security_cli_client: CLIClient,
+    testadmin_cli_client: CLIClient,
+    source_ip_cleanup: str,
+) -> None:
+    """Verify a verified HTTPS observation produces an owned host UFW deny.
+
+    Preparation: An enrolled system has active UFW and a verified ingress device.
+    Action: Publish a synthetic direct HTTPS observation for an unused account.
+    Expected result: The running firewall denies HTTPS from the test IP.
+    """
+    publish_https_alert(security_cli_client, source_ip_cleanup)
+    expect(wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, True)).to_be(True)
+
+
+@pytest.mark.NetworkSecurity
+def test_cooldown_reset_discards_only_pending_scan_sequence(
+    security_cli_client: CLIClient,
+    testadmin_cli_client: CLIClient,
+    source_ip_cleanup: str,
+) -> None:
+    """Verify a reset prevents the second scan step from applying a host UFW deny.
+
+    Preparation: Publish the first scan observation for a reserved test IP.
+    Action: Reset the detector key through the CLI and publish the second step.
+    Expected result: The running firewall acquires no deny for the test IP.
+    """
+    login, password = SECURITY_LOGGING_MANAGER_LOGIN, SECURITY_LOGGING_MANAGER_PASSWORD
+    publish_scan_alert(
+        security_cli_client, source_ip_cleanup, new_alert_id("secnet"), horizontal=True
+    )
+    deadline = time.monotonic() + 15
+    while True:
+        response = run_automation_cli(
+            security_cli_client, login, password, "cooldown-reset", SCAN_RULE, source_ip_cleanup
+        )
+        if (response or {}).get("outcome") == "detection state reset for key":
+            break
+        if time.monotonic() >= deadline:
+            pytest.fail("the detector did not report clearing the first scan step")
+        time.sleep(0.25)
+
+    publish_scan_alert(
+        security_cli_client, source_ip_cleanup, new_alert_id("secnet"), horizontal=False
+    )
+    expect(wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, True, scan=True)).to_be(
+        False
+    )
 
 
 @pytest.mark.Auth
-@pytest.mark.SSH
 @pytest.mark.usefixtures("enrolled_automation")
-def test_repeated_ssh_sudo_denial_terminates_attacking_session(
-    cli_client: CLIClient,
+@pytest.mark.parametrize(
+    "ssh_session",
+    [pytest.param(False, id="local-login"), pytest.param(True, marks=pytest.mark.SSH, id="ssh")],
+)
+def test_repeated_sudo_denial_terminates_the_attributed_session(
+    testsudo_cli_client: CLIClient, security_cli_client: CLIClient, ssh_session: bool
 ) -> None:
-    """Test case: repeated sudo denials terminate the attributed SSH session.
+    """Verify three attributed synthetic alerts terminate only the test login session.
 
-    Preparation:
-    - A dedicated host has enrolled `repeated_sudo_denial` with verified
-      session attribution and a one-way loginctl termination profile.
-    - Local SSH password login is enabled for the restricted test account.
-
-    Action:
-    - Open an SSH session and make three unauthorized sudo attempts in it.
-
-    Expected result:
-    - The SSH connection is closed by the automation before its idle timeout.
-
-    Requirement: security-automation/FR-005, security-automation/FR-009.
+    Preparation: A restricted test account has a loginctl-attributed terminal.
+    Action: Publish three sudo-policy alerts naming the session account and TTY.
+    Expected result: The test terminal's login ends before its sleep completes.
     """
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", TEST_SUDO_LOGIN):
         raise ValueError
+    terminal_command = (
+        'tty; printf LogindTTY=; loginctl show-session "$XDG_SESSION_ID" '
+        "-p TTY --value; printf %s auto; printf %s mation-ready; sleep 180"
+    )
     redactor = RedactTestPassword(TEST_SUDO_PASSWORD)
-    cli_client.logger.addFilter(redactor)
+    testsudo_cli_client.logger.addFilter(redactor)
     try:
-        cli_client.exec_interactive(
-            "/usr/bin/ssh -tt -F /dev/null -o PreferredAuthentications=password "
-            "-o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 "
-            "-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "
-            f"-o ConnectTimeout=5 {TEST_SUDO_LOGIN}@localhost "
-            "'for i in 1 2 3; do sudo -n /usr/bin/true; sleep 1; done; sleep 90'"
+        if ssh_session:
+            testsudo_cli_client.exec_interactive(
+                "/usr/bin/ssh -tt -F /dev/null -o PreferredAuthentications=password "
+                "-o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 "
+                "-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "
+                f"-o ConnectTimeout=5 {TEST_SUDO_LOGIN}@localhost {shlex.quote(terminal_command)}"
+            )
+            testsudo_cli_client.wait("'s password:", timeout=10)
+            testsudo_cli_client.send_keys(TEST_SUDO_PASSWORD)
+        else:
+            testsudo_cli_client.exec_interactive(terminal_command)
+        testsudo_cli_client.wait("automation-ready", timeout=10)
+        tty = re.search(r"/dev/(pts/[0-9]+)", testsudo_cli_client.output)
+        if tty is None:
+            pytest.fail("the test login did not report its allocated TTY")
+        attributed = re.search(
+            r"LogindTTY=(?:/dev/)?(pts/[0-9]+)$", str(testsudo_cli_client.output), re.MULTILINE
         )
-        cli_client.wait("'s password:", timeout=10)
-        cli_client.send_keys(TEST_SUDO_PASSWORD)
-        started = time.monotonic()
-        cli_client.wait(timeout=SSH_TERMINATION_TIMEOUT)
-        expect(
-            time.monotonic() - started < SSH_TERMINATION_TIMEOUT and cli_client.exit_code != 0
-        ).to_be(True)
+        if attributed is None or attributed.group(1) != tty.group(1):
+            testsudo_cli_client.send_keys("\x03")
+            testsudo_cli_client.wait(timeout=10)
+            pytest.skip("logind does not attribute this test terminal on the host")
+        for _ in range(3):
+            execute_alert_command(
+                security_cli_client,
+                SECURITY_LOGGING_MANAGER_CLI_BINARY,
+                "createEvent",
+                {
+                    "event_id": new_alert_id("secpriv"),
+                    "category": "privilege_escalation",
+                    "source": "log-analysis",
+                    "severity": "warning",
+                    "message": (
+                        "Security rule triggered: sudo_policy_violation "
+                        f"for account {TEST_SUDO_LOGIN} tty {tty.group(1)}"
+                    ),
+                    "email": False,
+                },
+            )
+        testsudo_cli_client.wait(timeout=SSH_TERMINATION_TIMEOUT)
+        expect(testsudo_cli_client.exit_code).not_to_be(0)
     finally:
-        cli_client.logger.removeFilter(redactor)
+        testsudo_cli_client.logger.removeFilter(redactor)

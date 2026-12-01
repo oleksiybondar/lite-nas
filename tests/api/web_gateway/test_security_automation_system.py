@@ -4,9 +4,17 @@ import time
 from http import HTTPStatus
 
 import pytest
-from api.file_service.conftest import ACCESS_COOKIE
-from constants import SECURITY_LOGGING_MANAGER_LOGIN, SECURITY_LOGGING_MANAGER_PASSWORD
-from fixtures.security_automation import run_automation_cli
+from api.file_service.conftest import ACCESS_COOKIE, login_cookie
+from constants import (
+    SECURITY_LOGGING_MANAGER_LOGIN,
+    SECURITY_LOGGING_MANAGER_PASSWORD,
+    SYSTEM_LOGGING_MANAGER_OPERATOR_LOGIN,
+    SYSTEM_LOGGING_MANAGER_OPERATOR_PASSWORD,
+    TEST_SUDO_LOGIN,
+    TEST_SUDO_PASSWORD,
+)
+from fixtures.api_client import RedactTestPassword
+from fixtures.security_automation import publish_https_alert, run_automation_cli
 from hyperiontf import CLIClient, RESTClient, expect
 
 pytestmark = [pytest.mark.api, pytest.mark.SecurityAutomation, pytest.mark.WebGateway]
@@ -27,12 +35,30 @@ def has_new_automation_alert(items: list[object], latest: int, source_ip: str) -
     return False
 
 
-@pytest.mark.parametrize("identity", ["operator_cookie", "testsudo_cookie"])
+@pytest.fixture(
+    params=[
+        pytest.param(
+            (SYSTEM_LOGGING_MANAGER_OPERATOR_LOGIN, SYSTEM_LOGGING_MANAGER_OPERATOR_PASSWORD),
+            id="operator",
+        ),
+        pytest.param((TEST_SUDO_LOGIN, TEST_SUDO_PASSWORD), id="restricted"),
+    ]
+)
+def restricted_cookie(api_client: RESTClient, request: pytest.FixtureRequest) -> str:
+    """Authenticate either non-security test role within this API suite."""
+    login, password = request.param
+    redactor = RedactTestPassword(password)
+    api_client.logger.addFilter(redactor)
+    try:
+        return login_cookie(api_client, login, password)
+    finally:
+        api_client.logger.removeFilter(redactor)
+
+
 @pytest.mark.parametrize("path", [f"{BASE}/rules", f"{BASE}/active"])
 def test_operator_cannot_read_automation_api(
     api_client: RESTClient,
-    request: pytest.FixtureRequest,
-    identity: str,
+    restricted_cookie: str,
     path: str,
 ) -> None:
     """Test case: a non-security user cannot read automation state.
@@ -49,8 +75,7 @@ def test_operator_cannot_read_automation_api(
 
     Requirement: security-automation/FR-009.
     """
-    cookie = str(request.getfixturevalue(identity))
-    response = api_client.get(path=path, cookies={ACCESS_COOKIE: cookie})
+    response = api_client.get(path=path, cookies={ACCESS_COOKIE: restricted_cookie})
     expect(response.status).to_be(403)
 
 
@@ -65,11 +90,9 @@ def test_operator_cannot_read_automation_api(
         (f"{BASE}/active/12345678/rollback", {"reason": "authorization test"}),
     ],
 )
-@pytest.mark.parametrize("identity", ["operator_cookie", "testsudo_cookie"])
 def test_operator_cannot_mutate_automation_api(
     api_client: RESTClient,
-    request: pytest.FixtureRequest,
-    identity: str,
+    restricted_cookie: str,
     path: str,
     payload: dict[str, object],
 ) -> None:
@@ -86,11 +109,14 @@ def test_operator_cannot_mutate_automation_api(
 
     Requirement: security-automation/FR-009.
     """
-    cookie = str(request.getfixturevalue(identity))
     if path.endswith("/enabled"):
-        response = api_client.put(path=path, payload=payload, cookies={ACCESS_COOKIE: cookie})
+        response = api_client.put(
+            path=path, payload=payload, cookies={ACCESS_COOKIE: restricted_cookie}
+        )
     else:
-        response = api_client.post(path=path, payload=payload, cookies={ACCESS_COOKIE: cookie})
+        response = api_client.post(
+            path=path, payload=payload, cookies={ACCESS_COOKIE: restricted_cookie}
+        )
     expect(response.status).to_be(403)
 
 
@@ -122,7 +148,7 @@ def test_security_operator_can_list_configured_rules(
 def test_force_mitigation_is_visible_in_security_alert_api(
     api_client: RESTClient,
     security_cookie: str,
-    cli_client: CLIClient,
+    security_cli_client: CLIClient,
     source_ip_cleanup: str,
 ) -> None:
     """Test case: an applied automation effect emits a retrievable alert.
@@ -149,7 +175,7 @@ def test_force_mitigation_is_visible_in_security_alert_api(
         default=0,
     )
     run_automation_cli(
-        cli_client,
+        security_cli_client,
         SECURITY_LOGGING_MANAGER_LOGIN,
         SECURITY_LOGGING_MANAGER_PASSWORD,
         "force-mitigate",
@@ -165,6 +191,41 @@ def test_force_mitigation_is_visible_in_security_alert_api(
             pytest.fail(f"security alert list returned HTTP {response.status}")
         items = response.body.get("data", {}).get("items", [])
         found = has_new_automation_alert(items, latest, source_ip_cleanup)
+        if found:
+            break
+        time.sleep(0.5)
+    expect(found).to_be(True)
+
+
+def test_direct_https_alert_reaches_the_web_session_revoke_handler(
+    api_client: RESTClient,
+    security_cookie: str,
+    security_cli_client: CLIClient,
+    source_ip_cleanup: str,
+) -> None:
+    """Verify Auth evaluates a web-session revocation scoped to the alert identity.
+
+    Preparation: A dedicated installation has the packaged web rule enabled.
+    Action: Publish a synthetic direct HTTPS observation for an unused account.
+    Expected result: The security audit records zero matching web sessions.
+    """
+    account = publish_https_alert(security_cli_client, source_ip_cleanup)
+    deadline = time.monotonic() + 30
+    found = False
+    while time.monotonic() < deadline:
+        response = api_client.get(
+            path="/api/alerts/security?page=1&size=100",
+            cookies={ACCESS_COOKIE: security_cookie},
+        )
+        if response.status != HTTPStatus.OK:
+            pytest.fail(f"security alert list returned HTTP {response.status}")
+        found = any(
+            isinstance(alert, dict)
+            and alert.get("Source") == "security-automation"
+            and account in str(alert.get("Message"))
+            and "Auth revoked 0 matching web sessions" in str(alert.get("Message"))
+            for alert in response.body.get("data", {}).get("items", [])
+        )
         if found:
             break
         time.sleep(0.5)

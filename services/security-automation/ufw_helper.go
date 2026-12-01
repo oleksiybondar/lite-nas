@@ -93,8 +93,7 @@ func ufwHelperArguments(operation, incidentID, iface, source, actionName string,
 	}
 }
 
-// runUFWHelper is the root-only entry point invoked through a fixed sudoers
-// command. It never accepts executable paths, arbitrary UFW verbs, or shell text.
+// runUFWHelper is the root-only operation invoked by the systemd socket helper. It never accepts executable paths, arbitrary UFW verbs, or shell text.
 func runUFWHelper(operation, incidentID, iface, source, actionName string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("UFW helper requires root")

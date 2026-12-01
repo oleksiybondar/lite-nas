@@ -13,8 +13,9 @@ pytestmark = [
 
 
 def test_force_mitigate_blocks_source_in_ufw(
-    cli_client: CLIClient,
+    security_cli_client: CLIClient,
     source_ip_cleanup: str,
+    testadmin_cli_client: CLIClient,
 ) -> None:
     """Test case: CLI force mitigation applies the source block in UFW.
 
@@ -32,7 +33,7 @@ def test_force_mitigate_blocks_source_in_ufw(
     Requirement: security-automation/FR-005, security-automation/FR-009.
     """
     run_automation_cli(
-        cli_client,
+        security_cli_client,
         SECURITY_LOGGING_MANAGER_LOGIN,
         SECURITY_LOGGING_MANAGER_PASSWORD,
         "force-mitigate",
@@ -40,12 +41,13 @@ def test_force_mitigate_blocks_source_in_ufw(
         f"requester_ip_address={source_ip_cleanup}",
         "--yes",
     )
-    expect(wait_for_ufw_source(cli_client, source_ip_cleanup, True)).to_be(True)
+    expect(wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, True)).to_be(True)
 
 
 def test_force_normalize_removes_only_owned_source_block(
-    cli_client: CLIClient,
+    security_cli_client: CLIClient,
     source_ip_cleanup: str,
+    testadmin_cli_client: CLIClient,
 ) -> None:
     """Test case: CLI force normalize removes the rule's verified UFW effect.
 
@@ -63,7 +65,7 @@ def test_force_normalize_removes_only_owned_source_block(
     """
     login, password = SECURITY_LOGGING_MANAGER_LOGIN, SECURITY_LOGGING_MANAGER_PASSWORD
     run_automation_cli(
-        cli_client,
+        security_cli_client,
         login,
         password,
         "force-mitigate",
@@ -71,7 +73,9 @@ def test_force_normalize_removes_only_owned_source_block(
         f"requester_ip_address={source_ip_cleanup}",
         "--yes",
     )
-    active = run_automation_cli(cli_client, login, password, "active")
+    if not wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, True):
+        pytest.fail("the test-owned HTTPS deny was never applied")
+    active = run_automation_cli(security_cli_client, login, password, "active")
     matching = [
         item
         for item in (active or {}).get("items", [])
@@ -80,5 +84,5 @@ def test_force_normalize_removes_only_owned_source_block(
     if len(matching) != 1:
         pytest.fail(f"expected one owned incident for {source_ip_cleanup}, got {len(matching)}")
     incident_id = str(matching[0]["incident_id"])
-    run_automation_cli(cli_client, login, password, "force-normalize", incident_id)
-    expect(wait_for_ufw_source(cli_client, source_ip_cleanup, False)).to_be(True)
+    run_automation_cli(security_cli_client, login, password, "force-normalize", incident_id)
+    expect(wait_for_ufw_source(testadmin_cli_client, source_ip_cleanup, False)).to_be(True)

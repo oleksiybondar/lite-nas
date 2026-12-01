@@ -60,6 +60,11 @@ SECURITY_LOGGING_MANAGER_PASSWORD: str = os.environ.get(
     "LITENAS_SECURITY_PASSWORD",
     os.environ.get("LITENAS_TEST_PASSWORD", "testpassword"),
 )
+TEST_ADMIN_LOGIN: str = os.environ.get("LITENAS_FILE_SERVICE_ADMIN_LOGIN", "testadmin")
+TEST_ADMIN_PASSWORD: str = os.environ.get(
+    "LITENAS_FILE_SERVICE_ADMIN_PASSWORD",
+    os.environ.get("LITENAS_TEST_PASSWORD", "testpassword"),
+)
 TEST_SUDO_LOGIN: str = os.environ.get("LITENAS_TESTSUDO_LOGIN", "testsudouser")
 TEST_SUDO_PASSWORD: str = os.environ.get(
     "LITENAS_TESTSUDO_PASSWORD",
