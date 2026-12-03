@@ -4,6 +4,8 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=apparmor.service docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_system_service_monitor.slice
+After=system-lite_nas_system_service_monitor.slice
 
 [Service]
 Type=simple
@@ -11,6 +13,9 @@ EnvironmentFile=/etc/lite-nas/system-service-monitor.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-system-service-monitor \
+    --cgroup-parent=system-lite_nas_system_service_monitor.slice \
+    --memory=16m \
+    --memory-swap=48m \
     --cpus=0.35 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \

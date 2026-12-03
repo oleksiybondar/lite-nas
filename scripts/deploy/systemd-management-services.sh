@@ -298,7 +298,7 @@ deploy.systemdManagementServices.deploy() {
 	deploy.containerizedGoService.installProfile "$profile" || return 1
 	deploy.containerizedGoService.removeHostBinary "/usr/libexec/lite-nas/$name" || return 1
 	case "$name" in
-	service-metrics | services-manager | session-manager | mount-monitor | service-watchdog)
+	system-service-monitor | service-metrics | services-manager | session-manager | mount-monitor | service-watchdog)
 		deploy.containerizedGoService.installResourceSlice "$name" /etc/systemd/system || return 1
 		;;
 	esac
