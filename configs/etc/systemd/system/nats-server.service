@@ -12,6 +12,8 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-nats \
     --cgroup-parent=system-lite_nas_nats_server.slice \
+    --memory=128m \
+    --memory-swap=386m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -21,8 +23,6 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-nats \
     --pids-limit=128 \
-    --memory=384m \
-    --memory-swap=384m \
     --user=${NATS_UID}:${NATS_GID} \
     --tmpfs /tmp:rw,nosuid,nodev,size=32m \
     --volume /etc/nats-server.conf:/etc/nats-server.conf:ro \

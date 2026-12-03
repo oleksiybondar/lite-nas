@@ -3,6 +3,8 @@ Description=LiteNAS Nginx container
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+Requires=system-lite_nas_nginx.slice
+After=system-lite_nas_nginx.slice
 
 [Service]
 EnvironmentFile=/etc/lite-nas/nginx.env
@@ -11,6 +13,9 @@ EnvironmentFile=/etc/lite-nas/nginx.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-nginx \
+    --cgroup-parent=system-lite_nas_nginx.slice \
+    --memory=64m \
+    --memory-swap=320m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -23,8 +28,6 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-nginx \
     --pids-limit=128 \
-    --memory=256m \
-    --memory-swap=256m \
     --cpus=2 \
     --user=0:0 \
     --entrypoint=/usr/bin/setpriv \

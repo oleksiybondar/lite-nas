@@ -3,6 +3,8 @@
 DEPLOY_HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DEPLOY_HELPER_DIR/../helpers/common.sh"
+# shellcheck disable=SC1091
+source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 
 # Install the LiteNAS Nginx image and its host integration.
 deploy.nginxContainer.deploy() {
@@ -69,6 +71,7 @@ deploy.nginxContainer.deploy() {
 	fi
 	printf 'NGINX_UID=%s\nNGINX_GID=%s\nNGINX_IMAGE=%s\n' "$uid" "$gid" "$image" |
 		install -D -m 0600 /dev/stdin /etc/lite-nas/nginx.env || return 1
+	deploy.containerizedGoService.installResourceSlice nginx /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-nginx.service" /etc/systemd/system/lite-nas-nginx.service || return 1
 	# Existing backup specs are retained by config deployment, so add new entries on upgrades.
 	if [ -f /etc/lite-nas/backup.d/nginx.conf ]; then
