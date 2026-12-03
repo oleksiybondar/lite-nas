@@ -4,4 +4,6 @@ Description=LiteNAS AIDE integrity scanner container resource controls
 [Slice]
 CPUWeight=100
 CPUQuota=200%
-MemoryHigh=2G
+MemoryHigh=141M
+MemoryMax=154M
+MemorySwapMax=1920M

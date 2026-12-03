@@ -3,6 +3,8 @@ Description=LiteNAS ClamAV signature database updater
 Requires=docker.service lite-nas-before-startup.service
 After=docker.service network-online.target lite-nas-before-startup.service
 Wants=network-online.target
+Requires=system-lite_nas_antivirus.slice
+After=system-lite_nas_antivirus.slice
 
 [Service]
 Type=oneshot
@@ -11,6 +13,9 @@ EnvironmentFile=/etc/lite-nas/antivirus-updater.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-antivirus-updater \
+    --cgroup-parent=system-lite_nas_antivirus.slice \
+    --memory=1536m \
+    --memory-swap=5632m \
     --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
