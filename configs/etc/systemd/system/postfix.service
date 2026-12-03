@@ -3,6 +3,8 @@ Description=LiteNAS Postfix container
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+Requires=system-lite_nas_postfix.slice
+After=system-lite_nas_postfix.slice
 
 [Service]
 EnvironmentFile=/etc/lite-nas/postfix.env
@@ -10,6 +12,9 @@ EnvironmentFile=/etc/lite-nas/postfix.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-postfix \
+    --cgroup-parent=system-lite_nas_postfix.slice \
+    --memory=24m \
+    --memory-swap=72m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -29,8 +34,6 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-postfix \
     --pids-limit=256 \
-    --memory=384m \
-    --memory-swap=384m \
     --cpus=1 \
     --user=0:0 \
     --tmpfs /run:rw,nosuid,nodev,size=32m \

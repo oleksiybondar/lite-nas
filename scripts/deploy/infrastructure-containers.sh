@@ -114,6 +114,7 @@ deploy.infrastructure.nats() {
 
 # Load Postfix with the existing host queue and local mailbox ownership intact.
 deploy.infrastructure.postfix() {
+	deploy.containerizedGoService.installResourceSlice postfix /etc/systemd/system || return 1
 	deploy.infrastructure.prepare postfix postfix.log postfix lite-nas/postfix:local usr.libexec.lite-nas.postfix-container "${1:-}" || return 1
 	if ! getent group postdrop >/dev/null; then groupadd --system postdrop; fi
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ -f /etc/apparmor.d/usr.lib.postfix.sbin ]; then

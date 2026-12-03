@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS system-email-notifier container resource controls
+
+[Slice]
+MemoryHigh=18M
+MemoryMax=20M
+MemorySwapMax=32M

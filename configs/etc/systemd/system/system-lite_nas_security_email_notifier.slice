@@ -4,6 +4,6 @@ Description=LiteNAS security-email-notifier container resource controls
 [Slice]
 CPUWeight=200
 CPUQuota=50%
-MemoryHigh=36M
-MemoryMax=100M
-MemorySwapMax=0
+MemoryHigh=18M
+MemoryMax=20M
+MemorySwapMax=32M
