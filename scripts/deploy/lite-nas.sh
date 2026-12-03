@@ -117,7 +117,7 @@ deploy.liteNAS.bootstrap() {
 	"$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh" "${config_deploy_args[@]}"
 
 	if [ "$manage_nats_config" = "1" ]; then
-		"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing
+		"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --no-restart
 	fi
 
 	deploy.apparmor.deploy 1

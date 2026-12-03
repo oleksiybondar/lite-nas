@@ -13,7 +13,7 @@ log.requireCommand docker "Install Docker before migrating NATS and Postfix."
 "$SCRIPT_DIR/install-runtime-dependencies.sh"
 "$SCRIPT_DIR/deploy-configs.sh" --no-restart
 deploy.postfix.installConfig
-"$SCRIPT_DIR/rotate-nats-certificates.sh" --if-missing
+"$SCRIPT_DIR/rotate-nats-certificates.sh" --if-missing --no-restart
 
 # Build and validate both images before stopping either host service.
 docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"

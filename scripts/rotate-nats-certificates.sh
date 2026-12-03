@@ -35,6 +35,7 @@ server_alt_names="${LITE_NAS_NATS_SERVER_ALT_NAMES:-DNS:localhost,DNS:lite-nas,D
 
 read -r -a certificate_users <<<"${LITE_NAS_NATS_CERT_USERS:-lite-nas-docker-manager lite-nas-zfs-manager lite-nas-users-manager lite-nas-backup-restore lite-nas-backup-restore-cli lite-nas-system-metrics lite-nas-network-metrics lite-nas-sensor-monitor lite-nas-process-metrics lite-nas-disk-metrics lite-nas-service-metrics lite-nas-session-manager lite-nas-zfs-metrics lite-nas-zfs-metrics-cli lite-nas-system-metrics-cli lite-nas-network-metrics-cli lite-nas-sys-log-mgr lite-nas-sec-log-mgr lite-nas-sys-log-mgr-cli lite-nas-sec-log-mgr-cli lite-nas-sys-email-notifier lite-nas-sec-email-notifier lite-nas-web-gateway lite-nas-moments lite-nas-moments-media-processor lite-nas-moments-captions lite-nas-moments-vectors lite-nas-moments-translate lite-nas-auth-service lite-nas-resources-monitor lite-nas-integrity lite-nas-mount-monitor lite-nas-antivirus lite-nas-system-service-monitor lite-nas-service-watchdog lite-nas-log-analysis lite-nas-network-security lite-nas-security-automation lite-nas-ops-automation lite-nas-security-automation-cli lite-nas-rbac-service lite-nas-file-service lite-nas-stream-service lite-nas-journal-manager}"
 rotate_only_if_missing=0
+restart_services=1
 
 usage() {
 	cat <<'MSG'
@@ -43,6 +44,7 @@ Usage: scripts/rotate-nats-certificates.sh [options]
 Options:
   --user NAME  Add a NATS client certificate user. May be repeated.
   --if-missing Rotate only when one or more expected certificates are missing.
+  --no-restart Rotate certificates without restarting affected services.
   -h, --help   Show this help.
 
 Environment:
@@ -74,6 +76,10 @@ while [ "$#" -gt 0 ]; do
 		;;
 	--if-missing)
 		rotate_only_if_missing=1
+		shift
+		;;
+	--no-restart)
+		restart_services=0
 		shift
 		;;
 	-h | --help)
@@ -408,6 +414,8 @@ normalize_certificate_permissions
 deploy.normalizeEtcPermissions /etc
 log.popTask
 
-deploy.restartAffectedServices
+if [ "$restart_services" -eq 1 ]; then
+	deploy.restartAffectedServices
+fi
 
 log.info "NATS certificates rotated."

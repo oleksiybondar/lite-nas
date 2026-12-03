@@ -84,7 +84,6 @@ export LITE_NAS_DISK_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/disk-metrics-image.tar
 export LITE_NAS_SENSOR_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/sensor-monitor-image.tar"
 export LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE="$PACKAGE_ROOT/log-analysis-image.tar"
 export LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE="$PACKAGE_ROOT/antivirus-image.tar"
-export LITE_NAS_INTEGRITY_IMAGE_ARCHIVE="$PACKAGE_ROOT/litenas-integrity-image.tar"
 export USB_MANAGER_IMAGE_ARCHIVE="$PACKAGE_ROOT/usb-manager-image.tar"
 export LITE_NAS_MOUNT_MONITOR_IMAGE_ARCHIVE="$PACKAGE_ROOT/mount-monitor-image.tar"
 export LITE_NAS_SERVICE_METRICS_IMAGE_ARCHIVE="$PACKAGE_ROOT/service-metrics-image.tar"
@@ -309,8 +308,8 @@ deploy.zfsMetrics.enableAndStart
 deploy.webGateway.enableAndStart
 deploy.moments.enableAndStart
 deploy.enableAndRefreshService "lite-nas-backup-restore.service"
-deploy.fileService.enableAndStart
-deploy.streamService.enableAndStart
+deploy.enableAndRefreshService "lite-nas-file-service.service"
+deploy.enableAndRefreshService "lite-nas-stream-service.service"
 deploy.resourcesMonitor.enableAndStart
 deploy.liteNASIntegrity.enableAndStart
 deploy.enableAndRefreshService "lite-nas-mount-monitor.service"
