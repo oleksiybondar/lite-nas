@@ -211,9 +211,11 @@ transliteration matching: `демо` finds `Demo` even if the model is unavailab
 
 ## Resource and storage limits
 
-The Moments API remains a systemd service. Each model container has a 2.5 GiB
-memory limit, a one-CPU limit, no added capabilities, a read-only root
-filesystem, and a 128 MiB private `/tmp`. The shared Moments model lock
+The Moments API remains a systemd service. The Captions container has 300 MiB
+of RAM and up to 3 GiB of swap. Translate has 300 MiB of RAM and Vectors
+has 400 MiB of RAM, each with up to 1 GiB of swap. Each model container
+has a one-CPU limit, no added capabilities, a read-only root filesystem,
+and a 128 MiB private `/tmp`. The shared Moments model lock
 serializes caption and vector inference. Model weights remain at their existing
 host paths; captions mounts them read-only, while vectors can write only inside
 its two model directories for validated upgrades. Caption bytes travel through

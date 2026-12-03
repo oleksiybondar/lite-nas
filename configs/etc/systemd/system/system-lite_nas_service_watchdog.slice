@@ -4,3 +4,6 @@ Description=LiteNAS service-watchdog container resource controls
 [Slice]
 CPUWeight=200
 CPUQuota=100%
+MemoryHigh=27M
+MemoryMax=29M
+MemorySwapMax=48M
