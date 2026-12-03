@@ -16,6 +16,8 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-journal-manager \
     --cgroup-parent=system-lite_nas_journal_manager.slice \
+    --memory=16m \
+    --memory-swap=48m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

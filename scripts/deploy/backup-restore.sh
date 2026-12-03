@@ -51,6 +51,7 @@ deploy.backupRestore.deploy() {
 	deploy.containerizedGoService.removeLegacyProfile \
 		/etc/apparmor.d/usr.libexec.lite-nas.backup-restore "$legacy_profile" || return 1
 	deploy.containerizedGoService.removeHostBinary "$legacy_profile" || return 1
+	deploy.containerizedGoService.installResourceSlice "$name" /etc/systemd/system || return 1
 	install -D -o root -g root -m 0644 "$source_etc/systemd/system/$unit" "/etc/systemd/system/$unit" || return 1
 	if [ "$should_start" = 1 ]; then
 		deploy.containerizedGoService.activateLogAnalysisForwarding || return 1

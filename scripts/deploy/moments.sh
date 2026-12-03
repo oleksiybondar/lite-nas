@@ -119,6 +119,7 @@ deploy.moments.deploy() {
 			"/etc/systemd/system/$model_slice" || return 1
 	done
 	deploy.containerizedGoService.installResourceSlice moments /etc/systemd/system || return 1
+	deploy.containerizedGoService.installResourceSlice moments-media-processor /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service || return 1
 	# Remove the obsolete launcher quota written by previous deployments.
 	rm -f /etc/systemd/system/lite-nas-moments.service.d/200-percent-total-cpu.conf || return 1

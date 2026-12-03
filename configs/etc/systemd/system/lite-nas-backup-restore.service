@@ -3,6 +3,8 @@ Description=LiteNAS backup and restore service
 After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_backup_restore.slice
+After=system-lite_nas_backup_restore.slice
 AssertSecurity=apparmor
 
 [Service]
@@ -17,6 +19,9 @@ ExecStartPre=/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/lite-nas-backup-
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-backup-restore \
+    --cgroup-parent=system-lite_nas_backup_restore.slice \
+    --memory=32m \
+    --memory-swap=160m \
     --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \

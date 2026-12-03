@@ -4,4 +4,6 @@ Description=LiteNAS docker-manager container resource controls
 [Slice]
 CPUWeight=100
 CPUQuota=35%
-MemoryHigh=24M
+MemoryHigh=18M
+MemoryMax=20M
+MemorySwapMax=32M
