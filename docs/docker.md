@@ -332,7 +332,7 @@ application files daily and retains seven days of archives.
 
 | Service | Host resources | Purpose and privilege |
 | --- | --- | --- |
-| Docker Manager | `/var/run/docker.sock`, `docker-manager.log` | Calls the local Docker Engine. Socket access can control the host daemon; the service alone receives the `docker` GID and its AppArmor socket rule. Its application log is a single writable host file. |
+| Docker Manager | `/var/run/docker.sock`, read-only host cgroup tree, `docker-manager.log` | Calls the local Docker Engine. Socket access can control the host daemon; the service alone receives the `docker` GID and its AppArmor socket rule. AppArmor permits reads of Docker cgroup CPU, RAM, and swap counters. Its application log is a single writable host file. |
 | Nginx | `/etc/nginx`, Nginx TLS certificates, LiteNAS static assets, `nginx-access.log`, `nginx-error.log`; host network and user namespaces; `NET_BIND_SERVICE` | Serves ports 80 and 443 and reaches loopback upstreams. The dedicated host account reads only its mounted configuration, certificates, and assets; its two logs are the only persistent writable mounts. Host networking and the bind capability are required by the existing listener and proxy configuration. |
 | NATS | `/etc/nats-server.conf`, five NATS config drop-ins, three TLS files, `/var/log/lite-nas/nats-server.log`; host network and user namespaces; 200% CPU ceiling | Preserves the loopback TLS broker and host `nats` identity. Configuration and certificates are read-only; its individual application log is the only persistent writable log mount. The CA private key is not mounted. |
 | Backup and Restore | Host `/etc`, `/var/lib` (non-recursive), `/var/lib/lite-nas`, `/var/spool`, and `/var/mail` at corresponding paths under `/mnt/host`. Read-only service configuration, recipes, and service TLS inputs at their usual paths. Separate log, UFW lock, and xtables lock mounts. Host network and user namespace. | Restore needs writable configuration directories for atomic sibling renames and writable state for snapshots, selected application state, AIDE, and mail. Root with CHOWN, DAC_OVERRIDE, and FOWNER preserves host ownership and modes. NET_ADMIN and NET_RAW apply UFW to the live firewall. Docker's default system-path filtering is relaxed for UFW network sysctls. The container profile limits sysctl writes to `/proc/sys/net` and confines access to selected host paths. Deployment regenerates `backup-restore.env` from the host root UID and primary GID. Docker receives no supplementary groups. |
@@ -351,6 +351,8 @@ application files daily and retains seven days of archives.
 | Moments model workers | Config, transport identity/trust, dedicated model directories, one log file per worker | Reads model weights and File Service data; the vector worker's model directories are mounted writable for managed model updates. Caption, vector, and translation errors go to their respective host log files; uncaught output remains in the journal. |
 | System/security email notifiers | Config, service transport identity, read-only templates, individual container log directories; host network | Run as mapped non-root identities; send to local SMTP and NATS without a host binary or writable config. |
 | System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories; host network | Run as mapped non-root identities; only their own state and log directory mounts are writable. |
+| Samba | Approved share tree at /shares, read-only host Samba configuration and account mappings, writable Samba database directory, manager transport identity and log; host network and user namespace | SMB uses the host network for client connections and preserves host UID/GID ownership and ACLs. The launcher and smbd start as root so they can assume client credentials. The manager runs with its dedicated host UID and GID and an empty supplementary group list. |
+| NFS | Approved share tree at /shares, read-only Ganesha configuration and host account mappings, export state, client recovery state, manager transport identity and log; host network and user namespace | Ganesha uses host UID/GID ownership and NFS client source addresses. The VFS backend uses DAC_READ_SEARCH for file handles and DAC_OVERRIDE to reopen client-owned files for NFSv4 locks. AppArmor limits the paths Ganesha can access. The non-root manager can activate exports through a private, method-restricted D-Bus socket. |
 | Web Gateway | Config, transport identity and trust, token verification certificate, packaged frontend assets, and a dedicated log file | Uses host networking for loopback HTTP and NATS. Runs as its mapped service account with the LiteNAS group so it can read the verification certificate. Only its application log is writable. |
 | Resources Monitor | Config, rule directory, transport identity and trust, and a dedicated log file | Uses host networking for loopback NATS subscriptions and service-token requests. Runs as its mapped service account with the LiteNAS group for rule and configuration access. Only its application log is writable. |
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
@@ -601,6 +603,22 @@ with the service deployment scripts and `--no-start`. Restore the original
 restart setting and reload Backup and Restore after the cross-host restore
 is complete. Verify the target UFW interfaces and enrolled CPU limits before
 starting the automation units.
+
+## Network Manager and Firewall Manager
+
+The two management images use dedicated non-root host identities and 16 MiB
+Docker memory limits. The read-only mounts carry the service INI, transport
+credentials and trust, token-signing trust, and the directory containing the
+service command socket. Each service mounts only its own application log
+writable. The containers use host networking for local NATS and host user
+namespaces for the Unix socket and file ownership mappings. Both drop all
+capabilities.
+
+The socket-activated host executors share the network management binary.
+The route executor has only `CAP_NET_ADMIN`. The firewall executor has
+`CAP_NET_ADMIN` and `CAP_NET_RAW` and uses UID 0 as required by UFW. Their
+AppArmor profiles grant the fixed host commands access to their own state.
+The standard Docker AIDE refresh includes both images.
 
 ## Adding another Dockerized service
 

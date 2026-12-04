@@ -1,12 +1,13 @@
 import { z } from "zod";
 
-/** Supported page sizes for Docker containers and images. */
+/** Supported page sizes for Docker inventories. */
 export const dockerInventoryPageSizes = [25, 50, 100, 200] as const;
 
 const pageSizeSchema = z.literal(dockerInventoryPageSizes);
 const storageKeys = {
   containers: "lite-nas-docker-inventory-page-size",
   images: "lite-nas-docker-images-page-size",
+  networks: "lite-nas-docker-networks-page-size",
 };
 
 /** Docker inventory views with independent browser preferences. */
@@ -23,7 +24,7 @@ export function readDockerInventoryPageSize(view: DockerInventoryView): number {
   }
 }
 
-/** Writes a supported page size for Docker containers and images on this origin. */
+/** Writes a supported page size for Docker inventories on this origin. */
 export function saveDockerInventoryPageSize(view: DockerInventoryView, size: number): void {
   localStorage.setItem(storageKeys[view], String(pageSizeSchema.parse(size)));
 }

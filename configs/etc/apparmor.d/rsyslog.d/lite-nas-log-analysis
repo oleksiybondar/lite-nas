@@ -2,10 +2,17 @@
 # /etc/rsyslog.d/30-lite-nas-log-analysis.conf to forward records to the
 # LiteNAS Log Analysis ingress socket.
 /run/lite-nas-log-analysis/rsyslog.sock w,
+# imfile opens each directory on the way to its watched log files.
+/ r,
+/var/ r,
+/var/log/ r,
+/var/log/lite-nas/ r,
 /var/log/lite-nas/file-service.log r,
 /var/log/lite-nas/stream-service.log r,
 /var/log/lite-nas/auth-service.log r,
 /var/log/lite-nas/docker-manager.log r,
+/var/log/lite-nas/network-manager.log r,
+/var/log/lite-nas/firewall-manager.log r,
 /var/log/lite-nas/nginx-access.log r,
 /var/log/lite-nas/nginx-error.log r,
 /var/log/lite-nas/nats-server.log r,
@@ -18,6 +25,8 @@
 /var/log/lite-nas/zfs-manager.log r,
 /var/log/lite-nas/zfs-metrics.log r,
 /var/log/lite-nas/users-manager.log r,
+/var/log/lite-nas/samba-manager.log r,
+/var/log/lite-nas/nfs-manager.log r,
 /var/log/lite-nas/system-email-notifier.log r,
 /var/log/lite-nas/security-email-notifier.log r,
 /var/log/lite-nas/system-logging-manager.log r,

@@ -13,6 +13,7 @@ type Services struct {
 	DockerManagement   services.DockerManagementService
 	ZFSManagement      services.ZFSManagementService
 	UsersManagement    services.UsersManagementService
+	Sharing            services.SharingManagementService
 	ServicesManagement services.ServicesManagementService
 	SessionsManagement services.SessionsManagementService
 	AuthSessions       services.AuthSessionsService
@@ -26,6 +27,7 @@ type Services struct {
 	ProcessMetrics     services.ProcessMetricsService
 	ServiceMetrics     services.ServiceMetricsService
 	DiskMetrics        services.DiskMetricsService
+	NetworkManagement  services.NetworkManagementService
 	NetworkMetrics     services.NetworkMetricsService
 	ZFSMetrics         services.ZFSMetricsService
 	BackupRestore      services.BackupRestoreService
@@ -47,6 +49,7 @@ func NewServicesModule(client messaging.Client, authVerifier services.AccessToke
 		DockerManagement:   services.NewDockerManagementService(client),
 		ZFSManagement:      services.NewZFSManagementService(client),
 		UsersManagement:    services.NewUsersManagementService(client),
+		Sharing:            services.NewSharingManagementService(client),
 		ServicesManagement: services.NewServicesManagementService(client),
 		SessionsManagement: services.NewSessionsManagementService(client),
 		AuthSessions:       services.NewAuthSessionsService(client),
@@ -60,6 +63,7 @@ func NewServicesModule(client messaging.Client, authVerifier services.AccessToke
 		ProcessMetrics:     services.NewProcessMetricsService(client),
 		ServiceMetrics:     services.NewServiceMetricsService(client),
 		DiskMetrics:        services.NewDiskMetricsService(client),
+		NetworkManagement:  services.NewNetworkManagementService(client),
 		NetworkMetrics:     services.NewNetworkMetricsService(client),
 		ZFSMetrics:         services.NewZFSMetricsService(client),
 		BackupRestore:      services.NewBackupRestoreService(client),

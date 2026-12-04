@@ -1,0 +1,22 @@
+[Unit]
+Description=LiteNAS NFS sharing manager
+BindsTo=lite-nas-nfs.service
+PartOf=lite-nas-nfs.service
+Wants=nats-server.service lite-nas-auth.service
+After=lite-nas-nfs.service nats-server.service lite-nas-auth.service
+
+[Service]
+Type=exec
+Slice=system-lite-nas-nfs.slice
+EnvironmentFile=/etc/lite-nas/nfs-manager.env
+ExecStart=/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-nfs /usr/local/bin/share-container nfs manager
+ExecStop=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-nfs /usr/local/bin/share-container nfs stop-manager
+ExecStopPost=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-nfs /usr/local/bin/share-container nfs stop-manager
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=20s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX

@@ -112,22 +112,25 @@ describe("dashboard page", () => {
     ).toHaveLength(6);
   });
 
-  test.each([{ kind: "cpu" }, { kind: "ram" }, { kind: "zfs-io" }, { kind: "zfs-errors" }])(
-    "renders the default $kind dashboard widget",
-    ({ kind }) => {
-      const { container } = renderWithThemeManager(
-        <TestMemoryRouter>
-          <QueryProvider>
-            <DashboardPage />
-          </QueryProvider>
-        </TestMemoryRouter>,
-      );
+  test.each([
+    { kind: "cpu" },
+    { kind: "ram" },
+    { kind: "swap" },
+    { kind: "zfs-io" },
+    { kind: "zfs-errors" },
+  ])("renders the default $kind dashboard widget", ({ kind }) => {
+    const { container } = renderWithThemeManager(
+      <TestMemoryRouter>
+        <QueryProvider>
+          <DashboardPage />
+        </QueryProvider>
+      </TestMemoryRouter>,
+    );
 
-      expect(
-        container.querySelector(`[data-test-class="dashboard-widget"][data-test-name="${kind}"]`),
-      ).toBeInTheDocument();
-    },
-  );
+    expect(
+      container.querySelector(`[data-test-class="dashboard-widget"][data-test-name="${kind}"]`),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("category landing pages", () => {
@@ -141,7 +144,10 @@ describe("category landing pages", () => {
     expect(screen.getAllByRole("heading", { name: cardName }).length).toBeGreaterThan(0);
   });
 
-  test("renders category cards as full-card links", () => {
+  test.each([
+    { title: "Performance", path: "/system/performance" },
+    { title: "Services", path: "/system/services" },
+  ])("renders the $title card as a full-card link", ({ title, path }) => {
     render(
       <RbacContext.Provider value={adminRbac}>
         <TestMemoryRouter>
@@ -150,9 +156,9 @@ describe("category landing pages", () => {
       </RbacContext.Provider>,
     );
 
-    expect(screen.getByRole("link", { name: /Performance/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: new RegExp(`^${title}`) })).toHaveAttribute(
       "href",
-      "/system/performance",
+      path,
     );
   });
 

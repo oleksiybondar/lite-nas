@@ -1,18 +1,19 @@
 import { z } from "zod";
-import type { DockerContainer, DockerCreatePayload, DockerImage } from "./schemas";
+import type { DockerContainer, DockerCreatePayload, DockerImage, DockerNetwork } from "./schemas";
 import {
   dockerContainerIDSchema,
   dockerContainersResponseSchema,
   dockerCreatePayloadSchema,
   dockerImageIDSchema,
   dockerImagesResponseSchema,
+  dockerNetworksResponseSchema,
 } from "./schemas";
 
 /** Supported Docker object actions at the browser boundary. */
 export type DockerAction = "start" | "stop" | "remove" | "delete-image";
 
 /** Inventory categories that can be pruned independently. */
-export type DockerPruneKind = "containers" | "images";
+export type DockerPruneKind = "containers" | "images" | "networks";
 
 /** Validates the authenticated principal returned by the gateway. */
 const principalSchema = z.object({
@@ -65,6 +66,13 @@ export const fetchImages = async (): Promise<DockerImage[]> => {
   const images = await apiRequest("/api/docker/images");
   if (!images.ok) throw new Error(`/api/docker/images: HTTP ${images.status}`);
   return dockerImagesResponseSchema.parse(await images.json()).data;
+};
+
+/** Fetches and validates the Docker network inventory. */
+export const fetchNetworks = async (): Promise<DockerNetwork[]> => {
+  const response = await apiRequest("/api/docker/networks");
+  if (!response.ok) throw new Error(`/api/docker/networks: HTTP ${response.status}`);
+  return dockerNetworksResponseSchema.parse(await response.json()).data;
 };
 
 /** Validates a full Docker ID before sending one fixed management action. */

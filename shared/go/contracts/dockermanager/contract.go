@@ -10,6 +10,8 @@ const (
 	DeleteImageSubject     = "docker-manager.rpc.delete-image"
 	PruneContainersSubject = "docker-manager.rpc.prune-containers"
 	PruneImagesSubject     = "docker-manager.rpc.prune-images"
+	NetworksSubject        = "docker-manager.rpc.networks"
+	PruneNetworksSubject   = "docker-manager.rpc.prune-networks"
 	CreateSubject          = "docker-manager.rpc.create"
 )
 
@@ -53,13 +55,21 @@ type CreateRequest struct {
 
 // Container describes a running or stopped Docker container.
 type Container struct {
-	ID        string   `json:"id"`
-	Names     []string `json:"names"`
-	Image     string   `json:"image"`
-	ImageID   string   `json:"image_id"`
-	State     string   `json:"state"`
-	Status    string   `json:"status"`
-	IsLiteNAS bool     `json:"is_lite_nas"`
+	ID        string          `json:"id"`
+	Names     []string        `json:"names"`
+	Image     string          `json:"image"`
+	ImageID   string          `json:"image_id"`
+	State     string          `json:"state"`
+	Status    string          `json:"status"`
+	IsLiteNAS bool            `json:"is_lite_nas"`
+	Usage     *ContainerUsage `json:"usage,omitempty"`
+}
+
+// ContainerUsage holds measured cgroup resource usage. Missing counters are omitted.
+type ContainerUsage struct {
+	CPUPercent *float64 `json:"cpu_percent,omitempty"`
+	RAMBytes   *uint64  `json:"ram_bytes,omitempty"`
+	SwapBytes  *uint64  `json:"swap_bytes,omitempty"`
 }
 
 // Image describes an image, including untagged and intermediate images.
@@ -84,4 +94,20 @@ type ImagesResponse struct {
 // ActionResponse confirms that Docker completed the requested action.
 type ActionResponse struct {
 	Completed bool `json:"completed"`
+}
+
+// Network describes a Docker network and its configured address ranges.
+type Network struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Driver    string   `json:"driver"`
+	Scope     string   `json:"scope"`
+	Subnets   []string `json:"subnets"`
+	Internal  bool     `json:"internal"`
+	IsLiteNAS bool     `json:"is_lite_nas"`
+}
+
+// NetworksResponse carries all networks visible to the Docker daemon.
+type NetworksResponse struct {
+	Networks []Network `json:"networks"`
 }

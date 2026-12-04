@@ -8,6 +8,7 @@ export const dashboardWidgetKindSchema = z.enum([
   "cpu",
   "cpu-cores",
   "ram",
+  "swap",
   "zfs-io",
   "zfs-errors",
   "network",

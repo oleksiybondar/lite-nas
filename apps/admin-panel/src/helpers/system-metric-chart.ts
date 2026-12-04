@@ -72,6 +72,19 @@ export const toSystemRamChartSeries = (items: SystemMetricSnapshotDTO[]): Metric
   values: items.map((item) => item.Mem.UsedPct),
 });
 
+/** Builds swap usage history from snapshots that contain swap counters. */
+export const toSystemSwapChartSeries = (items: SystemMetricSnapshotDTO[]): MetricChartSeries => {
+  const stamps: string[] = [];
+  const values: number[] = [];
+  for (const { Timestamp, Swap } of items) {
+    if (Swap !== undefined) {
+      stamps.push(Timestamp);
+      values.push(Swap.UsedPct);
+    }
+  }
+  return { stamps, values };
+};
+
 /**
  * Browser-facing summary and series data consumed by the system metrics card.
  */
@@ -88,6 +101,7 @@ export type SystemMetricsCardData = {
   availableRam: string;
   totalCpuSeries: MetricChartSeries;
   ramSeries: MetricChartSeries;
+  swapSeries: MetricChartSeries;
   perCoreCpuSeries: MetricMultiChartSeries;
 };
 
@@ -128,6 +142,7 @@ export const buildSystemMetricsCardData = (
     availableRam: formatMetricBytes(latestItem.Mem.TotalBytes - latestItem.Mem.UsedBytes),
     totalCpuSeries: toSystemTotalCpuChartSeries(items),
     ramSeries: toSystemRamChartSeries(items),
+    swapSeries: toSystemSwapChartSeries(items),
     perCoreCpuSeries: toSystemPerCoreCpuChartSeries(items),
   };
 };
@@ -150,5 +165,6 @@ const buildEmptySystemMetricsCardData = (
   availableRam: "N/A",
   totalCpuSeries: toSystemTotalCpuChartSeries(items),
   ramSeries: toSystemRamChartSeries(items),
+  swapSeries: toSystemSwapChartSeries(items),
   perCoreCpuSeries: toSystemPerCoreCpuChartSeries(items),
 });

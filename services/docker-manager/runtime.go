@@ -29,6 +29,7 @@ const packagedConfigPath = "/etc/lite-nas/docker-manager.conf"
 type dockerOps interface {
 	containers(context.Context) ([]contract.Container, error)
 	images(context.Context) ([]contract.Image, error)
+	networks(context.Context) ([]contract.Network, error)
 	action(context.Context, string, string) error
 	create(context.Context, contract.CreateRequest) error
 }
@@ -119,6 +120,8 @@ func (m *manager) register(server messaging.Server) error {
 	for _, operation := range []struct{ subject, action string }{
 		{contract.ContainersSubject, "containers"},
 		{contract.ImagesSubject, "images"},
+		{contract.NetworksSubject, "networks"},
+		{contract.PruneNetworksSubject, "prune-networks"},
 		{contract.StartSubject, "start"},
 		{contract.StopSubject, "stop"},
 		{contract.RemoveSubject, "remove"},
@@ -177,7 +180,8 @@ func (m *manager) handle(ctx context.Context, envelope messaging.Envelope, actio
 		}
 		return m.submitCreate(ctx, request)
 	}
-	if action == "containers" || action == "images" || action == "prune-containers" || action == "prune-images" {
+	if action == "containers" || action == "images" || action == "networks" ||
+		action == "prune-containers" || action == "prune-images" || action == "prune-networks" {
 		if _, err := decode(ctx, m, envelope, func(r contract.ListRequest) string { return r.AccessToken }); err != nil {
 			return nil, err
 		}
@@ -276,6 +280,9 @@ func (m *manager) execute(job dockerJob) dockerResult {
 	case "images":
 		items, err := m.docker.images(job.ctx)
 		return dockerResult{value: contract.ImagesResponse{Images: items}, err: err}
+	case "networks":
+		items, err := m.docker.networks(job.ctx)
+		return dockerResult{value: contract.NetworksResponse{Networks: items}, err: err}
 	case "create":
 		err := m.docker.create(job.ctx, *job.create)
 		return dockerResult{value: contract.ActionResponse{Completed: err == nil}, err: err}

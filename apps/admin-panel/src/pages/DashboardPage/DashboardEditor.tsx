@@ -17,6 +17,7 @@ const widgetKinds = [
   "cpu",
   "cpu-cores",
   "ram",
+  "swap",
   "zfs-io",
   "zfs-errors",
   "disk",

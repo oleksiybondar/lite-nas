@@ -43,6 +43,16 @@ describe("system metrics history schemas", () => {
 });
 
 describe("system metrics snapshot schemas", () => {
+  test("preserves swap usage in system metrics history", () => {
+    const Swap = { TotalBytes: 400, UsedBytes: 100, UsedPct: 25 };
+    const [sample] = parseSystemMetricHistoryResponse({
+      ...systemMetricSnapshotBody,
+      data: [{ ...systemMetricSnapshotBody.data, Swap }],
+    });
+
+    expect(sample?.Swap).toEqual(Swap);
+  });
+
   test("parses snapshot envelopes", () => {
     expect(parseSystemMetricSnapshotResponse(systemMetricSnapshotBody)).toEqual({
       CPU: {

@@ -41,17 +41,17 @@ type CPUSample struct {
 	PerCoreUsage []float64
 }
 
-// MemSample contains computed memory usage values for the system.
+// MemSample contains point-in-time usage values for RAM or swap.
 //
 // All values are point-in-time values for a single collection cycle.
 type MemSample struct {
-	// TotalBytes is the total system memory in bytes.
+	// TotalBytes is the total capacity in bytes.
 	TotalBytes uint64
 
-	// UsedBytes is the used system memory in bytes.
+	// UsedBytes is the used capacity in bytes.
 	UsedBytes uint64
 
-	// UsedPct is the used system memory as a percentage of total memory.
+	// UsedPct is the used capacity as a percentage of total capacity.
 	UsedPct float64
 }
 
@@ -72,6 +72,9 @@ type RawSystemSnapshot struct {
 
 	// Mem contains computed memory usage values for the same polling cycle.
 	Mem MemSample
+
+	// Swap contains swap usage when the source provides swap counters.
+	Swap *MemSample `json:"Swap,omitempty"`
 }
 
 // SystemSnapshot represents one complete system metrics reading.
@@ -87,4 +90,7 @@ type SystemSnapshot struct {
 
 	// Mem contains computed memory usage values.
 	Mem MemSample
+
+	// Swap contains swap usage when the source provides swap counters.
+	Swap *MemSample `json:"Swap,omitempty"`
 }

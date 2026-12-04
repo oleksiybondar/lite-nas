@@ -5,6 +5,8 @@ include <tunables/global>
 profile lite-nas-log-analysis flags=(attach_disconnected,mediate_deleted) {
   include <abstractions/lite-nas-go-base>
 
+  signal (receive) set=(term,kill) peer=runc,
+
   network inet stream,
   network inet6 stream,
   unix (create, bind, send, receive, getattr, getopt, setopt) type=dgram,

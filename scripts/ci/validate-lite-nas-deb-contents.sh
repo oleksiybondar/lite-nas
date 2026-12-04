@@ -856,6 +856,10 @@ assert_cmd "nginx container AppArmor profile packaged" assert_file "$packaged_co
 assert_cmd "nginx container unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-nginx.service"
 assert_cmd "nginx image archive packaged" assert_file usr/libexec/lite-nas/nginx-image.tar
 assert_cmd "NATS image archive packaged" assert_file usr/libexec/lite-nas/nats-image.tar
+assert_cmd "Samba image archive packaged" assert_file usr/libexec/lite-nas/samba-image.tar
+assert_cmd "NFS image archive packaged" assert_file usr/libexec/lite-nas/nfs-image.tar
+assert_cmd "Sharing deploy entry point packaged" assert_file usr/libexec/lite-nas/scripts/deploy-share-managers.sh
+assert_cmd "Sharing source broker packaged" assert_file usr/libexec/lite-nas/share-sources
 assert_cmd "Postfix image archive packaged" assert_file usr/libexec/lite-nas/postfix-image.tar
 assert_cmd "nginx Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/nginx.json"
 assert_cmd "nginx main config packaged" assert_file "$packaged_config_root/nginx/nginx.conf"

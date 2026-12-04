@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "container_firewall_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-firewall-manager"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "firewall_manager_rejection",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secfwmgr"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_firewall_manager_security_rejection",
+      "enabled": true,
+      "source": "container_firewall_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "firewall_manager_rejection",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Firewall Manager authorization denied",
+      "explanation": "Records an explicit authorization denial from the lite-nas-firewall-manager container.",
+      "possible_reactions": [
+        "Review the container log and nearby requests for the cause.",
+        "Investigate repeated rejections from unexpected callers."
+      ]
+    }
+  ]
+}

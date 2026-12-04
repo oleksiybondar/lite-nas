@@ -317,5 +317,17 @@ profile lite-nas-backup-restore-container flags=(attach_disconnected,mediate_del
   /mnt/host/var/spool/postfix/ rw,
   /mnt/host/var/spool/postfix/** rwk,
 
+  # Read access for the systemd, AppArmor, and share-manager backup recipes.
+  /mnt/host/etc/apparmor.d/lite-nas-session-manager-container r,
+  /mnt/host/etc/systemd/system/system-lite_nas_*.slice r,
+  /mnt/host/etc/systemd/system/system-lite-nas-{nfs,samba}.slice r,
+  /mnt/host/etc/systemd/system/lite-nas-{nfs,samba}.service.d/share-root.conf r,
+  /mnt/host/etc/{ganesha,samba}/ r,
+  /mnt/host/etc/{ganesha,samba}/** r,
+  /mnt/host/var/lib/lite-nas/{nfs,nfs-recovery}/ r,
+  /mnt/host/var/lib/lite-nas/{nfs,nfs-recovery}/** r,
+  /mnt/host/var/lib/samba/ r,
+  /mnt/host/var/lib/samba/** r,
+
   include if exists <local/lite-nas-backup-restore-container>
 }

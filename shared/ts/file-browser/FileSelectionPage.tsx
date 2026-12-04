@@ -17,7 +17,7 @@ import {
   Typography,
 } from "@mui/material";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ExplorerPanel } from "./ExplorerPanel";
 import { FileExplorerProvider, useFileExplorer } from "./FileExplorerContext";
 import type { FileExtensionFilter, FileServiceRequest } from "./file-service";
@@ -28,6 +28,7 @@ import { hostPathSchema, newFolderNameSchema } from "./schemas";
 export interface FileSelectionPageProps {
   kind: "directory" | "file";
   initialDirectory: string;
+  rootDirectory?: string;
   extensionFilter?: FileExtensionFilter;
   showHeading?: boolean;
   allowCreateDirectory?: boolean;
@@ -52,6 +53,7 @@ function SelectionDialog({
   const title = getLabel(
     pickerProps.kind === "directory" ? "fileBrowser.selectFolder" : "fileBrowser.selectFile",
   );
+  const titleId = useId();
   const closeLabel = getLabel(
     pickerProps.kind === "directory"
       ? "fileBrowser.closeFolderSelector"
@@ -61,13 +63,14 @@ function SelectionDialog({
     <Dialog
       open={open}
       onClose={onClose}
+      aria-labelledby={titleId}
       fullWidth
       maxWidth="lg"
       PaperProps={{
         sx: { height: "min(82vh, 800px)", display: "flex", overflow: "hidden" },
       }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <DialogTitle id={titleId} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
         <Box sx={{ flex: 1 }}>{title}</Box>
         <IconButton aria-label={closeLabel} onClick={onClose} edge="end" size="small">
           <CloseIcon />
@@ -99,10 +102,14 @@ export function FileSelectionDialog(props: Omit<FileSelectionDialogProps, "kind"
   return <SelectionDialog {...props} kind="file" />;
 }
 
-/** Owns a picker-scoped browsing context and starts from a validated host path. */
+/** Owns a browsing context that starts at a validated path within the optional root. */
 export function FileSelectionPage(props: FileSelectionPageProps): ReactElement {
+  const initialDirectory = hostPathSchema.parse(props.initialDirectory);
+  const root = props.rootDirectory === undefined ? "/" : hostPathSchema.parse(props.rootDirectory);
+  const withinRoot =
+    root === "/" || initialDirectory === root || initialDirectory.startsWith(`${root}/`);
   return (
-    <FileExplorerProvider initialDirectory={hostPathSchema.parse(props.initialDirectory)}>
+    <FileExplorerProvider initialDirectory={withinRoot ? initialDirectory : root}>
       <FileSelectionControls {...props} />
     </FileExplorerProvider>
   );
@@ -197,6 +204,7 @@ function FileSelectionControls({
   extensionFilter,
   showHeading = true,
   allowCreateDirectory = false,
+  rootDirectory,
   onSelect,
   request,
 }: FileSelectionPageProps): ReactElement {
@@ -220,7 +228,14 @@ function FileSelectionControls({
   return (
     <Stack
       spacing={2}
-      sx={{ flex: 1, height: "100%", width: "100%", minWidth: 0, minHeight: 0, overflow: "hidden" }}
+      sx={{
+        flex: 1,
+        height: "100%",
+        width: "100%",
+        minWidth: 0,
+        minHeight: 0,
+        overflow: "hidden",
+      }}
       data-testid={kind === "directory" ? "file-selection-folder" : "file-selection-file"}
     >
       {showHeading && <Typography variant="h5">{label}</Typography>}
@@ -242,6 +257,7 @@ function FileSelectionControls({
           selectableKind={kind}
           singleSelection
           showFiles={kind === "file"}
+          {...(rootDirectory ? { rootDirectory } : {})}
           onOpenFile={(entry) => explorer.select(0, entry, false)}
           {...(request ? { request } : {})}
         />

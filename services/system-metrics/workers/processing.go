@@ -112,7 +112,7 @@ func (w *ProcessingWorker) processAndSend(
 // system snapshots.
 //
 // CPU values are computed from the difference between the previous and current
-// raw CPU counters. Memory values and timestamp are taken from the current raw
+// raw CPU counters. RAM, swap, and timestamp are taken from the current raw
 // snapshot.
 func buildSystemSnapshot(
 	previous metrics.RawSystemSnapshot,
@@ -127,6 +127,7 @@ func buildSystemSnapshot(
 		Timestamp: current.Timestamp,
 		CPU:       cpuSample,
 		Mem:       current.Mem,
+		Swap:      current.Swap,
 	}, nil
 }
 

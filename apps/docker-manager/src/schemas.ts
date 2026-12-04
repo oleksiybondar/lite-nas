@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Inventory views accepted from the standalone app's URL. */
-export const dockerViewSchema = z.enum(["containers", "images"]);
+export const dockerViewSchema = z.enum(["containers", "images", "networks"]);
 
 /** Validated inventory view selected by the app URL. */
 export type DockerView = z.infer<typeof dockerViewSchema>;
@@ -23,6 +23,13 @@ export const dockerContainersResponseSchema = z.object({
       image_id: dockerImageIDSchema,
       state: z.string(),
       status: z.string(),
+      usage: z
+        .object({
+          cpu_percent: z.number().nonnegative().optional(),
+          ram_bytes: z.number().int().nonnegative().optional(),
+          swap_bytes: z.number().int().nonnegative().optional(),
+        })
+        .optional(),
       is_lite_nas: z.boolean(),
     }),
   ),
@@ -41,6 +48,25 @@ export const dockerImagesResponseSchema = z.object({
     }),
   ),
 });
+
+/** Network inventory returned by the gateway. */
+export const dockerNetworksResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      name: z.string(),
+      driver: z.string(),
+      scope: z.string(),
+      subnets: z.array(z.string()),
+      internal: z.boolean(),
+      is_lite_nas: z.boolean(),
+    }),
+  ),
+});
+
+/** Network item validated before rendering. */
+export type DockerNetwork = z.infer<typeof dockerNetworksResponseSchema>["data"][number];
 
 /** Container item validated before rendering or reuse in an action. */
 export type DockerContainer = z.infer<typeof dockerContainersResponseSchema>["data"][number];

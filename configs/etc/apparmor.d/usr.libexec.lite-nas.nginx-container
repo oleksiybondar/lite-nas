@@ -26,6 +26,8 @@ profile lite-nas-nginx flags=(attach_disconnected,mediate_deleted) {
   /etc/lite-nas/certificates/nginx/{server,moments}.{crt,key} r,
   /usr/share/lite-nas/nginx/ r,
   /usr/share/lite-nas/nginx/*.conf r,
+  /usr/share/lite-nas/network-management/ r,
+  /usr/share/lite-nas/network-management/** r,
   /usr/share/lite-nas/{web-gateway,file-explorer,docker-manager,zfs-manager,users-manager,security-tasks,usbguard,backup-restore,automation,moments}/ r,
   /usr/share/lite-nas/{web-gateway,file-explorer,docker-manager,zfs-manager,users-manager,security-tasks,usbguard,backup-restore,automation,moments}/** r,
   /var/log/lite-nas/ r,

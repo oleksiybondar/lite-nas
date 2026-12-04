@@ -80,8 +80,12 @@ deploy.ufw.removeAllowRulesForPort() {
 deploy.ufw.applyPolicy() {
 	log.requireCommand "ufw" "Install UFW and retry."
 	log.pushTask "Applying LiteNAS UFW policy"
+	# Keep the allow list extensible through explicit rules before the default policy.
 	ufw default deny incoming
+	ufw default deny routed
 	ufw default allow outgoing
+	# UFW's before rules already allow loopback. Trust only Docker's default bridge.
+	ufw allow in on docker0 comment 'LiteNAS Docker bridge ingress'
 	deploy.ufw.removeAllowRulesForPort 80
 	deploy.ufw.removeAllowRulesForPort 25
 	deploy.ufw.removeAllowRulesForPort 465

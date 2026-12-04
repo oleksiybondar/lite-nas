@@ -2,9 +2,10 @@ import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage"
 import { useLanguage } from "@lite-nas/language";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
+import LanRoundedIcon from "@mui/icons-material/LanRounded";
 import type { ReactElement } from "react";
 
-/** Landing page for Docker container and image inventory routes. */
+/** Landing page for Docker inventory routes. */
 export const ContainersLandingPage = (): ReactElement => {
   const { getLabel } = useLanguage();
   return (
@@ -21,6 +22,12 @@ export const ContainersLandingPage = (): ReactElement => {
           icon: <ImageRoundedIcon />,
           path: "/containers/images",
           title: getLabel("docker.images"),
+        },
+        {
+          description: getLabel("docker.networksDescription"),
+          icon: <LanRoundedIcon />,
+          path: "/containers/networks",
+          title: getLabel("docker.networks"),
         },
       ]}
       overline={getLabel("docker.title")}

@@ -140,7 +140,7 @@ describe("containers routes", () => {
     expect(route?.element).toMatchObject({ props: { replace: true, to: "/containers" } });
   });
 
-  test.each(["/containers/containers", "/containers/images"])(
+  test.each(["/containers/containers", "/containers/images", "/containers/networks"])(
     "owns the %s inventory URL",
     (path) => {
       expect(containersRoutes.some((route) => route.path === path)).toBe(true);
@@ -157,7 +157,7 @@ describe("resolveNavigationItems", () => {
     });
     expect(items.some((item) => item.path === "/containers")).toBe(true);
   });
-  test("shows two inventory submenus for docker members", () => {
+  test("shows the Docker inventory pages for docker members", () => {
     const items = buildAppNavigationItems({
       requireOperator: () => false,
       requireSecurity: () => false,
@@ -165,7 +165,7 @@ describe("resolveNavigationItems", () => {
     });
     expect(
       items.find((item) => item.path === "/containers")?.children?.map((item) => item.path),
-    ).toEqual(["/containers/containers", "/containers/images"]);
+    ).toEqual(["/containers/containers", "/containers/images", "/containers/networks"]);
   });
   test("keeps Containers outside the System branch", () => {
     const items = buildAppNavigationItems({

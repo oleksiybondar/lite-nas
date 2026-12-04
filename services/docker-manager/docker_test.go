@@ -111,7 +111,9 @@ func dockerFixture(t *testing.T, onRequest func(*http.Request), liteNAS ...bool)
 			body = `[{"Id":"` + imageID + `","RepoTags":["example:latest"],"Size":123` + labels + `}]`
 		case "/v1.53/containers/" + containerID + "/start", "/v1.53/containers/" + containerID + "/stop", "/v1.53/containers/" + containerID:
 			body = `{}`
-		case "/v1.53/containers/prune", "/v1.53/images/prune":
+		case "/v1.53/networks":
+			body = `[{"Id":"network-id","Name":"test-net","Driver":"bridge","Scope":"local","IPAM":{"Config":[{"Subnet":"172.18.0.0/16"},{"Subnet":"fd00::/64"}]}}]`
+		case "/v1.53/containers/prune", "/v1.53/images/prune", "/v1.53/networks/prune":
 			body = `{}`
 		}
 		if body == "" {
@@ -255,11 +257,25 @@ func TestDeleteUnusedImageUsesNonForceAPI(t *testing.T) {
 	}
 }
 
+// TestDockerNetworksReturnsConfiguredSubnets checks IPAM data from the Engine API.
+// Requirements: docker-manager/FR-010.
+func TestDockerNetworksReturnsConfiguredSubnets(t *testing.T) {
+	items, err := dockerFixture(t, nil).networks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []contract.Network{{ID: "network-id", Name: "test-net", Driver: "bridge", Scope: "local", Subnets: []string{"172.18.0.0/16", "fd00::/64"}}}
+	if !reflect.DeepEqual(items, want) {
+		t.Fatalf("networks = %#v, want %#v", items, want)
+	}
+}
+
 // TestPruneUsesSeparateDockerEndpoints verifies the all-unused image filter and stopped-container path.
 func TestPruneUsesSeparateDockerEndpoints(t *testing.T) {
 	for _, tc := range []struct{ action, path string }{
 		{"prune-containers", "/v1.53/containers/prune"},
 		{"prune-images", "/v1.53/images/prune"},
+		{"prune-networks", "/v1.53/networks/prune"},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			seen := false

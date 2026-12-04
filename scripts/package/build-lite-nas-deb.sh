@@ -826,6 +826,16 @@ nginx_image_archive_path="$output_dir/${package_name}-${package_arch}/nginx-imag
 docker build --platform "linux/$package_arch" --tag lite-nas/nginx:local \
 	--file "$LITE_NAS_REPO_ROOT/docker/nginx/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nginx"
 docker save --output "$nginx_image_archive_path" lite-nas/nginx:local
+sharing_build_dir="$output_dir/${package_name}-${package_arch}/share-managers"
+GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-share-managers.sh" --output-dir="$sharing_build_dir"
+for protocol in samba nfs; do
+	sharing_context="$sharing_build_dir/$protocol"
+	mkdir -p "$sharing_context"
+	cp -a -- "$LITE_NAS_REPO_ROOT/docker/$protocol/." "$sharing_context/"
+	install -m 0755 -- "$sharing_build_dir/$protocol-manager" "$sharing_build_dir/share-container" "$sharing_context/"
+	docker build --platform "linux/$package_arch" --tag "lite-nas/$protocol:local" "$sharing_context"
+	docker save --output "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" "lite-nas/$protocol:local"
+done
 nats_image_archive_path="$output_dir/${package_name}-${package_arch}/nats-image.tar"
 docker build --platform "linux/$package_arch" --tag lite-nas/nats:local \
 	--file "$LITE_NAS_REPO_ROOT/docker/nats/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nats"
@@ -1062,6 +1072,13 @@ chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
+for protocol in samba nfs; do
+	install -D -m 0644 -- "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" \
+		"$package_root/usr/libexec/lite-nas/$protocol-image.tar"
+done
+install -D -m 0755 -- "$sharing_build_dir/share-sources" "$package_root/usr/libexec/lite-nas/share-sources"
+install -D -m 0755 -- "$LITE_NAS_REPO_ROOT/scripts/deploy-share-managers.sh" \
+	"$package_root/usr/libexec/lite-nas/scripts/deploy-share-managers.sh"
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
 install -D -m 0644 -- "$antivirus_image_archive_path" "$package_root/usr/libexec/lite-nas/antivirus-image.tar"
 for containerized_service in litenas-integrity usb-manager journal-manager; do

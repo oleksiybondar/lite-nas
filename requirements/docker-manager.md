@@ -18,6 +18,11 @@
 - `docker-manager/FR-008`: Allow authorized users to create and start a detached container from a local or public image
   reference, with optional name, command arguments, environment, ports, mounts, restart policy, and TTY/stdin settings.
   Pull a missing image before creation and validate every setting at the browser, HTTP, and NATS boundaries.
+- `docker-manager/FR-009`: On inventory load and refresh, show per-container CPU usage (100% per fully used logical
+  CPU), RAM usage excluding inactive file cache, and swap usage for running and paused containers. Read cgroup v2
+  accounting and show unavailable counters separately from zero usage.
+- `docker-manager/FR-010`: List Docker networks with their name, driver, scope, and configured subnets. Allow authorized
+  users to prune Docker networks unused by containers, with confirmation before cleanup.
 - `docker-manager/SR-001`: Permit only access tokens with a live `sudo` or `docker` host group claim. Validate the same
   rule in the gateway and UI.
 - `docker-manager/SR-002`: Reject malformed NATS payloads and invalid object IDs before any Docker operation. Bound

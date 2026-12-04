@@ -36,6 +36,7 @@ ExecStart=/usr/bin/docker run \
     --group-add=${DOCKER_GROUP_ID} \
     --group-add=${LITE_NAS_GROUP_ID} \
     --volume /var/run/docker.sock:/var/run/docker.sock \
+    --mount type=bind,source=/sys/fs/cgroup,target=/run/lite-nas-host-cgroup,readonly \
     --volume /etc/lite-nas/docker-manager.conf:/etc/lite-nas/docker-manager.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-docker-manager:/etc/lite-nas/certificates/transport/lite-nas-docker-manager:ro \

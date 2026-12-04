@@ -1,0 +1,27 @@
+[Unit]
+Description=LiteNAS network-manager host command
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/lite-nas/network-managers host network-manager
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+AppArmorProfile=lite-nas-network-manager-command
+RuntimeMaxSec=20s
+User=lite-nas-network-manager
+Group=lite-nas-network-manager
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectKernelTunables=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+UMask=0027

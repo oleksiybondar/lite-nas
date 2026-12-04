@@ -21,6 +21,7 @@ const sourceByKind: Record<Exclude<WidgetKind, "network">, MetricSource> = {
   cpu: "system-metrics",
   "cpu-cores": "system-metrics",
   ram: "system-metrics",
+  swap: "system-metrics",
   "zfs-io": "zfs-metrics",
   "zfs-errors": "zfs-metrics",
   disk: "disk-metrics",

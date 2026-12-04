@@ -1,6 +1,7 @@
 import { SystemMetricsCard } from "@components/monitoring/SystemMetricsCard";
 import type { SystemMetricsCardData } from "@helpers/system-metric-chart";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderWithLanguage as render } from "@tests/unit/test-utils/language";
 
 const mockMetrics: SystemMetricsCardData = {
   availableRam: "500 MiB",
@@ -21,6 +22,7 @@ const mockMetrics: SystemMetricsCardData = {
   ramUsageColor: "success.main",
   ramUsageLabel: "40.0%",
   ramUsagePct: 40,
+  swapSeries: { stamps: [], values: [] },
   totalCores: 2,
   totalCpuSeries: {
     stamps: ["2026-06-08T12:00:00Z"],

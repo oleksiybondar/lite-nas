@@ -1,0 +1,13 @@
+[Unit]
+Description=LiteNAS firewall-manager host command socket
+AssertSecurity=apparmor
+
+[Socket]
+ListenStream=/run/lite-nas/firewall-manager/command.sock
+Accept=yes
+SocketUser=root
+SocketGroup=lite-nas-firewall-manager
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+MaxConnections=1

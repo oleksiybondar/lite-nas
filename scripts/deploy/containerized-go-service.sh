@@ -18,7 +18,7 @@ deploy.containerizedGoService.requireTools() {
 
 # Build or load the final image from a binary or packaged archive, then verify its identity.
 deploy.containerizedGoService.installImage() {
-	local binary="$1" image="$2" dockerfile="$3" binary_name="$4" archive="${5:-}" secondary_binary="${6:-}" build_dir
+	local binary="$1" image="$2" dockerfile="$3" binary_name="$4" archive="${5:-}" secondary_binary="${6:-}" secondary_binary_name="${7:-lite-nas-file-writer}" build_dir
 	local image_user image_origin
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" = 1 ]; then
 		[ -z "$archive" ] || [ -f "$archive" ] || {
@@ -48,7 +48,7 @@ deploy.containerizedGoService.installImage() {
 			return 1
 		fi
 		if [ -n "$secondary_binary" ] &&
-			! install -m 0755 -- "$secondary_binary" "$build_dir/lite-nas-file-writer"; then
+			! install -m 0755 -- "$secondary_binary" "$build_dir/$secondary_binary_name"; then
 			rm -rf -- "$build_dir"
 			return 1
 		fi
@@ -258,25 +258,46 @@ deploy.containerizedGoService.installLogAnalysisDropIn() {
 	fi
 }
 
-# Validate rules and reload Log Analysis, rsyslog, and its active AppArmor policy.
-deploy.containerizedGoService.activateLogAnalysisForwarding() {
+# Apply changed forwarding inputs once, even when multiple services deploy together.
+deploy.containerizedGoService.activateLogAnalysisForwarding() (
 	local profiles=/sys/kernel/security/apparmor/profiles
 	local rsyslog_profile=/etc/apparmor.d/usr.sbin.rsyslogd
+	local runtime=/run/lite-nas-log-analysis-deploy
+	local rules_file fingerprint
+	local inputs=(
+		/etc/rsyslog.d/30-lite-nas-log-analysis.conf
+		/etc/apparmor.d/rsyslog.d/lite-nas-log-analysis
+	)
 
 	if ! deploy.hasUsableSystemd; then
 		log.warn "Systemd is unavailable; skipping Log Analysis forwarding activation."
 		return 0
 	fi
 	log.requireCommand rsyslogd "Install rsyslog and retry." || return 1
-	if systemctl cat lite-nas-log-analysis.service >/dev/null 2>&1; then
-		systemctl try-restart lite-nas-log-analysis.service || return 1
+	log.requireCommand flock "Install util-linux and retry." || return 1
+	install -d -m 0700 "$runtime" || return 1
+	exec 9>"$runtime/activation.lock" || return 1
+	flock -x 9 || return 1
+
+	for rules_file in /etc/lite-nas/log-analysis/rules.d/*.json; do
+		[ -f "$rules_file" ] && inputs+=("$rules_file")
+	done
+	fingerprint="$(sha256sum -- "${inputs[@]}")" || return 1
+	if [ -f "$runtime/applied" ] && [ "$(cat "$runtime/applied")" = "$fingerprint" ]; then
+		return 0
 	fi
+
+	# A broken rsyslog configuration must be caught while both services still run.
 	rsyslogd -N1 >/dev/null || return 1
 	if [ -r "$profiles" ] && [ -f "$rsyslog_profile" ] && grep -q '^rsyslogd ' "$profiles"; then
 		apparmor_parser -r -T -W "$rsyslog_profile" || return 1
 	fi
-	systemctl restart rsyslog.service
-}
+	if systemctl cat lite-nas-log-analysis.service >/dev/null 2>&1; then
+		systemctl try-restart lite-nas-log-analysis.service || return 1
+	fi
+	systemctl restart rsyslog.service || return 1
+	printf '%s\n' "$fingerprint" >"$runtime/applied"
+)
 
 # Migrate only known legacy config values to the container's fixed mount paths.
 deploy.containerizedGoService.setConfigValue() {

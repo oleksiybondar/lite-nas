@@ -49,6 +49,20 @@ func (c DockerManagementController) Images(ctx context.Context, _ *management.Li
 	return &management.DockerImagesOutput{Body: management.NewDockerImagesBody(items)}, nil
 }
 
+// Networks returns the Docker network inventory.
+func (c DockerManagementController) Networks(ctx context.Context, _ *management.ListInput) (*management.DockerNetworksOutput, error) {
+	token, err := managementToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := c.service.Networks(ctx, token)
+	if err != nil {
+		slog.Error("Docker network inventory failed", "error", err)
+		return nil, huma.Error502BadGateway("failed to list Docker networks")
+	}
+	return &management.DockerNetworksOutput{Body: management.NewDockerNetworksBody(items)}, nil
+}
+
 // containerAction executes one validated Docker container action.
 func (c DockerManagementController) containerAction(ctx context.Context, id, action string) (*management.ManagementActionOutput, error) {
 	token, err := managementToken(ctx)
@@ -103,6 +117,11 @@ func (c DockerManagementController) PruneContainers(ctx context.Context, _ *mana
 // PruneImages removes images unused by any container.
 func (c DockerManagementController) PruneImages(ctx context.Context, _ *management.ListInput) (*management.ManagementActionOutput, error) {
 	return c.prune(ctx, "images")
+}
+
+// PruneNetworks asks Docker to remove unused networks.
+func (c DockerManagementController) PruneNetworks(ctx context.Context, _ *management.ListInput) (*management.ManagementActionOutput, error) {
+	return c.prune(ctx, "networks")
 }
 
 // Create validates and starts a detached container using its selected image.

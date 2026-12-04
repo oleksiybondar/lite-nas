@@ -74,12 +74,12 @@ deploy.infrastructure.prepare() {
 
 # Validate the configured NATS broker without mounting the certificate authority key.
 deploy.infrastructure.validateNatsConfig() {
-	local runtime_user="$1"
+	local runtime_user="$1" authorization="${2:-/etc/nats-server/authorization.conf}"
 	docker run --rm --network none --userns host --user "$runtime_user" \
 		--volume /etc/nats-server.conf:/etc/nats-server.conf:ro \
 		--volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
 		--volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
-		--volume /etc/nats-server/authorization.conf:/etc/nats-server/authorization.conf:ro \
+		--mount "type=bind,src=$authorization,dst=/etc/nats-server/authorization.conf,readonly" \
 		--volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
 		--volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
 		--volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
@@ -87,6 +87,17 @@ deploy.infrastructure.validateNatsConfig() {
 		--volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
 		--tmpfs /var/log:rw,nosuid,nodev,size=32m \
 		lite-nas/nats:local -c /etc/nats-server.conf -t
+}
+
+# Read from inside the container because docker cp can see the replacement
+# host file while the running container still has the old inode bind-mounted.
+deploy.infrastructure.refreshNatsAuthorization() {
+	if systemctl is-active --quiet nats-server.service &&
+		docker exec lite-nas-nats cat /etc/nats-server/authorization.conf |
+		cmp -s -- /etc/nats-server/authorization.conf -; then
+		return 0
+	fi
+	systemctl restart nats-server.service
 }
 
 # Load NATS after TLS material exists, retaining its host account and service name.

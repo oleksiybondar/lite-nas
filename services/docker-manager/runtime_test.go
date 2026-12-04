@@ -30,6 +30,11 @@ func (d *recordingDocker) images(context.Context) ([]contract.Image, error) {
 	return []contract.Image{{Size: 123}}, nil
 }
 
+// networks returns an empty fixture inventory.
+func (d *recordingDocker) networks(context.Context) ([]contract.Network, error) {
+	return []contract.Network{}, nil
+}
+
 // action records a validated operation.
 func (d *recordingDocker) action(_ context.Context, action, id string) error {
 	d.actionName, d.id = action, id
@@ -109,7 +114,7 @@ func TestRegisterBindsEveryDockerRPC(t *testing.T) {
 		got = append(got, subject)
 	}
 	sort.Strings(got)
-	want := []string{contract.ContainersSubject, contract.ImagesSubject, contract.StartSubject, contract.StopSubject, contract.RemoveSubject, contract.DeleteImageSubject, contract.PruneContainersSubject, contract.PruneImagesSubject, contract.CreateSubject}
+	want := []string{contract.ContainersSubject, contract.ImagesSubject, contract.NetworksSubject, contract.PruneNetworksSubject, contract.StartSubject, contract.StopSubject, contract.RemoveSubject, contract.DeleteImageSubject, contract.PruneContainersSubject, contract.PruneImagesSubject, contract.CreateSubject}
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("registered subjects = %v", got)

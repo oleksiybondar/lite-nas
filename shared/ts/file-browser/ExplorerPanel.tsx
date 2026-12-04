@@ -184,6 +184,7 @@ export function ExplorerPanel({
   singleSelection,
   onOpenFile,
   showFiles = true,
+  rootDirectory,
   request,
 }: {
   panel: 0 | 1;
@@ -194,6 +195,7 @@ export function ExplorerPanel({
   singleSelection?: boolean;
   onOpenFile?: (entry: FileEntry) => void;
   showFiles?: boolean;
+  rootDirectory?: string;
   request?: FileServiceRequest;
 }): ReactElement {
   const { panels, activePanel, setActivePanel, navigate, back, select, clearSelection } =
@@ -201,7 +203,7 @@ export function ExplorerPanel({
   const { directory, history, selected } = panels[panel];
   const visibleSelected = visibleFileEntries(selected, showHidden);
   const [localRefresh, setLocalRefresh] = useState(0);
-  const parent = parentPath(directory);
+  const parent = directory === rootDirectory ? null : parentPath(directory);
 
   /** Opens a folder in this panel or a file in a new tab. */
   const open = (entry: FileEntry): void => {

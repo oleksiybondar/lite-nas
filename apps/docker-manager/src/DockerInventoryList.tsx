@@ -19,7 +19,19 @@ export const DockerInventoryList = <Item,>({
   const [requestedPage, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(requestedPage, pageCount);
-  const itemName = view === "containers" ? "container" : "image";
+  const labels = {
+    containers: {
+      item: "container",
+      pagination: "docker.pagination",
+      empty: "docker.noContainers",
+    },
+    images: { item: "image", pagination: "docker.imagePagination", empty: "docker.noImages" },
+    networks: {
+      item: "network",
+      pagination: "docker.networkPagination",
+      empty: "docker.noNetworks",
+    },
+  }[view];
   const start = (page - 1) * pageSize;
 
   useEffect(() => {
@@ -27,14 +39,12 @@ export const DockerInventoryList = <Item,>({
   }, [pageCount]);
 
   return (
-    <Stack spacing={1.5} data-testid={`docker-${itemName}-list`}>
+    <Stack spacing={1.5} data-testid={`docker-${labels.item}-list`}>
       {pageCount > 1 && (
         <Pagination
-          aria-label={getLabel(
-            view === "containers" ? "docker.pagination" : "docker.imagePagination",
-          )}
+          aria-label={getLabel(labels.pagination)}
           count={pageCount}
-          data-testid={`docker-${itemName}-pagination`}
+          data-testid={`docker-${labels.item}-pagination`}
           getItemAriaLabel={(type, itemPage) => {
             if (type === "page") {
               return getLabel("docker.goToPage").replace("{page}", String(itemPage));
@@ -47,11 +57,7 @@ export const DockerInventoryList = <Item,>({
           siblingCount={0}
         />
       )}
-      {items.length === 0 && (
-        <Typography>
-          {getLabel(view === "containers" ? "docker.noContainers" : "docker.noImages")}
-        </Typography>
-      )}
+      {items.length === 0 && <Typography>{getLabel(labels.empty)}</Typography>}
       {items.slice(start, start + pageSize).map(renderItem)}
     </Stack>
   );

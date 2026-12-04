@@ -74,6 +74,15 @@ distinguish startup checks and authenticated sessions.
 
 ---
 
+### FR-003 Display swap usage on the dashboard
+
+The dashboard MUST offer a dedicated swap usage (%) history widget. The widget
+is included in the default layout and can be added to a saved layout through
+the dashboard editor. The System Performance page MUST show a swap usage
+chart alongside total CPU and RAM. Both views use system metrics history.
+
+---
+
 ## Interface Requirements
 
 ### IR-001 Use gateway-relative API calls

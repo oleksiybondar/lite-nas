@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"lite-nas/shared/config"
+	"lite-nas/shared/parsers/ufw"
 )
 
 const ufwArchivePath = "/ufw.json"
@@ -234,92 +235,25 @@ func validUFWLogging(value string) bool {
 	}
 }
 
-// parseUFWAdded parses the CLI's normalized rule report and rejects ambiguity.
+// parseUFWAdded converts the shared parser output to validated backup rules.
 func parseUFWAdded(data []byte) ([]UFWRule, error) {
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) == 0 || !strings.HasPrefix(lines[0], "Added user rules") {
-		return nil, fmt.Errorf("unexpected UFW added-rules report")
+	commands, err := ufw.ParseAdded(string(data))
+	if err != nil {
+		return nil, err
 	}
-	rules := make([]UFWRule, 0, len(lines)-1)
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if line == "(None)" && len(lines) == 2 {
-			return rules, nil
-		}
-		if !strings.HasPrefix(line, "ufw ") {
-			return nil, fmt.Errorf("unexpected UFW rule line")
-		}
-		words, err := splitUFWCommand(strings.TrimPrefix(line, "ufw "))
+	rules := make([]UFWRule, 0, len(commands))
+	for _, command := range commands {
+		parsed, err := ufw.ParseRule(command)
 		if err != nil {
 			return nil, err
 		}
-		rule, err := ruleFromUFWWords(words)
-		if err != nil {
+		rule := UFWRule(parsed)
+		if err := validateUFWRule(rule); err != nil {
 			return nil, err
 		}
 		rules = append(rules, rule)
 	}
 	return rules, nil
-}
-
-// splitUFWCommand recognizes whitespace and single-quoted operands from UFW output.
-func splitUFWCommand(line string) ([]string, error) {
-	var words []string
-	var word strings.Builder
-	quoted := false
-	started := false
-	runes := []rune(line)
-	for index, char := range runes {
-		switch {
-		case char == '\'':
-			if !quoted && started && word.Len() != 0 || quoted && index+1 < len(runes) && runes[index+1] != ' ' && runes[index+1] != '\t' {
-				return nil, fmt.Errorf("ambiguous UFW rule quoting")
-			}
-			quoted = !quoted
-			started = true
-		case char == ' ' || char == '\t':
-			if quoted {
-				word.WriteRune(char)
-			} else if started {
-				words = append(words, word.String())
-				word.Reset()
-				started = false
-			}
-		case char == '\\' || char == '\n' || char == '\r' || char == 0:
-			return nil, fmt.Errorf("unsupported UFW rule character")
-		default:
-			word.WriteRune(char)
-			started = true
-		}
-	}
-	if quoted {
-		return nil, fmt.Errorf("ambiguous UFW rule quoting")
-	}
-	if started {
-		words = append(words, word.String())
-	}
-	return words, nil
-}
-
-// ruleFromUFWWords converts a reported command to the JSON rule shape.
-func ruleFromUFWWords(words []string) (UFWRule, error) {
-	rule := UFWRule{Kind: "rule"}
-	if len(words) > 0 && words[0] == "route" {
-		rule.Kind = "route"
-		words = words[1:]
-	}
-	if len(words) < 2 {
-		return UFWRule{}, fmt.Errorf("incomplete UFW rule")
-	}
-	rule.Action = words[0]
-	rule.Arguments = append([]string(nil), words[1:]...)
-	if err := validateUFWRule(rule); err != nil {
-		return UFWRule{}, err
-	}
-	return rule, nil
 }
 
 // validateUFWRule rejects commands and option-shaped operands outside rule syntax.

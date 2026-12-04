@@ -13,6 +13,7 @@ type Controllers struct {
 	DockerManagement   controllers.DockerManagementController
 	ZFSManagement      controllers.ZFSManagementController
 	UsersManagement    controllers.UsersManagementController
+	Sharing            controllers.SharingController
 	ServicesManagement controllers.ServicesManagementController
 	SessionsManagement controllers.SessionsManagementController
 	AuthSessions       controllers.AuthSessionsController
@@ -27,6 +28,7 @@ type Controllers struct {
 	ProcessMetrics     controllers.ProcessMetricsController
 	ServiceMetrics     controllers.ServiceMetricsController
 	DiskMetrics        controllers.DiskMetricsController
+	NetworkManagement  controllers.NetworkManagementController
 	NetworkMetrics     controllers.NetworkMetricsController
 	ZFSMetrics         controllers.ZFSMetricsController
 	BackupRestore      controllers.BackupRestoreController
@@ -57,6 +59,7 @@ func NewControllersModule(
 		DockerManagement:   controllers.NewDockerManagementController(services.DockerManagement),
 		ZFSManagement:      controllers.NewZFSManagementController(services.ZFSManagement),
 		UsersManagement:    controllers.NewUsersManagementController(services.UsersManagement),
+		Sharing:            controllers.SharingController{Service: services.Sharing},
 		ServicesManagement: controllers.NewServicesManagementController(services.ServicesManagement),
 		SessionsManagement: controllers.NewSessionsManagementController(services.SessionsManagement),
 		AuthSessions:       controllers.NewAuthSessionsController(services.AuthSessions),
@@ -71,6 +74,7 @@ func NewControllersModule(
 		ProcessMetrics:     controllers.NewProcessMetricsController(services.ProcessMetrics),
 		ServiceMetrics:     controllers.NewServiceMetricsController(services.ServiceMetrics),
 		DiskMetrics:        controllers.NewDiskMetricsController(services.DiskMetrics),
+		NetworkManagement:  controllers.NetworkManagementController{Service: services.NetworkManagement},
 		NetworkMetrics:     controllers.NewNetworkMetricsController(services.NetworkMetrics),
 		ZFSMetrics:         controllers.NewZFSMetricsController(services.ZFSMetrics),
 		BackupRestore:      controllers.NewBackupRestoreController(services.BackupRestore),

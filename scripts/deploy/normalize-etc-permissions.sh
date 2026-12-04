@@ -74,6 +74,16 @@ deploy.normalizeLiteNAS() {
 				getent group lite-nas-moments-media-processor >/dev/null 2>&1; then
 				config_owner=root:lite-nas-moments-media-processor
 			fi
+			case "${config_file##*/}" in
+			samba-manager.conf | nfs-manager.conf)
+				# Sharing managers run with only their dedicated primary group.
+				local sharing_group="lite-nas-${config_file##*/}"
+				sharing_group="${sharing_group%.conf}"
+				if getent group "$sharing_group" >/dev/null 2>&1; then
+					config_owner="root:$sharing_group"
+				fi
+				;;
+			esac
 			deploy.normalizePath 0640 "$config_file" "$config_owner"
 		done < <(find "$litenas_config_dir" -maxdepth 1 -type f -name '*.conf' -print0)
 	fi
@@ -502,6 +512,9 @@ deploy.normalizeEtcPermissions() {
 	deploy.normalizeAIDE
 	deploy.normalizeSystemd
 	deploy.normalizeRsyslog
+	# Logrotate ignores a drop-in that is writable by group or others.
+	deploy.normalizePath 0755 "$target_dir/logrotate.d" "$owner"
+	deploy.normalizePath 0644 "$target_dir/logrotate.d/lite-nas" "$owner"
 	deploy.normalizeSudoers
 	# chmod changes ACL masks, so restore Nginx's certificate ACLs afterwards.
 	deploy.normalizeNginxCertificateACLs "$target_dir" || return 1

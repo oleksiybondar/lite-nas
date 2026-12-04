@@ -14,6 +14,17 @@ socket. Network Security evaluates UFW blocked TCP attempt events. The current
 SIEM path and its limits are described in [Security
 Monitoring](./security-monitoring.md).
 
+## Host Firewall
+
+Deployment sets UFW to deny incoming and routed traffic by default and allow
+outgoing traffic. Explicit host rules allow services such as HTTPS on
+`443/tcp`. UFW's built-in rules allow loopback, and LiteNAS allows inbound host
+traffic on the default Docker bridge, `docker0`. The bridge exception names
+that interface explicitly.
+
+Docker-published ports use a separate forwarding path and can bypass UFW's
+host-input rules. See [Docker packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+
 ## Docker Service Boundary
 
 The shipped service images contain the application and its dependencies, and

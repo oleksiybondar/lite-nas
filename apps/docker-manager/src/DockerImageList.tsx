@@ -3,6 +3,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
 import { DockerInventoryList } from "./DockerInventoryList";
+import { formatBytes } from "./formatBytes";
 import type { DockerImage } from "./schemas";
 
 /** Props for the complete image inventory and its deletion action. */
@@ -10,18 +11,6 @@ type Props = {
   images: DockerImage[];
   busy: boolean;
   action: (kind: "start" | "stop" | "remove" | "delete-image", id: string) => Promise<void>;
-};
-
-/** Formats Docker's image byte count with binary units. */
-const formatImageSize = (bytes: number): string => {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${Number(value.toFixed(unit === 0 ? 0 : 1))} ${units[unit]}`;
 };
 
 /** Renders image cards with size and deletion for unused images. */
@@ -98,7 +87,7 @@ const ImageCard = ({
           <Chip
             size="small"
             variant="outlined"
-            label={`${getLabel("docker.size")}: ${formatImageSize(image.size)}`}
+            label={`${getLabel("docker.size")}: ${formatBytes(image.size)}`}
           />
         </Stack>
       </Stack>

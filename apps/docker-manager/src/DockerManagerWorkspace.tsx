@@ -15,10 +15,12 @@ import {
   Typography,
 } from "@mui/material";
 import type { ReactElement } from "react";
+import type { DockerPruneKind } from "./api";
 import { DockerContainerList } from "./DockerContainerList";
 import { DockerCreateDialog } from "./DockerCreateDialog";
 import { DockerImageList } from "./DockerImageList";
 import { useDockerManager } from "./DockerManagerContext";
+import { DockerNetworkList } from "./DockerNetworkList";
 import type { DockerView } from "./schemas";
 
 /** The authorized Docker inventory container and its local controls. */
@@ -43,36 +45,51 @@ export const DockerManagerWorkspace = ({ view }: { view: DockerView }): ReactEle
   );
 };
 
+/** Filters the current inventory by the entered search text. */
+function DockerInventorySearch(): ReactElement {
+  const { getLabel } = useLanguage();
+  const { search, setSearch } = useDockerManager();
+  return (
+    <TextField
+      label={getLabel("docker.search")}
+      name="dockerSearch"
+      size="small"
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      data-testid="docker-search"
+      sx={{ flex: 1, maxWidth: 480 }}
+      InputProps={{
+        startAdornment: (
+          <InputAdornment position="start">
+            <SearchIcon />
+          </InputAdornment>
+        ),
+      }}
+    />
+  );
+}
+
 /** Keeps search and refresh input behavior with the inventory container. */
 const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement => {
   const { getLabel } = useLanguage();
-  const { search, setSearch, refresh, loading, busy, prune } = useDockerManager();
-  const confirmPrune = (kind: "containers" | "images" | "all"): void => {
+  const { refresh, loading, busy, prune } = useDockerManager();
+  const pruneLabels = {
+    containers: "docker.pruneContainers",
+    images: "docker.pruneImages",
+    networks: "docker.pruneNetworks",
+  };
+  const confirmPrune = (kind: DockerPruneKind | "all"): void => {
     const keys = {
       containers: "docker.confirmPruneContainers",
       images: "docker.confirmPruneImages",
+      networks: "docker.confirmPruneNetworks",
       all: "docker.confirmPruneAll",
     };
     if (window.confirm(getLabel(keys[kind]))) void prune(kind);
   };
   return (
     <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-      <TextField
-        label={getLabel("docker.search")}
-        name="dockerSearch"
-        size="small"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        data-testid="docker-search"
-        sx={{ flex: 1, maxWidth: 480 }}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon />
-            </InputAdornment>
-          ),
-        }}
-      />
+      <DockerInventorySearch />
       <Tooltip title={getLabel("docker.refresh")}>
         <span>
           <IconButton
@@ -90,16 +107,19 @@ const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement =
         startIcon={<CleaningServicesIcon />}
         disabled={loading || busy}
         onClick={() => confirmPrune(view)}
+        data-testid={`docker-prune-${view}`}
       >
-        {getLabel(view === "images" ? "docker.pruneImages" : "docker.pruneContainers")}
+        {getLabel(pruneLabels[view])}
       </Button>
-      <Button
-        startIcon={<CleaningServicesIcon />}
-        disabled={loading || busy}
-        onClick={() => confirmPrune("all")}
-      >
-        {getLabel("docker.pruneAll")}
-      </Button>
+      {view !== "networks" && (
+        <Button
+          startIcon={<CleaningServicesIcon />}
+          disabled={loading || busy}
+          onClick={() => confirmPrune("all")}
+        >
+          {getLabel("docker.pruneAll")}
+        </Button>
+      )}
     </Stack>
   );
 };
@@ -107,13 +127,17 @@ const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement =
 /** Selects the searched inventory cards or a matching empty state. */
 const DockerInventoryResults = ({ view }: { view: DockerView }): ReactElement => {
   const { getLabel } = useLanguage();
-  const { containers, images, busy, action, search } = useDockerManager();
+  const { containers, images, networks, busy, action, search } = useDockerManager();
   const query = search.trim().toLocaleLowerCase();
-  if (query && (view === "containers" ? containers.length === 0 : images.length === 0)) {
+  const results = { containers, images, networks };
+  if (query && results[view].length === 0) {
     return <Typography>{getLabel("docker.noMatches")}</Typography>;
   }
   if (view === "containers") {
     return <DockerContainerList key={query} containers={containers} busy={busy} action={action} />;
+  }
+  if (view === "networks") {
+    return <DockerNetworkList key={query} networks={networks} />;
   }
   return <DockerImageList key={query} images={images} busy={busy} action={action} />;
 };

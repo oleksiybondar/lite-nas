@@ -2,6 +2,7 @@ import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage"
 import { useRbac } from "@hooks/useRbac";
 import { useLanguage } from "@lite-nas/language";
 import DeviceThermostatRoundedIcon from "@mui/icons-material/DeviceThermostatRounded";
+import MiscellaneousServicesIcon from "@mui/icons-material/MiscellaneousServices";
 import PrecisionManufacturingIcon from "@mui/icons-material/PrecisionManufacturing";
 import SpeedRoundedIcon from "@mui/icons-material/SpeedRounded";
 import TerminalIcon from "@mui/icons-material/Terminal";
@@ -27,6 +28,12 @@ export const SystemLandingPage = (): ReactElement => {
           icon: <TerminalIcon />,
           path: "/system/processes",
           title: getLabel("navigation.Processes"),
+        },
+        {
+          description: getLabel("admin.landing.servicesOverview"),
+          icon: <MiscellaneousServicesIcon />,
+          path: "/system/services",
+          title: getLabel("navigation.Services"),
         },
         {
           description: getLabel("admin.landing.systemSensors"),

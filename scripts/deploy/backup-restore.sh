@@ -28,8 +28,9 @@ deploy.backupRestore.deploy() {
 		systemctl stop "$unit" || return 1
 	fi
 	install -d -o root -g root -m 0700 /var/lib/lite-nas/backup || return 1
-	"$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh" --no-restart || return 1
-	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing || return 1
+	# Backup Restore uses the configured broker and its own client identity.
+	"$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh" --no-restart --no-nats-config || return 1
+	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --no-restart --user lite-nas-backup-restore || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -D -o root -g root -m 0644 "$source_etc/tmpfiles.d/lite-nas-backup-restore.conf" \
 		/etc/tmpfiles.d/lite-nas-backup-restore.conf || return 1

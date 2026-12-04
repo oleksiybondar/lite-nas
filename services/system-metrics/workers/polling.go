@@ -71,7 +71,7 @@ func (w PollingWorker) pollAndSend(ctx context.Context) {
 // The returned RawSystemSnapshot contains:
 //   - the collection timestamp
 //   - raw CPU counters
-//   - computed memory values
+//   - computed RAM and swap usage
 func (w PollingWorker) poll() (metrics.RawSystemSnapshot, error) {
 	cpuData, err := w.cpuReader.Read()
 	if err != nil {
@@ -88,7 +88,7 @@ func (w PollingWorker) poll() (metrics.RawSystemSnapshot, error) {
 		return metrics.RawSystemSnapshot{}, err
 	}
 
-	memSample, err := w.memParser.Parse(string(memData))
+	memSample, swapSample, err := w.memParser.Parse(string(memData))
 	if err != nil {
 		return metrics.RawSystemSnapshot{}, err
 	}
@@ -97,5 +97,6 @@ func (w PollingWorker) poll() (metrics.RawSystemSnapshot, error) {
 		Timestamp: time.Now(),
 		CPU:       cpuSample,
 		Mem:       memSample,
+		Swap:      swapSample,
 	}, nil
 }

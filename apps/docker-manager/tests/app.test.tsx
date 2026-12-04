@@ -3,20 +3,41 @@ import { saveDockerInventoryPageSize } from "@lite-nas/settings";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
+import type { DockerContainer } from "../src/schemas";
 
 const imageID = `sha256:${"b".repeat(64)}`;
+
+/** Returns the network visible in the Docker inventory fixture. */
+const networkInventoryResponse = (): Response =>
+  Response.json({
+    success: true,
+    data: [
+      {
+        id: "network-id",
+        name: "test-net",
+        driver: "bridge",
+        scope: "local",
+        subnets: ["172.18.0.0/16"],
+        internal: false,
+        is_lite_nas: false,
+      },
+    ],
+  });
 
 /** Stubs the browser's same-origin gateway and profile endpoints. */
 const stubGateway = (
   role = "",
   profile: object | null = null,
   liteNAS = false,
-  inventoryCount?: number,
+  { inventoryCount, usage }: { inventoryCount?: number; usage?: DockerContainer["usage"] } = {},
 ): void => {
   const responses: Record<string, () => Response> = {
     "/f/profile/ui": () => (profile ? Response.json(profile) : new Response(null, { status: 404 })),
     "/api/auth/me": () =>
-      Response.json({ success: true, data: { authenticated: true, roles: role ? [role] : [] } }),
+      Response.json({
+        success: true,
+        data: { authenticated: true, roles: role ? [role] : [] },
+      }),
     "/api/docker/containers": () =>
       Response.json({
         success: true,
@@ -27,9 +48,12 @@ const stubGateway = (
           image_id: imageID,
           state: "running",
           status: "Up 2 hours",
+          usage,
           is_lite_nas: liteNAS,
         })),
       }),
+    "/api/docker/networks": networkInventoryResponse,
+    "/api/docker/networks/prune": () => Response.json({ success: true, completed: true }),
     "/api/docker/images": () =>
       Response.json({
         success: true,
@@ -103,7 +127,24 @@ test("LiteNAS images display the ownership chip", async () => {
 test("running container cards show Docker-reported uptime", async () => {
   stubGateway("docker", null, true);
   render(<App />);
-  expect(await screen.findByText("Uptime: Up 2 hours")).toBeInTheDocument();
+  expect(await screen.findByText("Up 2 hours")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-009.
+test.each(["125.5%", "1 MiB", "0 B"])("running container cards show %s", async (value) => {
+  stubGateway("docker", null, true, {
+    usage: { cpu_percent: 125.5, ram_bytes: 1048576, swap_bytes: 0 },
+  });
+  render(<App />);
+  expect(await screen.findByText(value)).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-009.
+test("running container cards show when swap usage is unavailable", async () => {
+  stubGateway("docker", null, true);
+  render(<App />);
+  const swapLabel = await screen.findByText("Swap usage:");
+  expect(swapLabel.nextElementSibling).toHaveTextContent("Unavailable");
 });
 
 // Requirements: docker-manager/FR-006.
@@ -125,7 +166,7 @@ test("image cards show a readable image size", async () => {
 test("search filters loaded container cards in memory", async () => {
   stubGateway("docker", null, true);
   render(<App />);
-  await screen.findByText("Uptime: Up 2 hours");
+  await screen.findByText("Up 2 hours");
   fireEvent.change(screen.getByRole("textbox", { name: "Search Docker inventory" }), {
     target: { value: "missing-container" },
   });
@@ -136,7 +177,7 @@ test("search filters loaded container cards in memory", async () => {
 test("search does not request a new inventory", async () => {
   stubGateway("docker", null, true);
   render(<App />);
-  await screen.findByText("Uptime: Up 2 hours");
+  await screen.findByText("Up 2 hours");
   fireEvent.change(screen.getByRole("textbox", { name: "Search Docker inventory" }), {
     target: { value: "missing-container" },
   });
@@ -150,7 +191,7 @@ test("search does not request a new inventory", async () => {
 const paginationViews = [
   {
     view: "containers",
-    cardLabel: "Uptime: Up 2 hours",
+    cardLabel: "Up 2 hours",
     lastHeading: "/container-51",
     query: "container-",
     firstMatch: "/container-2",
@@ -167,7 +208,7 @@ const paginationViews = [
 /** Opens the standalone inventory with enough cards to navigate between pages. */
 const renderPaginatedInventory = (view: "containers" | "images", count: number): void => {
   window.history.replaceState({}, "", `/apps/docker-manager/${view}/`);
-  stubGateway("docker", null, true, count);
+  stubGateway("docker", null, true, { inventoryCount: count });
   render(<App />);
 };
 
@@ -227,6 +268,38 @@ test("cleanup does not call Docker until confirmed", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Clean up stopped containers" }));
   expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).endsWith("/prune"))).toBe(false);
 });
+
+// Requirements: docker-manager/FR-010.
+test("network cards display configured subnets", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/networks/");
+  stubGateway("docker");
+  render(<App />);
+  expect(await screen.findByText("Subnets: 172.18.0.0/16")).toBeInTheDocument();
+});
+
+// Requirements: docker-manager/FR-010.
+test.each([false, true])(
+  "network cleanup posts only when confirmation is %s",
+  async (confirmed) => {
+    window.history.replaceState({}, "", "/apps/docker-manager/networks/");
+    stubGateway("docker");
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => confirmed),
+    );
+    render(<App />);
+    await screen.findByText("Subnets: 172.18.0.0/16");
+    fireEvent.click(screen.getByTestId("docker-prune-networks"));
+    const button = screen.getByTestId("docker-prune-networks");
+    await waitFor(() => {
+      if (button.hasAttribute("disabled")) throw new Error("Cleanup is still pending");
+    });
+    const calls = vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith("/prune"));
+    expect(calls.map(([path, options]) => [path, options?.method])).toEqual(
+      confirmed ? [["/api/docker/networks/prune", "POST"]] : [],
+    );
+  },
+);
 
 // Requirements: docker-manager/FR-008.
 test("container view opens the create form", async () => {

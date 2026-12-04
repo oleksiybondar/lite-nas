@@ -20,5 +20,4 @@ deploy.installExecutable "$build_dir/backup-restore-cli" /usr/libexec/lite-nas/b
 ln -sfn /usr/libexec/lite-nas/backup-restore-cli /usr/bin/backup-restore-cli
 apparmor_parser -r /etc/apparmor.d/usr.libexec.lite-nas.backup-restore-cli
 deploy.containerizedGoService.activateLogAnalysisForwarding
-systemctl restart nats-server.service
 deploy.enableAndRefreshService lite-nas-backup-restore.service

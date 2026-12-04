@@ -22,6 +22,7 @@ const defaults = dashboardSchema.parse({
   widgets: [
     { id: "cpu", kind: "cpu", width: 3, height: 1 },
     { id: "ram", kind: "ram", width: 3, height: 1 },
+    { id: "swap", kind: "swap", width: 3, height: 1 },
     { id: "zfs-io", kind: "zfs-io", width: 3, height: 1 },
     { id: "zfs-errors", kind: "zfs-errors", width: 3, height: 1 },
   ],

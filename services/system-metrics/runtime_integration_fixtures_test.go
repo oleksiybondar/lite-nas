@@ -144,7 +144,7 @@ func baselineMemFixture() string {
 }
 
 func updatedMemFixture() string {
-	return "MemTotal: 1000 kB\nMemAvailable: 200 kB\n"
+	return "MemTotal: 1000 kB\nMemAvailable: 200 kB\nSwapTotal: 400 kB\nSwapFree: 300 kB\n"
 }
 
 func extractPublishedSnapshot(t *testing.T, client *recordingClient) metrics.SystemSnapshot {

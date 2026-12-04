@@ -23,7 +23,7 @@ const telemetryStateByType = {
 } as const;
 
 const dashboardKindsByRoute: Record<string, readonly string[]> = {
-  "system-metric": ["cpu", "cpu-cores", "ram"],
+  "system-metric": ["cpu", "cpu-cores", "ram", "swap"],
   "zfs-metric": ["zfs-io", "zfs-errors"],
   "disk-metric": ["disk"],
   "process-metric": ["processes"],

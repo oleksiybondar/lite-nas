@@ -13,7 +13,13 @@ export const PreferencesContainersSettingsPage = (): ReactElement => {
   const [pageSizes, setPageSizes] = useState(() => ({
     containers: readDockerInventoryPageSize("containers"),
     images: readDockerInventoryPageSize("images"),
+    networks: readDockerInventoryPageSize("networks"),
   }));
+  const labels = {
+    containers: "docker.itemsPerPage",
+    images: "docker.imagesPerPage",
+    networks: "docker.networksPerPage",
+  } as const;
   const [failed, setFailed] = useState(false);
 
   return (
@@ -24,11 +30,11 @@ export const PreferencesContainersSettingsPage = (): ReactElement => {
         </Typography>
         <Typography color="text.secondary">{getLabel("docker.settingsSummary")}</Typography>
       </Stack>
-      {(["containers", "images"] as const).map((view) => (
+      {(["containers", "images", "networks"] as const).map((view) => (
         <TextField
           key={view}
           select
-          label={getLabel(view === "containers" ? "docker.itemsPerPage" : "docker.imagesPerPage")}
+          label={getLabel(labels[view])}
           value={pageSizes[view]}
           data-testid={`${view}-page-size`}
           onChange={(event) => {

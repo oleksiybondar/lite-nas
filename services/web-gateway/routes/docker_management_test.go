@@ -29,6 +29,12 @@ func (s *dockerRouteStub) Images(context.Context, string) ([]contract.Image, err
 	return []contract.Image{}, nil
 }
 
+// Networks returns an empty fixture inventory.
+func (s *dockerRouteStub) Networks(context.Context, string) ([]contract.Network, error) {
+	s.calls++
+	return []contract.Network{}, nil
+}
+
 // Action records one validated Docker operation.
 func (s *dockerRouteStub) Action(context.Context, string, string, string) error {
 	s.calls++
@@ -65,6 +71,9 @@ func TestDockerRoutes(t *testing.T) {
 		{"valid image deletion", "sudo", http.MethodDelete, "/api/docker/images/sha256:" + fullID, 200},
 		{"container cleanup", "docker", http.MethodPost, "/api/docker/containers/prune", 200},
 		{"image cleanup", "sudo", http.MethodPost, "/api/docker/images/prune", 200},
+		{"docker member networks", "docker", http.MethodGet, "/api/docker/networks", 200},
+		{"network cleanup", "sudo", http.MethodPost, "/api/docker/networks/prune", 200},
+		{"operator denied network cleanup", "lite-nas-operator", http.MethodPost, "/api/docker/networks/prune", 403},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,5 +1,6 @@
 import type { RbacContextValue } from "@dto/rbac/rbac";
 import { alertCategoryTitles } from "@helpers/alerts";
+import AltRouteIcon from "@mui/icons-material/AltRoute";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import BackupRoundedIcon from "@mui/icons-material/BackupRounded";
 import CoronavirusIcon from "@mui/icons-material/Coronavirus";
@@ -11,6 +12,7 @@ import FactCheckIcon from "@mui/icons-material/FactCheck";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
 import GroupsIcon from "@mui/icons-material/Groups";
 import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
+import LanRoundedIcon from "@mui/icons-material/LanRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
 import MemoryIcon from "@mui/icons-material/Memory";
 import MemoryRoundedIcon from "@mui/icons-material/MemoryRounded";
@@ -32,6 +34,7 @@ import TableRowsIcon from "@mui/icons-material/TableRows";
 import TerminalIcon from "@mui/icons-material/Terminal";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import UsbIcon from "@mui/icons-material/Usb";
+import { canManageNetworking } from "@routes/networking/access";
 import type { ReactNode } from "react";
 
 /**
@@ -65,7 +68,7 @@ export type AppNavigationItem = AppNavigationPageItem;
  * RBAC guards used when building role-aware dashboard navigation.
  */
 export type AppNavigationRbac = Pick<RbacContextValue, "requireOperator" | "requireSecurity"> &
-  Partial<Pick<RbacContextValue, "requireAdmin" | "requireDocker">>;
+  Partial<Pick<RbacContextValue, "requireAdmin" | "requireDocker" | "roles">>;
 
 /**
  * RBAC fallback used by static navigation tests and anonymous states.
@@ -94,6 +97,26 @@ export const buildAppNavigationItems = (
     ...buildAccountsNavigationItems(requireSecurity, requireAdmin),
     buildSystemNavigationItem(requireAdmin),
     ...buildStorageNavigationItems(requireAdmin),
+    ...buildNetworkingNavigationItems(rbac.roles),
+    {
+      icon: <FolderOpenIcon />,
+      path: "/sharing",
+      title: "Sharing",
+      children: [
+        {
+          icon: <FolderOpenIcon />,
+          path: "/sharing/cifs",
+          title: "CIFS",
+          children: [
+            { icon: <FolderOpenIcon />, path: "/sharing/cifs/shares", title: "Shares" },
+            { icon: <PeopleAltIcon />, path: "/sharing/cifs/users", title: "Users" },
+          ],
+        },
+        ...(requireAdmin?.()
+          ? [{ icon: <DnsRoundedIcon />, path: "/sharing/nfs", title: "NFS" }]
+          : []),
+      ],
+    },
     ...buildContainersNavigationItems(requireDocker),
     ...buildSecurityNavigationItems(
       requireSecurity() || Boolean(requireAdmin?.()),
@@ -160,7 +183,23 @@ const buildStorageNavigationItems = (
       ]
     : [];
 
-/** Adds container and image pages under the Docker root for host group members. */
+/** Adds a networking branch for principals who can call the host managers. */
+const buildNetworkingNavigationItems = (roles: AppNavigationRbac["roles"]): AppNavigationItem[] =>
+  canManageNetworking(roles)
+    ? [
+        {
+          icon: <DnsRoundedIcon />,
+          path: "/networking",
+          title: "Networking",
+          children: [
+            { icon: <AltRouteIcon />, path: "/networking/routes", title: "Routes" },
+            { icon: <SecurityIcon />, path: "/networking/firewall", title: "Firewall" },
+          ],
+        },
+      ]
+    : [];
+
+/** Adds Docker inventory pages under the Docker root for host group members. */
 const buildContainersNavigationItems = (
   canManageDocker: AppNavigationRbac["requireDocker"],
 ): AppNavigationItem[] =>
@@ -174,6 +213,7 @@ const buildContainersNavigationItems = (
               title: "Containers",
             },
             { icon: <ImageRoundedIcon />, path: "/containers/images", title: "Images" },
+            { icon: <LanRoundedIcon />, path: "/containers/networks", title: "Docker Networks" },
           ],
           icon: <DeveloperBoardRoundedIcon />,
           path: "/containers",
@@ -518,7 +558,8 @@ export const resolveNavigationItems = (
     !rbac.requireOperator() &&
     !rbac.requireSecurity() &&
     !rbac.requireAdmin?.() &&
-    !rbac.requireDocker?.()
+    !rbac.requireDocker?.() &&
+    !canManageNetworking(rbac.roles)
   ) {
     return appNavigationItems;
   }

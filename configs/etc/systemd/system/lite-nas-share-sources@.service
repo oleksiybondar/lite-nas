@@ -1,0 +1,21 @@
+[Unit]
+Description=LiteNAS host directory attachments for %i
+After=local-fs.target zfs-mount.service
+Before=lite-nas-%i.service
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/lite-nas/share-sources %i
+RuntimeDirectory=lite-nas-share-sources-%i
+RuntimeDirectoryPreserve=yes
+StateDirectory=lite-nas/share-sources-%i
+StateDirectoryMode=0700
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_CHOWN
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=30s

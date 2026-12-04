@@ -1,0 +1,60 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-samba flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+
+  capability setuid,
+  capability setgid,
+  capability kill,
+  capability net_bind_service,
+  capability chown,
+  capability fowner,
+  capability dac_override,
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix,
+  signal (send, receive),
+
+  /sbin/docker-init ix,
+  /usr/local/bin/{share-container,samba-manager} ix,
+  /usr/sbin/smbd ix,
+  # Samba starts named-pipe RPC helpers on demand for SMB clients.
+  /usr/libexec/samba/ r,
+  /usr/libexec/samba/samba-dcerpcd ix,
+  /usr/libexec/samba/{rpcd_classic,rpcd_epmapper,rpcd_fsrvp,rpcd_lsad,rpcd_mdssvc,rpcd_spoolss,rpcd_winreg,rpcd_witness} ix,
+  /usr/bin/{pdbedit,net,testparm} ix,
+  /usr/lib/** mr,
+  /etc/samba/** r,
+  /var/lib/samba/** rwkl,
+  /var/cache/samba/** rwkl,
+  /var/log/samba/** rwk,
+  /run/samba/ rw,
+  /run/samba/** rwkl,
+  /run/lite-nas-sharing/ r,
+  /run/lite-nas-sharing/** rwk,
+  /etc/lite-nas/samba-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-samba-manager/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/samba-manager.log rw,
+  /shares/ r,
+  /shares/** rwkl,
+  /share-sources/ r,
+  /share-sources/** rwkl,
+  /run/lite-nas-share-sources/broker.sock rw,
+  # The host broker binds this path in its own mount namespace.
+  /run/lite-nas-share-sources-samba/control/broker.sock rw,
+  /tmp/ r,
+  /tmp/** rwkl,
+  /proc/*/mountinfo r,
+  /proc/*/cgroup r,
+  /sys/fs/cgroup/cpu.max r,
+
+  include if exists <local/usr.libexec.lite-nas.samba-container>
+}

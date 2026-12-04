@@ -5,6 +5,7 @@ import StopIcon from "@mui/icons-material/Stop";
 import { Box, Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
 import { DockerInventoryList } from "./DockerInventoryList";
+import { formatBytes } from "./formatBytes";
 import type { DockerContainer } from "./schemas";
 
 /** Props for the container inventory and its fixed actions. */
@@ -66,15 +67,91 @@ const ContainerCard = ({
             <Chip size="small" color="primary" label={getLabel("docker.liteNAS")} />
           )}
         </Stack>
-        <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap>
-          <Chip
-            size="small"
-            variant="outlined"
-            label={`${getLabel(running ? "docker.uptime" : "docker.lastStatus")}: ${container.status}`}
-          />
-        </Stack>
+        <ContainerStats container={container} />
       </Stack>
     </Paper>
+  );
+};
+
+/** Maps CPU utilization to the card's theme colors. */
+const cpuUsageColor = (percent: number): string => {
+  if (percent < 30) return "info.main";
+  if (percent < 60) return "success.main";
+  if (percent < 90) return "warning.main";
+  return "error.main";
+};
+
+/** Displays uptime and available resource readings in a single row. */
+const ContainerStats = ({ container }: { container: DockerContainer }): ReactElement => {
+  const { getLabel } = useLanguage();
+  const running = container.state === "running";
+  return (
+    <Stack
+      component="dl"
+      direction="row"
+      sx={{ columnGap: 2, m: 0, overflowX: "auto", whiteSpace: "nowrap" }}
+    >
+      <ContainerStat
+        label={getLabel(running ? "docker.uptime" : "docker.lastStatus")}
+        value={container.status}
+      />
+      {(running || container.state === "paused") && <ContainerUsage usage={container.usage} />}
+    </Stack>
+  );
+};
+
+/** Formats the measured readings for active containers. */
+const ContainerUsage = ({ usage }: { usage: DockerContainer["usage"] }): ReactElement => {
+  const { getLabel, language } = useLanguage();
+  const { cpu_percent: cpu, ram_bytes: ram, swap_bytes: swap } = usage ?? {};
+  const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
+  return (
+    <>
+      <ContainerStat
+        label={getLabel("docker.cpuUsage")}
+        value={cpu === undefined ? undefined : percent.format(cpu / 100)}
+        color={cpu === undefined ? undefined : cpuUsageColor(cpu)}
+      />
+      <ContainerStat
+        label={getLabel("docker.ramUsage")}
+        value={ram === undefined ? undefined : formatBytes(ram)}
+      />
+      <ContainerStat
+        label={getLabel("docker.swapUsage")}
+        value={swap === undefined ? undefined : formatBytes(swap)}
+      />
+    </>
+  );
+};
+
+/** Pairs a muted label with a prominent value in the status row. */
+const ContainerStat = ({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: string | undefined;
+  color?: string;
+}): ReactElement => {
+  const { getLabel } = useLanguage();
+  return (
+    <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ flexShrink: 0 }}>
+      <Typography component="dt" variant="caption" color="text.secondary">
+        {label}:
+      </Typography>
+      <Typography
+        component="dd"
+        variant="body2"
+        sx={{
+          color: color ?? (value === undefined ? "text.secondary" : "text.primary"),
+          fontWeight: 700,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value ?? getLabel("docker.usageUnavailable")}
+      </Typography>
+    </Stack>
   );
 };
 

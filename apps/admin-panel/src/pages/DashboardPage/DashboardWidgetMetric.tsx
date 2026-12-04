@@ -24,6 +24,7 @@ export const DashboardWidgetMetric = ({
     case "cpu":
     case "cpu-cores":
     case "ram":
+    case "swap":
       content = <SystemDashboardWidget kind={kind} />;
       break;
     case "zfs-io":

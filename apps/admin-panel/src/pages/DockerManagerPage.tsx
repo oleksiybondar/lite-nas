@@ -4,7 +4,11 @@ import { Alert, Stack } from "@mui/material";
 import type { ReactElement } from "react";
 
 /** Embeds one Docker inventory view for authorized host groups. */
-export const DockerManagerPage = ({ view }: { view: "containers" | "images" }): ReactElement => {
+export const DockerManagerPage = ({
+  view,
+}: {
+  view: "containers" | "images" | "networks";
+}): ReactElement => {
   const { requireDocker } = useRbac();
   const { getLabel } = useLanguage();
   const title = getLabel(`docker.${view}`);

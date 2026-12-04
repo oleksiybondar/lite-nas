@@ -102,6 +102,8 @@ source "$PACKAGE_ROOT/scripts/deploy/zfs-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/users-manager.sh"
 # shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/share-managers.sh"
+# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/restart-affected-services.sh"
 
 # Package maintainer execution should not inherit pipefail from sourced helpers.
@@ -329,6 +331,18 @@ deploy.securityMonitor.refreshLogAnalysis
 deploy.enableAndRefreshService "lite-nas-network-security.service"
 deploy.enableAndRefreshService "lite-nas-security-automation.service"
 deploy.enableAndRefreshService "lite-nas-operational-safety-automation.service"
+# Fresh package installs initialize loopback-only sharing on explicit opt-in.
+# Upgrades reuse the existing roots and leave staged, disabled containers stopped.
+if [ "${LITE_NAS_INIT_SHARING:-0}" = 1 ]; then
+	"$PACKAGE_ROOT/scripts/deploy-share-managers.sh" --image-archives "$PACKAGE_ROOT" --init-sharing
+elif [ -n "$(deploy.sharing.savedRoot samba)" ] && [ -n "$(deploy.sharing.savedRoot nfs)" ]; then
+	sharing_flags=(--image-archives "$PACKAGE_ROOT")
+	if ! systemctl is-enabled --quiet lite-nas-samba.service && ! systemctl is-enabled --quiet lite-nas-nfs.service; then
+		sharing_flags+=(--no-start)
+	fi
+	"$PACKAGE_ROOT/scripts/deploy-share-managers.sh" "${sharing_flags[@]}"
+fi
+
 deploy.enableAndRefreshService "lite-nas-service-watchdog.service"
 log.popTask
 

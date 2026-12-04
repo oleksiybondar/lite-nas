@@ -25,6 +25,7 @@ if [ -d "$build_dir" ]; then
 			case "$path" in
 			"$preserve_path" | "$preserve_path"/*) continue ;;
 			esac
+			if [[ "$preserve_path" == "$path"/* ]]; then continue; fi
 			rm -rf -- "$path"
 		done < <(find "$build_dir" -depth -mindepth 1 -print0)
 	else

@@ -15,24 +15,46 @@ import {
   type DockerPruneKind,
   fetchContainers,
   fetchImages,
+  fetchNetworks,
   pruneDocker,
   sendAction,
 } from "./api";
-import type { DockerContainer, DockerCreatePayload, DockerImage, DockerView } from "./schemas";
+import type {
+  DockerContainer,
+  DockerCreatePayload,
+  DockerImage,
+  DockerNetwork,
+  DockerView,
+} from "./schemas";
 
-/** Loads only the inventory selected by the current standalone page. */
-const loadViewInventory = async (
+/** Loads the selected inventory and updates its corresponding state. */
+async function loadDockerView(
   view: DockerView,
-): Promise<{ containers: DockerContainer[]; images: DockerImage[] }> =>
-  view === "containers"
-    ? { containers: await fetchContainers(), images: [] }
-    : { containers: [], images: await fetchImages() };
+  update: {
+    containers: (entries: DockerContainer[]) => void;
+    images: (entries: DockerImage[]) => void;
+    networks: (entries: DockerNetwork[]) => void;
+  },
+): Promise<void> {
+  switch (view) {
+    case "containers":
+      update.containers(await fetchContainers());
+      break;
+    case "images":
+      update.images(await fetchImages());
+      break;
+    case "networks":
+      update.networks(await fetchNetworks());
+      break;
+  }
+}
 
 /** Loads and validates the selected inventory and its access state. */
 const useDockerInventory = (view: DockerView) => {
   const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "error">("checking");
   const [containers, setContainers] = useState<DockerContainer[]>([]);
   const [images, setImages] = useState<DockerImage[]>([]);
+  const [networks, setNetworks] = useState<DockerNetwork[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorKey, setErrorKey] = useState("");
   const [errorDetail, setErrorDetail] = useState("");
@@ -46,9 +68,11 @@ const useDockerInventory = (view: DockerView) => {
         return;
       }
       setAccess("allowed");
-      const inventory = await loadViewInventory(view);
-      setContainers(inventory.containers);
-      setImages(inventory.images);
+      await loadDockerView(view, {
+        containers: setContainers,
+        images: setImages,
+        networks: setNetworks,
+      });
     } catch (error) {
       setAccess((current) => (current === "checking" ? "error" : current));
       setErrorKey("docker.loadFailed");
@@ -60,13 +84,24 @@ const useDockerInventory = (view: DockerView) => {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  return { access, containers, images, loading, errorKey, errorDetail, refresh, setErrorKey };
+  return {
+    access,
+    containers,
+    images,
+    networks,
+    loading,
+    errorKey,
+    errorDetail,
+    refresh,
+    setErrorKey,
+  };
 };
 
 /** Orders the separate cleanup requests for each control. */
 const pruneKinds: Record<DockerPruneKind | "all", DockerPruneKind[]> = {
   containers: ["containers"],
   images: ["images"],
+  networks: ["networks"],
   all: ["containers", "images"],
 };
 
@@ -147,10 +182,20 @@ const useDockerManagerState = (view: DockerView) => {
     () => inventory.images.filter((item) => matchesImage(item, query)),
     [inventory.images, query],
   );
+  const networks = useMemo(
+    () =>
+      inventory.networks.filter((item) =>
+        [item.name, item.id, item.driver, item.scope, ...item.subnets].some((value) =>
+          value.toLocaleLowerCase().includes(query),
+        ),
+      ),
+    [inventory.networks, query],
+  );
   return {
     access: inventory.access,
     containers,
     images,
+    networks,
     loading: inventory.loading,
     busy,
     errorKey: inventory.errorKey,

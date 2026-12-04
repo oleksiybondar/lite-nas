@@ -12,6 +12,7 @@ import (
 type DockerManagementService interface {
 	Containers(context.Context, string) ([]contract.Container, error)
 	Images(context.Context, string) ([]contract.Image, error)
+	Networks(context.Context, string) ([]contract.Network, error)
 	Action(context.Context, string, string, string) error
 	Prune(context.Context, string, string) error
 	Create(context.Context, contract.CreateRequest) error
@@ -39,6 +40,13 @@ func (s dockerManagementService) Images(ctx context.Context, token string) ([]co
 	return response.Images, err
 }
 
+// Networks requests every network visible to Docker.
+func (s dockerManagementService) Networks(ctx context.Context, token string) ([]contract.Network, error) {
+	var response contract.NetworksResponse
+	err := s.client.Request(ctx, contract.NetworksSubject, contract.ListRequest{AccessToken: token}, &response)
+	return response.Networks, err
+}
+
 // Action requests a fixed Docker operation and requires completion confirmation.
 func (s dockerManagementService) Action(ctx context.Context, token, id, action string) error {
 	subjects := map[string]string{"start": contract.StartSubject, "stop": contract.StopSubject, "remove": contract.RemoveSubject, "delete-image": contract.DeleteImageSubject}
@@ -56,11 +64,11 @@ func (s dockerManagementService) Action(ctx context.Context, token, id, action s
 	return nil
 }
 
-// Prune removes stopped containers or unused images through a fixed RPC subject.
+// Prune requests cleanup of one resource type through its fixed RPC subject.
 func (s dockerManagementService) Prune(ctx context.Context, token, kind string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	subjects := map[string]string{"containers": contract.PruneContainersSubject, "images": contract.PruneImagesSubject}
+	subjects := map[string]string{"containers": contract.PruneContainersSubject, "images": contract.PruneImagesSubject, "networks": contract.PruneNetworksSubject}
 	subject, ok := subjects[kind]
 	if !ok {
 		return ErrManagementActionFailed

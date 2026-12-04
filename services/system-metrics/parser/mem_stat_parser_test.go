@@ -22,15 +22,31 @@ func TestMemStatParserFields(t *testing.T) {
 func TestMemStatParserParseRejectsMissingRequiredFields(t *testing.T) {
 	t.Parallel()
 
-	if _, err := (MemStatParser{}).Parse("MemTotal: 1000 kB\n"); err == nil {
+	if _, _, err := (MemStatParser{}).Parse("MemTotal: 1000 kB\n"); err == nil {
 		t.Fatal("expected missing meminfo lines error")
+	}
+}
+
+// Requirements: system-metrics-svc/FR-001
+func TestMemStatParserReportsZeroSwapWhenDisabled(t *testing.T) {
+	t.Parallel()
+
+	_, swap, err := (MemStatParser{}).Parse(
+		"MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+	)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	if swap == nil || *swap != (metrics.MemSample{}) {
+		t.Fatalf("swap = %+v, want a zero-valued sample", swap)
 	}
 }
 
 func loadMemSampleFixture(t *testing.T) metrics.MemSample {
 	t.Helper()
 
-	sample, err := (MemStatParser{}).Parse(
+	sample, _, err := (MemStatParser{}).Parse(
 		"MemTotal:      1000 kB\n" +
 			"MemFree:        100 kB\n" +
 			"MemAvailable:   250 kB\n",

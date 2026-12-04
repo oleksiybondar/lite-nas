@@ -2,7 +2,7 @@
 
 ## Overview
 
-The System Metrics service is responsible for collecting CPU and RAM
+The System Metrics service is responsible for collecting CPU, RAM, and swap
 metrics from the host system, maintaining a short-term history, and
 providing access to current and historical metrics.
 
@@ -20,7 +20,7 @@ This document follows the requirement classification defined in
 
 #### FR-001 Description
 
-The service MUST periodically collect CPU and RAM metrics from the host
+The service MUST periodically collect CPU, RAM, and swap metrics from the host
 system, including total CPU usage and per-core CPU usage.
 
 #### FR-001 Input
@@ -37,12 +37,16 @@ system, including total CPU usage and per-core CPU usage.
   - total RAM (bytes)
   - used RAM (bytes)
   - used RAM (%)
+  - total swap (bytes)
+  - used swap (bytes)
+  - used swap (%)
 
 #### FR-001 Acceptance Criteria
 
 - Metrics are collected at the configured interval (default: 1 second)
 - CPU metrics include both total and per-core values
-- RAM metrics include total, used, and percentage
+- RAM and swap metrics include total, used, and percentage
+- A host with swap disabled reports zero swap usage and capacity
 - Collection continues even if individual metric sources temporarily fail
 
 ---

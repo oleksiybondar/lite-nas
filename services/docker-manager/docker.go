@@ -118,8 +118,18 @@ func (d dockerClient) requestPayload(ctx context.Context, method, path string, p
 	return resp.StatusCode, json.Unmarshal(body, out)
 }
 
-// containers lists both running and stopped containers.
+// containers lists running and stopped containers with usage for active containers.
 func (d dockerClient) containers(ctx context.Context) ([]contract.Container, error) {
+	items, err := d.containerInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	collectContainerUsage(ctx, hostCgroupRoot, items)
+	return items, ctx.Err()
+}
+
+// containerInventory lists Docker metadata without sampling resource usage.
+func (d dockerClient) containerInventory(ctx context.Context) ([]contract.Container, error) {
 	var rows []struct {
 		ID      string            `json:"Id"`
 		Names   []string          `json:"Names"`
@@ -141,7 +151,7 @@ func (d dockerClient) containers(ctx context.Context) ([]contract.Container, err
 
 // images lists all images and marks those referenced by any container.
 func (d dockerClient) images(ctx context.Context) ([]contract.Image, error) {
-	containers, err := d.containers(ctx)
+	containers, err := d.containerInventory(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -165,6 +175,38 @@ func (d dockerClient) images(ctx context.Context) ([]contract.Image, error) {
 	return result, nil
 }
 
+// networks lists the daemon's networks with their configured IPAM subnets.
+func (d dockerClient) networks(ctx context.Context) ([]contract.Network, error) {
+	var rows []struct {
+		ID       string `json:"Id"`
+		Name     string
+		Driver   string
+		Scope    string
+		Internal bool
+		Labels   map[string]string
+		IPAM     struct {
+			Config []struct{ Subnet string }
+		}
+	}
+	if err := d.request(ctx, http.MethodGet, "/networks", &rows); err != nil {
+		return nil, err
+	}
+	result := make([]contract.Network, 0, len(rows))
+	for _, row := range rows {
+		subnets := make([]string, 0, len(row.IPAM.Config))
+		for _, pool := range row.IPAM.Config {
+			if pool.Subnet != "" {
+				subnets = append(subnets, pool.Subnet)
+			}
+		}
+		result = append(result, contract.Network{
+			ID: row.ID, Name: row.Name, Driver: row.Driver, Scope: row.Scope,
+			Subnets: subnets, Internal: row.Internal, IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas",
+		})
+	}
+	return result, nil
+}
+
 // action performs one supported operation on a full Docker object ID.
 func (d dockerClient) action(ctx context.Context, action, id string) error {
 	if action == "prune-containers" {
@@ -173,11 +215,14 @@ func (d dockerClient) action(ctx context.Context, action, id string) error {
 	if action == "prune-images" {
 		return d.request(ctx, http.MethodPost, "/images/prune?filters=%7B%22dangling%22%3A%5B%22false%22%5D%7D", nil)
 	}
+	if action == "prune-networks" {
+		return d.request(ctx, http.MethodPost, "/networks/prune", nil)
+	}
 	if action == "delete-image" {
 		if !fullImageID.MatchString(id) {
 			return fmt.Errorf("invalid image ID")
 		}
-		containers, err := d.containers(ctx)
+		containers, err := d.containerInventory(ctx)
 		if err != nil {
 			return err
 		}

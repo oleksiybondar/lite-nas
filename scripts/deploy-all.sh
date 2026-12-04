@@ -49,11 +49,15 @@ source "$ENTRYPOINT_DIR/deploy/stream-service.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/web-gateway.sh"
 # shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/share-managers.sh"
+# shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/moments.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/file-explorer.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/docker-manager-ui.sh"
+# shellcheck disable=SC1091
+source "$ENTRYPOINT_DIR/deploy/network-management.sh"
 # shellcheck disable=SC1091
 source "$ENTRYPOINT_DIR/deploy/zfs-manager-ui.sh"
 # shellcheck disable=SC1091
@@ -141,6 +145,10 @@ usb_manager_binary=""
 log_analysis_binary=""
 security_automation_binary=""
 operational_safety_automation_binary=""
+initialize_sharing=0
+samba_root=""
+nfs_root=""
+sharing_artifacts=""
 should_bootstrap=1
 manage_nats_config=1
 should_start=1
@@ -181,6 +189,10 @@ Options:
   --file-service-binary PATH      Install an existing file-service binary.
   --stream-service-binary PATH    Install an existing stream-service binary.
   --web-gateway-binary PATH       Install an existing web-gateway binary.
+  --init-sharing                 Initialize empty loopback-only shares on a fresh host.
+  --samba-root PATH               Mount the approved Samba data root.
+  --nfs-root PATH                 Mount the approved NFS data root.
+  --sharing-artifacts PATH        Use the sharing binaries from a build-all output directory.
   --moments-assets PATH           Install existing Moments Vite build output.
   --moments-model-images PATH     Install the target architecture's compressed Moments service image archive.
   --admin-panel-assets PATH       Install existing admin-panel Vite build output.
@@ -414,6 +426,22 @@ while [ "$#" -gt 0 ]; do
 			exit 2
 		fi
 		stream_service_binary="$2"
+		shift 2
+		;;
+	--init-sharing)
+		initialize_sharing=1
+		shift
+		;;
+	--samba-root | --nfs-root | --sharing-artifacts)
+		if [ -z "${2:-}" ] || [[ "$2" == --* ]]; then
+			log.error "Missing value for $1"
+			exit 2
+		fi
+		case "$1" in
+		--samba-root) samba_root="$2" ;;
+		--nfs-root) nfs_root="$2" ;;
+		--sharing-artifacts) sharing_artifacts="$2" ;;
+		esac
 		shift 2
 		;;
 	--web-gateway-binary)
@@ -700,6 +728,39 @@ while [ "$#" -gt 0 ]; do
 done
 
 sudo.guard.requireRoot "scripts/deploy-all.sh"
+
+# Reuse roots from an existing sharing deployment.
+deploy_sharing=0
+if [ "$initialize_sharing" = 1 ]; then
+	if [ -n "$samba_root" ] || [ -n "$nfs_root" ]; then
+		log.error "--init-sharing uses its own empty data directories."
+		exit 2
+	fi
+	deploy.sharing.checkInitialization
+	deploy_sharing=1
+else
+	if [ -z "$samba_root" ] && [ -z "$nfs_root" ]; then
+		samba_root="$(deploy.sharing.savedRoot samba)"
+		nfs_root="$(deploy.sharing.savedRoot nfs)"
+	fi
+	if [ -n "$samba_root" ] || [ -n "$nfs_root" ] || [ -n "$sharing_artifacts" ]; then
+		for share_root in "$samba_root" "$nfs_root"; do
+			if [[ ! "$share_root" =~ ^/[A-Za-z0-9._/-]+$ || ! -d "$share_root" || "$(realpath -- "$share_root")" != "$share_root" ]]; then
+				log.error "Provide both --samba-root and --nfs-root as canonical absolute directories."
+				exit 2
+			fi
+		done
+		deploy_sharing=1
+	fi
+fi
+if [ "$deploy_sharing" = 1 ] && [ "$should_start" = 1 ]; then
+	for native_unit in smbd.service nmbd.service samba-ad-dc.service nfs-kernel-server.service nfs-server.service; do
+		if systemctl is-active --quiet "$native_unit"; then
+			log.error "Native share unit is active: $native_unit. Use --no-start to stage before cutover."
+			exit 1
+		fi
+	done
+fi
 deploy.liteNAS.requireTools
 deploy.authService.requireTools
 deploy.rbacService.requireTools
@@ -728,7 +789,18 @@ if [ "$should_bootstrap" -eq 1 ] && [ "$LITE_NAS_LOCAL_SOURCE_DEPLOY" = "1" ]; t
 	deploy.hostContainerCleanup.preflight
 fi
 
-build.cleanLocalArtifactsOnce
+if [ -n "$sharing_artifacts" ]; then
+	sharing_artifacts="$(realpath -- "$sharing_artifacts")"
+	for binary in share-container samba-manager nfs-manager; do
+		if [ ! -x "$sharing_artifacts/share-managers/$binary" ]; then
+			log.error "Missing sharing artifact: $sharing_artifacts/share-managers/$binary"
+			exit 1
+		fi
+	done
+	build.cleanLocalArtifactsOnce "$sharing_artifacts"
+else
+	build.cleanLocalArtifactsOnce
+fi
 tmp_dir=""
 if [ -z "$auth_service_binary" ] || [ -z "$rbac_service_binary" ] || [ -z "$system_logging_manager_binary" ] || [ -z "$security_logging_manager_binary" ] || [ -z "$network_metrics_binary" ] || [ -z "$sensor_monitor_binary" ] || [ -z "$disk_metrics_binary" ] || [ -z "$service_metrics_binary" ] || [ -z "$system_metrics_binary" ] || [ -z "$zfs_metrics_binary" ] || [ -z "$system_logging_manager_cli_binary" ] || [ -z "$security_logging_manager_cli_binary" ] || [ -z "$system_metrics_cli_binary" ] || [ -z "$network_metrics_cli_binary" ] || [ -z "$zfs_metrics_cli_binary" ] || [ -z "$file_writer_binary" ] || [ -z "$file_service_binary" ] || [ -z "$stream_service_binary" ] || [ -z "$web_gateway_binary" ] || [ -z "$moments_assets" ] || [ -z "$moments_model_images" ] || [ -z "$admin_panel_assets" ] || [ -z "$file_explorer_assets" ] || [ -z "$docker_manager_ui_assets" ] || [ -z "$zfs_manager_ui_assets" ] || [ -z "$users_manager_ui_assets" ] || [ -z "$security_tasks_ui_assets" ] || [ -z "$usbguard_ui_assets" ] || [ -z "$backup_restore_ui_assets" ] || [ -z "$automation_ui_assets" ] || [ -z "$resources_monitor_binary" ] || [ -z "$litenas_integrity_binary" ] || [ -z "$backup_restore_binary" ]; then
 	tmp_dir="$(mktemp -d)"
@@ -939,6 +1011,9 @@ if [ -z "$tmp_dir" ]; then
 	trap 'rm -rf "$tmp_dir"' EXIT
 fi
 
+network_management_artifacts="$tmp_dir/network-management"
+"$ENTRYPOINT_DIR/build-network-management.sh" "$network_management_artifacts"
+
 if [ -z "$mount_monitor_binary" ]; then
 	"$ENTRYPOINT_DIR/build-mount-monitor-binary.sh" "--output=$tmp_dir/mount-monitor"
 	mount_monitor_binary="$tmp_dir/mount-monitor"
@@ -1002,6 +1077,11 @@ fi
 if [ -z "$security_automation_cli_binary" ]; then
 	"$ENTRYPOINT_DIR/build-security-automation-cli-binary.sh" "--output=$tmp_dir/security-automation-cli"
 	security_automation_cli_binary="$tmp_dir/security-automation-cli"
+fi
+
+if [ "$deploy_sharing" = 1 ] && [ -z "$sharing_artifacts" ]; then
+	sharing_artifacts="$tmp_dir"
+	"$ENTRYPOINT_DIR/build-share-managers.sh" --output-dir="$sharing_artifacts/share-managers"
 fi
 
 if [ "$should_bootstrap" -eq 1 ]; then
@@ -1098,6 +1178,10 @@ log.popTask
 
 log.pushTask "Configuring Docker Manager static app"
 deploy.dockerManagerUI.deploy "$docker_manager_ui_assets"
+log.popTask
+
+log.pushTask "Configuring Networking static app"
+deploy.networkManagement.installUI "$network_management_artifacts/ui"
 log.popTask
 
 log.pushTask "Configuring ZFS Manager static app"
@@ -1209,6 +1293,13 @@ log.pushTask "Deploying log-analysis service"
 deploy.securityMonitor.deploy "log-analysis" "$log_analysis_binary" "$should_start"
 log.popTask
 
+log.pushTask "Deploying network and firewall managers"
+deploy.networkManagement.installServices "$network_management_artifacts/network-managers"
+if [ "$should_start" = 1 ]; then
+	deploy.networkManagement.startServices
+fi
+log.popTask
+
 log.pushTask "Deploying network-security service"
 deploy.securityMonitor.deploy "network-security" "$network_security_binary" "$should_start"
 log.popTask
@@ -1232,5 +1323,20 @@ log.popTask
 log.pushTask "Normalizing deployed LiteNAS permissions"
 deploy.normalizeEtcPermissions /etc
 log.popTask
+
+if [ "$deploy_sharing" = 1 ]; then
+	sharing_flags=(--artifacts "$sharing_artifacts")
+	if [ "$initialize_sharing" = 1 ]; then
+		sharing_flags+=(--init-sharing)
+	else
+		sharing_flags+=(--samba-root "$samba_root" --nfs-root "$nfs_root")
+	fi
+	if [ "$should_start" = 0 ]; then sharing_flags+=(--no-start); fi
+	log.pushTask "Deploying Samba and NFS sharing"
+	"$ENTRYPOINT_DIR/deploy-share-managers.sh" "${sharing_flags[@]}"
+	log.popTask
+else
+	log.info "Sharing deployment skipped. Use --init-sharing for a fresh local setup or specify both share roots."
+fi
 
 log.info "LiteNAS local deployment completed."
