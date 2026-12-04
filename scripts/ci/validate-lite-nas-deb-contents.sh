@@ -115,12 +115,36 @@ assert_depends_not_contains() {
 	! dpkg-deb -f "$package_path" Depends | grep -Fq "$unexpected"
 }
 
+assert_image_archive_tag() {
+	local archive="$1"
+	local image="$2"
+
+	tar --extract --to-stdout --occurrence --file="$archive" manifest.json |
+		grep -F "\"$image\"" >/dev/null
+}
+
 log.pushTask "Validating LiteNAS Debian package contents for ${target_arch}"
 dpkg-deb -x "$package_path" "$package_root"
 dpkg-deb -e "$package_path" "$package_control"
 
 assert_cmd "package architecture matches ${target_arch}" assert_control_contains Architecture "$target_arch"
 assert_cmd "package name is lite-nas" assert_control_contains Package "lite-nas"
+
+package_version="$(dpkg-deb -f "$package_path" Version)"
+image_version="${package_version//[~+:]/-}"
+for image_archive in "$package_root"/usr/libexec/lite-nas/*-image.tar; do
+	image_name="${image_archive##*/}"
+	image_name="${image_name%-image.tar}"
+	assert_cmd "$image_name image archive uses the package version" \
+		assert_image_archive_tag "$image_archive" "lite-nas/$image_name:$image_version"
+done
+assert_cmd "auth systemd unit uses the packaged image" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-auth.service" \
+	"Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:$image_version"
+assert_cmd "Nginx deployment uses the packaged image" \
+	assert_file_contains usr/libexec/lite-nas/scripts/deploy/nginx-container.sh \
+	"lite-nas/nginx:$image_version"
+
 assert_cmd "package does not depend on a separate File Explorer package" \
 	assert_depends_not_contains "lite-nas-file-explorer"
 assert_cmd "package does not depend on host postfix" assert_depends_not_contains "postfix"

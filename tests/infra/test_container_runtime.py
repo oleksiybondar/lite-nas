@@ -6,6 +6,12 @@ import pytest
 from hyperiontf import CLIClient
 
 
+def _service_image(service: str) -> str:
+    """Return a shell expression for the image ID used by the named service container."""
+    container = shlex.quote(f"lite-nas-{service}")
+    return f'''"$(docker container inspect --format='{{{{.Image}}}}' {container})"'''
+
+
 @pytest.mark.infra
 @pytest.mark.Docker
 def test_lite_nas_base_bounds_apt_fetch_retries(cli_client: CLIClient) -> None:
@@ -28,17 +34,19 @@ def test_lite_nas_base_bounds_apt_fetch_retries(cli_client: CLIClient) -> None:
 
 @pytest.mark.infra
 @pytest.mark.parametrize(
-    "image",
+    "service",
     [
-        pytest.param("lite-nas/lite-nas-base:1.0.0", marks=pytest.mark.Docker),
-        pytest.param("lite-nas/postfix:local", marks=pytest.mark.Postfix),
+        pytest.param(None, marks=pytest.mark.Docker, id="base"),
+        pytest.param("postfix", marks=pytest.mark.Postfix),
     ],
 )
-def test_apt_build_steps_have_an_overall_deadline(cli_client: CLIClient, image: str) -> None:
+def test_apt_build_steps_have_an_overall_deadline(
+    cli_client: CLIClient, service: str | None
+) -> None:
     """Test case: slow APT operations cannot keep image builds alive indefinitely.
 
     Preparation:
-    - The shared base and Postfix images have been built from the current Dockerfiles.
+    - The shared base image exists or the Postfix container has been started.
 
     Action:
     - Inspect their recorded package-layer build commands.
@@ -46,6 +54,7 @@ def test_apt_build_steps_have_an_overall_deadline(cli_client: CLIClient, image: 
     Expected result:
     - Both update and install commands have a 900-second wall-clock deadline.
     """
+    image = _service_image(service) if service else "lite-nas/lite-nas-base:1.0.0"
     cli_client.execute(f"docker history --no-trunc --format='{{{{.CreatedBy}}}}' {image}")
     cli_client.assert_output_contains("timeout -k 10s 900s apt-get update")
     cli_client.assert_output_contains("timeout -k 10s 900s apt-get install")
@@ -76,11 +85,13 @@ def test_file_service_image_contains_service_and_writer(cli_client: CLIClient) -
 
 @pytest.mark.infra
 @pytest.mark.FileService
-def test_file_service_image_has_local_service_shadow_entry(cli_client: CLIClient) -> None:
+def test_file_service_image_has_local_service_shadow_entry(
+    cli_client: CLIClient,
+) -> None:
     """Test case: File Service image has a local locked account record for sudo PAM checks.
 
     Preparation:
-    - The File Service image has been built from the current Dockerfile.
+    - The File Service container has been started from the current image.
 
     Action:
     - Search the image's shadow database for the service account without printing its entry.
@@ -90,7 +101,7 @@ def test_file_service_image_has_local_service_shadow_entry(cli_client: CLIClient
     """
     cli_client.execute(
         "docker run --rm --read-only --user 0:0 --entrypoint /bin/grep "
-        "lite-nas/file-service:local -Fxq "
+        f"{_service_image('file-service')} -Fxq "
         "'lite-nas-file-service:!:0:0:99999:7:::' /etc/shadow"
     )
     cli_client.assert_exit_code(0)
@@ -98,11 +109,13 @@ def test_file_service_image_has_local_service_shadow_entry(cli_client: CLIClient
 
 @pytest.mark.infra
 @pytest.mark.StreamService
-def test_stream_service_image_has_local_service_shadow_entry(cli_client: CLIClient) -> None:
+def test_stream_service_image_has_local_service_shadow_entry(
+    cli_client: CLIClient,
+) -> None:
     """Test case: Stream Service image has a local locked account record for sudo PAM checks.
 
     Preparation:
-    - The Stream Service image has been built from the current Dockerfile.
+    - The Stream Service container has been started from the current image.
 
     Action:
     - Search the image's shadow database for the service account without printing its entry.
@@ -112,7 +125,7 @@ def test_stream_service_image_has_local_service_shadow_entry(cli_client: CLIClie
     """
     cli_client.execute(
         "docker run --rm --read-only --user 0:0 --entrypoint /bin/grep "
-        "lite-nas/stream-service:local -Fxq "
+        f"{_service_image('stream-service')} -Fxq "
         "'lite-nas-stream-service:!:0:0:99999:7:::' /etc/shadow"
     )
     cli_client.assert_exit_code(0)
@@ -465,7 +478,7 @@ def test_nginx_image_installs_the_ubuntu_package(cli_client: CLIClient) -> None:
     """Test case: Nginx is installed from the Ubuntu package in its LiteNAS image.
 
     Preparation:
-    - The LiteNAS Nginx image has been built and is available to Docker.
+    - The LiteNAS Nginx container has been started.
 
     Action:
     - Query dpkg status for the Nginx package in a temporary container.
@@ -475,7 +488,7 @@ def test_nginx_image_installs_the_ubuntu_package(cli_client: CLIClient) -> None:
       package is installed.
     """
     cli_client.execute(
-        "docker run --rm --entrypoint=dpkg-query lite-nas/nginx:local "
+        f"docker run --rm --entrypoint=dpkg-query {_service_image('nginx')} "
         "-W -f='${db:Status-Abbrev}' nginx"
     )
     cli_client.assert_exit_code(0)
@@ -509,7 +522,7 @@ def test_postfix_image_installs_the_ubuntu_package(cli_client: CLIClient) -> Non
     """Test case: Postfix is installed from the Ubuntu package in its LiteNAS image.
 
     Preparation:
-    - The LiteNAS Postfix image has been built and is available to Docker.
+    - The LiteNAS Postfix container has been started.
 
     Action:
     - Query dpkg status for the Postfix package in a temporary container.
@@ -519,7 +532,7 @@ def test_postfix_image_installs_the_ubuntu_package(cli_client: CLIClient) -> Non
       package is installed.
     """
     cli_client.execute(
-        "docker run --rm --entrypoint=dpkg-query lite-nas/postfix:local "
+        f"docker run --rm --entrypoint=dpkg-query {_service_image('postfix')} "
         "-W -f='${db:Status-Abbrev}' postfix"
     )
     cli_client.assert_exit_code(0)
@@ -532,7 +545,7 @@ def test_nats_image_installs_the_ubuntu_package(cli_client: CLIClient) -> None:
     """Test case: NATS is installed from the Ubuntu package in its LiteNAS image.
 
     Preparation:
-    - The LiteNAS NATS image has been built and is available to Docker.
+    - The LiteNAS NATS container has been started.
 
     Action:
     - Query dpkg status for the NATS server package in a temporary container.
@@ -542,7 +555,7 @@ def test_nats_image_installs_the_ubuntu_package(cli_client: CLIClient) -> None:
       package is installed.
     """
     cli_client.execute(
-        "docker run --rm --entrypoint=dpkg-query lite-nas/nats:local "
+        f"docker run --rm --entrypoint=dpkg-query {_service_image('nats')} "
         "-W -f='${db:Status-Abbrev}' nats-server"
     )
     cli_client.assert_exit_code(0)
@@ -671,16 +684,16 @@ def test_zfs_metrics_environment_file_is_backed_up(cli_client: CLIClient) -> Non
 
 @pytest.mark.infra
 @pytest.mark.parametrize(
-    ("image", "package"),
+    ("service", "package"),
     [
         pytest.param(
-            "lite-nas/zfs-manager:local",
+            "zfs-manager",
             "zfsutils-linux",
             marks=pytest.mark.ZFSManager,
             id="zfs-manager",
         ),
         pytest.param(
-            "lite-nas/zfs-metrics:local",
+            "zfs-metrics",
             "zfsutils-linux",
             marks=pytest.mark.ZFSMetrics,
             id="zfs-metrics",
@@ -689,13 +702,13 @@ def test_zfs_metrics_environment_file_is_backed_up(cli_client: CLIClient) -> Non
 )
 def test_zfs_service_images_include_shared_zfs_tools(
     cli_client: CLIClient,
-    image: str,
+    service: str,
     package: str,
 ) -> None:
     """Test case: both ZFS service images inherit the shared ZFS runtime tools.
 
     Preparation:
-    - ZFS Manager and ZFS Metrics images have been built and are available to Docker.
+    - The ZFS Manager and ZFS Metrics containers have been started.
 
     Action:
     - Query the ZFS package status in the parametrized final image.
@@ -704,7 +717,8 @@ def test_zfs_service_images_include_shared_zfs_tools(
     - The image contains the Ubuntu `zfsutils-linux` package.
     """
     cli_client.execute(
-        f"docker run --rm --entrypoint=dpkg-query {image} -W -f='${{db:Status-Abbrev}}' {package}"
+        f"docker run --rm --entrypoint=dpkg-query {_service_image(service)} "
+        f"-W -f='${{db:Status-Abbrev}}' {package}"
     )
     cli_client.assert_exit_code(0)
     cli_client.assert_output_contains("ii")
@@ -712,94 +726,94 @@ def test_zfs_service_images_include_shared_zfs_tools(
 
 @pytest.mark.infra
 @pytest.mark.parametrize(
-    ("image", "expected_user"),
+    ("service", "expected_user"),
     [
         pytest.param(
-            "lite-nas/nginx:local",
+            "nginx",
             "10002:10002",
             marks=pytest.mark.Nginx,
             id="nginx",
         ),
         pytest.param(
-            "lite-nas/nats:local",
+            "nats",
             "100:101",
             marks=pytest.mark.NATS,
             id="nats",
         ),
         pytest.param(
-            "lite-nas/postfix:local",
+            "postfix",
             "100:101",
             marks=pytest.mark.Postfix,
             id="postfix",
         ),
         pytest.param(
-            "lite-nas/zfs-metrics:local",
+            "zfs-metrics",
             "10001:10001",
             marks=pytest.mark.ZFSMetrics,
             id="zfs-metrics",
         ),
         pytest.param(
-            "lite-nas/zfs-manager:local",
+            "zfs-manager",
             "10001:10001",
             marks=pytest.mark.ZFSManager,
             id="zfs-manager",
         ),
         pytest.param(
-            "lite-nas/system-email-notifier:local",
+            "system-email-notifier",
             "10001:10001",
             marks=pytest.mark.SystemEmailNotifier,
             id="system-email-notifier",
         ),
         pytest.param(
-            "lite-nas/security-email-notifier:local",
+            "security-email-notifier",
             "10001:10001",
             marks=pytest.mark.SecurityEmailNotifier,
             id="security-email-notifier",
         ),
         pytest.param(
-            "lite-nas/system-logging-manager:local",
+            "system-logging-manager",
             "10001:10001",
             marks=pytest.mark.SystemLoggingManager,
             id="system-logging-manager",
         ),
         pytest.param(
-            "lite-nas/security-logging-manager:local",
+            "security-logging-manager",
             "10001:10001",
             marks=pytest.mark.SecurityLoggingManager,
             id="security-logging-manager",
         ),
         pytest.param(
-            "lite-nas/system-metrics:local",
+            "system-metrics",
             "10001:10001",
             marks=pytest.mark.SystemMetrics,
             id="system-metrics",
         ),
         pytest.param(
-            "lite-nas/network-metrics:local",
+            "network-metrics",
             "10001:10001",
             marks=pytest.mark.NetworkMetrics,
             id="network-metrics",
         ),
         pytest.param(
-            "lite-nas/log-analysis:local",
+            "log-analysis",
             "10001:10001",
             marks=pytest.mark.LogAnalysis,
             id="log-analysis",
         ),
         pytest.param(
-            "lite-nas/network-security:local",
+            "network-security",
             "10001:10001",
             marks=pytest.mark.NetworkSecurity,
             id="network-security",
         ),
         pytest.param(
-            "lite-nas/security-automation:local",
+            "security-automation",
             "10001:10001",
             marks=pytest.mark.SecurityAutomation,
             id="security-automation",
         ),
         pytest.param(
-            "lite-nas/operational-safety-automation:local",
+            "operational-safety-automation",
             "10001:10001",
             marks=pytest.mark.OperationalSafetyAutomation,
             id="operational-safety-automation",
@@ -808,13 +822,13 @@ def test_zfs_service_images_include_shared_zfs_tools(
 )
 def test_service_images_default_to_non_root_numeric_users(
     cli_client: CLIClient,
-    image: str,
+    service: str,
     expected_user: str,
 ) -> None:
     """Test case: service images default to their non-root numeric accounts.
 
     Preparation:
-    - The shared-base service images have been built and are available to Docker.
+    - The service container has been started from its current image.
 
     Action:
     - Inspect the configured default user for the parametrized service image.
@@ -822,7 +836,9 @@ def test_service_images_default_to_non_root_numeric_users(
     Expected result:
     - The image's configured UID/GID matches its dedicated unprivileged service account.
     """
-    cli_client.execute(f"docker image inspect --format='{{{{.Config.User}}}}' {image}")
+    cli_client.execute(
+        f"docker image inspect --format='{{{{.Config.User}}}}' {_service_image(service)}"
+    )
     cli_client.assert_output_contains(expected_user)
 
 

@@ -84,3 +84,15 @@ packageVersion.releaseRel() {
 		"$run_number" \
 		"${git_sha:0:7}"
 }
+
+# Convert a Debian package version into a Docker tag shared by all packaged images.
+packageVersion.dockerTag() {
+	local package_version="$1"
+	local image_version="${package_version//[~+:]/-}"
+
+	if [[ ! "$image_version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+		log.error "Package version cannot be used as a Docker image tag: $package_version"
+		return 64
+	fi
+	printf '%s\n' "$image_version"
+}

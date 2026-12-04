@@ -389,6 +389,8 @@ if [ -z "$package_version" ]; then
 	should_bump_local_build_counter=1
 fi
 
+image_version="$(packageVersion.dockerTag "$package_version")"
+
 package.requireBuildCommands
 log.requireCommand realpath "Install coreutils and retry."
 package_arch="$(package.resolveArchitecture)"
@@ -796,9 +798,9 @@ docker_manager_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$docker_manager_binary_path" "$docker_manager_image_build_dir/docker-manager"
 install -m 0644 -- "$LITE_NAS_REPO_ROOT/docker/docker-manager/passwd" "$docker_manager_image_build_dir/passwd"
 install -m 0644 -- "$LITE_NAS_REPO_ROOT/docker/docker-manager/group" "$docker_manager_image_build_dir/group"
-docker build --platform "linux/$package_arch" --tag lite-nas/docker-manager:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/docker-manager:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/docker-manager/Dockerfile" "$docker_manager_image_build_dir"
-docker save --output "$docker_manager_image_archive_path" lite-nas/docker-manager:local
+docker save --output "$docker_manager_image_archive_path" "lite-nas/docker-manager:$image_version"
 rm -rf "$docker_manager_image_build_dir"
 zfs_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/zfs-manager-image.tar"
 mkdir -p -- "$(dirname -- "$zfs_manager_image_archive_path")"
@@ -815,17 +817,17 @@ antivirus_image_archive_path="$output_dir/${package_name}-${package_arch}/antivi
 antivirus_image_build_dir="$(mktemp -d)"
 if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/antivirus/." "$antivirus_image_build_dir/" ||
 	! install -m 0755 -- "$antivirus_binary_path" "$antivirus_image_build_dir/antivirus" ||
-	! docker build --platform "linux/$package_arch" --tag lite-nas/antivirus:local \
+	! docker build --platform "linux/$package_arch" --tag "lite-nas/antivirus:$image_version" \
 		--file "$LITE_NAS_REPO_ROOT/docker/antivirus/Dockerfile" "$antivirus_image_build_dir" ||
-	! docker save --output "$antivirus_image_archive_path" lite-nas/antivirus:local; then
+	! docker save --output "$antivirus_image_archive_path" "lite-nas/antivirus:$image_version"; then
 	rm -rf -- "$antivirus_image_build_dir"
 	exit 1
 fi
 rm -rf -- "$antivirus_image_build_dir"
 nginx_image_archive_path="$output_dir/${package_name}-${package_arch}/nginx-image.tar"
-docker build --platform "linux/$package_arch" --tag lite-nas/nginx:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/nginx:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/nginx/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nginx"
-docker save --output "$nginx_image_archive_path" lite-nas/nginx:local
+docker save --output "$nginx_image_archive_path" "lite-nas/nginx:$image_version"
 sharing_build_dir="$output_dir/${package_name}-${package_arch}/share-managers"
 GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-share-managers.sh" --output-dir="$sharing_build_dir"
 for protocol in samba nfs; do
@@ -833,41 +835,41 @@ for protocol in samba nfs; do
 	mkdir -p "$sharing_context"
 	cp -a -- "$LITE_NAS_REPO_ROOT/docker/$protocol/." "$sharing_context/"
 	install -m 0755 -- "$sharing_build_dir/$protocol-manager" "$sharing_build_dir/share-container" "$sharing_context/"
-	docker build --platform "linux/$package_arch" --tag "lite-nas/$protocol:local" "$sharing_context"
-	docker save --output "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" "lite-nas/$protocol:local"
+	docker build --platform "linux/$package_arch" --tag "lite-nas/$protocol:$image_version" "$sharing_context"
+	docker save --output "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" "lite-nas/$protocol:$image_version"
 done
 nats_image_archive_path="$output_dir/${package_name}-${package_arch}/nats-image.tar"
-docker build --platform "linux/$package_arch" --tag lite-nas/nats:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/nats:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/nats/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nats"
-docker save --output "$nats_image_archive_path" lite-nas/nats:local
+docker save --output "$nats_image_archive_path" "lite-nas/nats:$image_version"
 postfix_image_archive_path="$output_dir/${package_name}-${package_arch}/postfix-image.tar"
-docker build --platform "linux/$package_arch" --tag lite-nas/postfix:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/postfix:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/postfix/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/postfix"
-docker save --output "$postfix_image_archive_path" lite-nas/postfix:local
+docker save --output "$postfix_image_archive_path" "lite-nas/postfix:$image_version"
 auth_service_image_archive_path="$output_dir/${package_name}-${package_arch}/auth-service-image.tar"
 auth_service_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$auth_service_binary_path" "$auth_service_image_build_dir/auth-service"
-docker build --platform "linux/$package_arch" --tag lite-nas/auth-service:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/auth-service:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/auth-service/Dockerfile" "$auth_service_image_build_dir"
-docker save --output "$auth_service_image_archive_path" lite-nas/auth-service:local
+docker save --output "$auth_service_image_archive_path" "lite-nas/auth-service:$image_version"
 rm -rf "$auth_service_image_build_dir"
-docker build --platform "linux/$package_arch" --tag lite-nas/zfs-manager:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/zfs-manager:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/zfs-manager/Dockerfile" "$zfs_manager_image_build_dir"
-docker save --output "$zfs_manager_image_archive_path" lite-nas/zfs-manager:local
+docker save --output "$zfs_manager_image_archive_path" "lite-nas/zfs-manager:$image_version"
 rm -rf "$zfs_manager_image_build_dir"
 zfs_metrics_image_archive_path="$output_dir/${package_name}-${package_arch}/zfs-metrics-image.tar"
 zfs_metrics_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$zfs_metrics_binary_path" "$zfs_metrics_image_build_dir/zfs-metrics"
-docker build --platform "linux/$package_arch" --tag lite-nas/zfs-metrics:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/zfs-metrics:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/zfs-metrics/Dockerfile" "$zfs_metrics_image_build_dir"
-docker save --output "$zfs_metrics_image_archive_path" lite-nas/zfs-metrics:local
+docker save --output "$zfs_metrics_image_archive_path" "lite-nas/zfs-metrics:$image_version"
 rm -rf "$zfs_metrics_image_build_dir"
 users_manager_image_archive_path="$output_dir/${package_name}-${package_arch}/users-manager-image.tar"
 users_manager_image_build_dir="$(mktemp -d)"
 install -m 0755 -- "$users_manager_binary_path" "$users_manager_image_build_dir/users-manager"
-docker build --platform "linux/$package_arch" --tag lite-nas/users-manager:local \
+docker build --platform "linux/$package_arch" --tag "lite-nas/users-manager:$image_version" \
 	--file "$LITE_NAS_REPO_ROOT/docker/users-manager/Dockerfile" "$users_manager_image_build_dir"
-docker save --output "$users_manager_image_archive_path" lite-nas/users-manager:local
+docker save --output "$users_manager_image_archive_path" "lite-nas/users-manager:$image_version"
 rm -rf "$users_manager_image_build_dir"
 
 for containerized_service in litenas-integrity usb-manager journal-manager; do
@@ -882,9 +884,9 @@ for containerized_service in litenas-integrity usb-manager journal-manager; do
 	containerized_image_build_dir="$(mktemp -d)"
 	if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/$containerized_service/." "$containerized_image_build_dir/" ||
 		! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_service" ||
-		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:local" \
+		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:$image_version" \
 			--file "$LITE_NAS_REPO_ROOT/docker/$containerized_service/Dockerfile" "$containerized_image_build_dir" ||
-		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:local"; then
+		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:$image_version"; then
 		rm -rf -- "$containerized_image_build_dir"
 		exit 1
 	fi
@@ -921,9 +923,9 @@ for containerized_service in \
 	containerized_image_archive_path="$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar"
 	containerized_image_build_dir="$(mktemp -d)"
 	if ! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_service" ||
-		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:local" \
+		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:$image_version" \
 			--file "$LITE_NAS_REPO_ROOT/docker/$containerized_service/Dockerfile" "$containerized_image_build_dir" ||
-		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:local"; then
+		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:$image_version"; then
 		rm -rf -- "$containerized_image_build_dir"
 		exit 1
 	fi
@@ -936,9 +938,9 @@ file_service_image_build_dir="$(mktemp -d)"
 if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/file-service/." "$file_service_image_build_dir/" ||
 	! install -m 0755 -- "$file_service_binary_path" "$file_service_image_build_dir/file-service" ||
 	! install -m 0755 -- "$file_writer_binary_path" "$file_service_image_build_dir/lite-nas-file-writer" ||
-	! docker build --platform "linux/$package_arch" --tag lite-nas/file-service:local \
+	! docker build --platform "linux/$package_arch" --tag "lite-nas/file-service:$image_version" \
 		--file "$LITE_NAS_REPO_ROOT/docker/file-service/Dockerfile" "$file_service_image_build_dir" ||
-	! docker save --output "$file_service_image_archive_path" lite-nas/file-service:local; then
+	! docker save --output "$file_service_image_archive_path" "lite-nas/file-service:$image_version"; then
 	rm -rf -- "$file_service_image_build_dir"
 	exit 1
 fi
@@ -1171,6 +1173,12 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-nginx-certificates.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-user-password.sh"
 find "$package_root/usr/libexec/lite-nas/scripts" -type f -name "*.sh" -exec chmod 0755 {} +
+
+# Source deployments use local tags. Render package tags into the launchers
+# shipped with the image archives so installs and upgrades use those archives.
+find "$package_root/usr/libexec/lite-nas/scripts" "$package_root/usr/libexec/lite-nas/configs/etc/systemd/system" \
+	-type f \( -name '*.sh' -o -name '*.service' \) \
+	-exec sed -Ei 's|(lite-nas/[a-z0-9_$-]+):local\b|\1:'"$image_version"'|g' {} +
 
 package.writeMd5sums "$package_root"
 chmod 0755 "$package_root/DEBIAN"
