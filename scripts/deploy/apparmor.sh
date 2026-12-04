@@ -134,7 +134,7 @@ deploy.apparmor.removeStaleLiteNASProfiles() {
 		profile_name="${profile_path##*/}"
 		if [ ! -f "$LITE_NAS_APPARMOR_SOURCE_DIR/$profile_name" ]; then
 			deploy.apparmor.unloadProfileFile "$profile_path" || return 1
-			rm -f -- "$profile_path"
+			rm -f -- "$profile_path" || return 1
 		fi
 	done < <(deploy.apparmor.eachManagedProfile)
 }
@@ -178,7 +178,7 @@ deploy.apparmor.deploy() {
 	fi
 	deploy.apparmor.installConfig
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
-		deploy.apparmor.removeStaleLiteNASProfiles
+		deploy.apparmor.removeStaleLiteNASProfiles || return 1
 	fi
 	deploy.apparmor.validateConfig
 

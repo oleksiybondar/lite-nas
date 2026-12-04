@@ -182,6 +182,13 @@ func retiredBackupPath(application, path string) bool {
 			"/etc/apparmor.d/usr.libexec.lite-nas.web-gateway":
 			return true
 		}
+	case "services-manager":
+		switch path {
+		case "/etc/apparmor.d/lite-nas-systemd-unit-file-control",
+			"/etc/systemd/system/lite-nas-systemd-unit-file-control.socket",
+			"/etc/systemd/system/lite-nas-systemd-unit-file-control@.service":
+			return true
+		}
 	case "systemd":
 		switch path {
 		case "/etc/systemd/system/lite-nas-log-analysis.socket",

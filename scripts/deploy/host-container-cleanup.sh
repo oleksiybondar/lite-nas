@@ -360,11 +360,24 @@ deploy.hostContainerCleanup.removeLegacyAppArmorProfiles() {
 	fi
 
 	for profile in "${legacy_profiles[@]}"; do
-		profile_path="/etc/apparmor.d/$profile"
+		profile_path="$LITE_NAS_APPARMOR_TARGET_DIR/$profile"
 		if [ -e "$profile_path" ] || [ -L "$profile_path" ]; then
 			deploy.apparmor.unloadProfileFile "$profile_path" || return 1
-			rm -f -- "$profile_path"
+			rm -f -- "$profile_path" || return 1
 		fi
+	done
+
+	# A timestamped copy can still supply the retired host Postfix policy.
+	for profile_path in "$LITE_NAS_APPARMOR_TARGET_DIR"/usr.lib.postfix.sbin.bak.*; do
+		profile="${profile_path##*.}"
+		[[ "$profile" =~ ^[0-9]{14}$ ]] || continue
+		if [ -L "$profile_path" ] || [ ! -f "$profile_path" ] ||
+			[ "$(deploy.apparmor.profileIdentity "$profile_path")" != '/usr/lib/postfix/sbin/*' ]; then
+			log.error "Unexpected legacy Postfix policy file: $profile_path"
+			return 1
+		fi
+		deploy.apparmor.unloadProfileFile "$profile_path" || return 1
+		rm -f -- "$profile_path" || return 1
 	done
 }
 

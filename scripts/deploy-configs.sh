@@ -114,7 +114,7 @@ validate_sudoers_drop_ins() {
 	fi
 }
 
-# Removes only the legacy main.cf selection when the containing config directory is backed up.
+# Remove legacy Postfix file selections covered by the config directory backup.
 migrate_redundant_postfix_backup_selection() {
 	local spec="$target_dir/lite-nas/backup.d/postfix.conf"
 	local has_postfix_directory temporary_spec
@@ -138,7 +138,8 @@ migrate_redundant_postfix_backup_selection() {
 	temporary_spec="$(mktemp "${spec}.XXXXXX")" || return 1
 	if ! awk '
 		function flush() {
-			if (!(section ~ /^[[:space:]]*\[file\./ && path == "/etc/postfix/main.cf")) {
+			if (!(section ~ /^[[:space:]]*\[file\./ &&
+				(path == "/etc/postfix/main.cf" || path == "/etc/postfix/master.cf"))) {
 				printf "%s", contents
 			}
 			contents = ""
@@ -171,7 +172,7 @@ migrate_redundant_postfix_backup_selection() {
 		rm -f -- "$temporary_spec"
 		return 1
 	fi
-	log.info "Removed the obsolete Postfix main.cf backup selection from $spec."
+	log.info "Removed redundant Postfix file selections from $spec."
 }
 
 log.pushTask "Deploying etc configs"
@@ -375,6 +376,11 @@ reconcile_backup_selections "$target_dir/lite-nas/backup.d/apparmor.conf" \
 reconcile_backup_selections "$target_dir/lite-nas/backup.d/systemd.conf" \
 	"$source_dir/lite-nas/backup.d/systemd.conf" \
 	/etc/systemd/system/lite-nas-log-analysis.socket \
+	/etc/systemd/system/lite-nas-systemd-unit-file-control.socket \
+	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service
+reconcile_backup_selections "$target_dir/lite-nas/backup.d/services-manager.conf" \
+	"$source_dir/lite-nas/backup.d/services-manager.conf" \
+	/etc/apparmor.d/lite-nas-systemd-unit-file-control \
 	/etc/systemd/system/lite-nas-systemd-unit-file-control.socket \
 	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service
 # The retired Tailscale CLI plugin spec may survive as a dpkg conffile and is
