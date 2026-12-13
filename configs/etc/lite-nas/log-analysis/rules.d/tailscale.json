@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "tailscale",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["tailscaled"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "tailscale_rejection",
+      "enabled": true,
+      "type": "threshold",
+      "threshold": 10,
+      "window": "1m",
+      "cooldown": "5m",
+      "idle": "10m",
+      "key_by": "global",
+      "max_keys": 1,
+      "event_id_prefix": "sectails"
+    }
+  ],
+  "rules": [
+    {
+      "id": "tailscale_rejection",
+      "enabled": true,
+      "source": "tailscale",
+      "category": "container_security_rejection",
+      "pattern": "Drop: .*no rules matched",
+      "instance": "tailscale_rejection",
+      "severity": "warning",
+      "email": false,
+      "lockdown": false,
+      "name": "Tailscale packet filter drops",
+      "explanation": "Tailscale reported repeated packets without a matching filter rule.",
+      "possible_reactions": ["Review the service log and access policy."]
+    }
+  ]
+}

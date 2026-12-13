@@ -13,6 +13,7 @@ profile lite-nas-litenas-integrity-container flags=(attach_disconnected,mediate_
   capability dac_read_search,
   network inet stream,
   network inet6 stream,
+  signal (receive) set=(term,kill) peer=runc,
 
   # AIDE x_include helpers vary by host package set; keep standard tools confined
   # without maintaining a per-command allowlist.

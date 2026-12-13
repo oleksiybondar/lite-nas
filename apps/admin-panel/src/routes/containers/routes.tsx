@@ -8,4 +8,5 @@ export const containersRoutes: RouteObject[] = [
   { element: <DockerManagerPage view="containers" />, path: "/containers/containers" },
   { element: <DockerManagerPage view="images" />, path: "/containers/images" },
   { element: <DockerManagerPage view="networks" />, path: "/containers/networks" },
+  { element: <DockerManagerPage view="topology" />, path: "/containers/topology" },
 ];

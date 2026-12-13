@@ -10,7 +10,7 @@ export const DockerInventoryList = <Item,>({
   items,
   renderItem,
 }: {
-  view: DockerView;
+  view: Exclude<DockerView, "topology">;
   items: Item[];
   renderItem: (item: Item) => ReactElement;
 }): ReactElement => {

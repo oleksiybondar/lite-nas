@@ -4,19 +4,20 @@ AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 After=apparmor.service docker.service network-online.target nats-server.service systemd-logind.service lite-nas-before-startup.service
 Wants=network-online.target
-Requires=system-lite_nas_session_manager.slice
-After=system-lite_nas_session_manager.slice
+Requires=system-lite_nas_user_facing-session_manager.slice
+After=system-lite_nas_user_facing-session_manager.slice
 
 [Service]
+MemorySwapMax=0
+Slice=system-lite_nas_user_facing-session_manager.slice
 Type=simple
 EnvironmentFile=/etc/lite-nas/session-manager.env
 # The writable application log feeds host logrotate and Log Analysis.
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-session-manager \
-    --cgroup-parent=system-lite_nas_session_manager.slice \
-    --memory=8m \
-    --memory-swap=24m \
+    --cgroup-parent=system-lite_nas_user_facing-session_manager.slice \
+    --memory=53m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

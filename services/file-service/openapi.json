@@ -606,7 +606,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["path", "kind"],
+                  "required": ["path", "kind", "ownedByCaller"],
                   "properties": {
                     "path": {
                       "type": "string"
@@ -614,6 +614,10 @@
                     "kind": {
                       "type": "string",
                       "enum": ["file", "directory"]
+                    },
+                    "ownedByCaller": {
+                      "type": "boolean",
+                      "description": "Whether the resolved Unix caller owns this path."
                     }
                   }
                 }
@@ -635,6 +639,29 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAuthorizedRegularFile",
+        "tags": ["File operations"],
+        "summary": "Delete one authorized regular file",
+        "description": "Applies File Service RBAC and Unix permissions. Directories, symbolic links, and paths that resolve to another location are rejected.",
+        "parameters": [
+          { "$ref": "#/components/parameters/absolutePath" },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Require that the file belongs to the resolved Unix caller.",
+            "schema": { "type": "string", "enum": ["caller"] }
+          }
+        ],
+        "responses": {
+          "204": { "description": "File deleted." },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "File could not be deleted." }
         }
       }
     },

@@ -9,12 +9,15 @@ import logging
 import os
 import pathlib
 import posixpath
+import re
 import signal
 import socket
 import ssl
 import sys
 
 import nats
+
+from ai_input import decode_model_input, safe_ai_encoding
 
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 MAX_TEXT_REQUEST_BYTES = 4 * 1024 * 1024
@@ -98,17 +101,20 @@ def read_messaging_config(service: str) -> tuple[str, ssl.SSLContext]:
 
 async def read_caption_source(server, request: dict) -> bytes:
     """Consume one grant-scoped source in bounded chunks without retaining it across requests."""
-    path = request.get("path")
-    grant = request.get("grant")
+    if set(request) != {"path", "grant"}:
+        raise ValueError("invalid caption source")
+    path = request["path"]
+    grant = request["grant"]
     if (
-        not isinstance(path, str)
+        not safe_ai_encoding(path)
+        or any(char in path for char in "\r\n\t")
         or not path.startswith("/")
         or path.startswith("//")
-        or len(path) > 4096
+        or len(path.encode("utf-8")) > 4096
         or posixpath.normpath(path) != path
         or "\x00" in path
         or not isinstance(grant, str)
-        or len(grant) != 43
+        or re.fullmatch(r"[A-Za-z0-9_-]{43}", grant) is None
     ):
         raise ValueError("invalid caption source")
     image = bytearray()
@@ -180,8 +186,8 @@ async def caption_service() -> None:
         operation = ""
         inference_started = False
         try:
-            request = json.loads(message.data)
             operation = message.subject.rsplit(".", 1)[-1]
+            request = decode_model_input(message.data, 32 * 1024)
             if operation == "caption":
                 if not configured or processor is None or model is None:
                     raise RuntimeError("caption model is disabled")
@@ -198,7 +204,7 @@ async def caption_service() -> None:
                 inference_started = True
                 caption = await asyncio.to_thread(infer_caption)
                 response = {"caption": caption}
-            elif operation == "status":
+            elif operation == "status" and not request:
                 marker = os.path.join(model_dir, ".lite-nas-revision")
                 version = (
                     pathlib.Path(marker).read_text(encoding="utf-8")[:64].strip()
@@ -211,14 +217,14 @@ async def caption_service() -> None:
                     "version": version,
                     "processes": 1,
                 }
-            elif operation == "reload":
+            elif operation == "reload" and not request:
                 if not configured:
                     raise RuntimeError("caption model is disabled")
                 processor, model = await asyncio.to_thread(load_model)
                 response = {
                     "ready": True,
                     "configured": True,
-                    "version": request.get("version", ""),
+                    "version": "",
                     "processes": 1,
                 }
             else:
@@ -228,16 +234,16 @@ async def caption_service() -> None:
                 response = {"caption": "", "grant_rejected": True}
                 logging.warning("security_audit event=caption_grant_rejected")
             else:
-                response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+                response = {"error": "model request failed", "_rpc_error": True}
                 fatal = inference_started
                 if inference_started:
                     logging.warning("caption RPC failed during inference")
                 else:
                     logging.warning("security_audit event=invalid_caption_request")
-        except Exception as error:
-            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        except Exception:
+            response = {"error": "model request failed", "_rpc_error": True}
             fatal = operation == "caption" and configured
-            logging.exception("caption RPC failed")
+            logging.error("caption RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:
@@ -293,12 +299,12 @@ async def vector_service() -> None:
         inference_started = False
         try:
             operation = message.subject.rsplit(".", 1)[-1]
+            request = decode_model_input(
+                message.data, MAX_TEXT_REQUEST_BYTES if operation == "embed" else 1024
+            )
             if operation == "embed":
                 if not configured or loaded is None:
                     raise RuntimeError("vector model is disabled")
-                if len(message.data) > MAX_TEXT_REQUEST_BYTES:
-                    raise ValueError("embedding request is too large")
-                request = json.loads(message.data)
                 texts = embed_text.validate_request(request, model_name)
                 async with model_lock:
                     inference_started = True
@@ -307,7 +313,7 @@ async def vector_service() -> None:
                             embed_text.embed, texts, model_name, loaded
                         )
                     }
-            elif operation == "status":
+            elif operation == "status" and not request:
                 model_root = pathlib.Path("/usr/local/lib/lite-nas/moments") / (
                     "embeddinggemma-model" if model_name == "embeddinggemma" else "e5-model"
                 )
@@ -326,7 +332,7 @@ async def vector_service() -> None:
                     "upgrade_status": upgrade_status,
                     "upgrade_error": upgrade_error,
                 }
-            elif operation == "reload":
+            elif operation == "reload" and not request:
                 if not configured:
                     raise RuntimeError("vector model is disabled")
                 async with model_lock:
@@ -343,11 +349,9 @@ async def vector_service() -> None:
                     "version": version,
                     "processes": 1,
                 }
-            elif operation == "upgrade":
+            elif operation == "upgrade" and not request:
                 if not configured or loaded is None:
                     raise RuntimeError("vector model is disabled")
-                if len(message.data) > 1024 or json.loads(message.data) != {}:
-                    raise ValueError("model upgrade request must be an empty object")
                 if upgrade_status != "upgrading":
                     upgrade_status = "upgrading"
                     upgrade_error = ""
@@ -370,17 +374,17 @@ async def vector_service() -> None:
                 }
             else:
                 raise ValueError("unknown vector operation")
-        except ValueError as error:
-            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        except ValueError:
+            response = {"error": "model request failed", "_rpc_error": True}
             fatal = inference_started
             if inference_started:
                 logging.warning("vector RPC failed during inference")
             else:
                 logging.warning("security_audit event=invalid_vector_request")
-        except Exception as error:
-            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        except Exception:
+            response = {"error": "model request failed", "_rpc_error": True}
             fatal = operation == "embed" and configured
-            logging.exception("vector RPC failed")
+            logging.error("vector RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:

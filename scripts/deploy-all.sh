@@ -1109,6 +1109,10 @@ chmod 0700 /etc/lite-nas/before-startup.sh
 if [ "$should_start" = "1" ] && deploy.hasUsableSystemd; then
 	systemctl daemon-reload
 	systemctl enable --now lite-nas-before-startup.service
+	if [ "$should_bootstrap" -eq 1 ]; then
+		deploy.enableAndRefreshService zfs-arc-limits.service
+		deploy.enableAndRefreshService lite-nas-zram-manager.service
+	fi
 fi
 
 log.pushTask "Preparing missing local system-test users"
@@ -1337,6 +1341,12 @@ if [ "$deploy_sharing" = 1 ]; then
 	log.popTask
 else
 	log.info "Sharing deployment skipped. Use --init-sharing for a fresh local setup or specify both share roots."
+fi
+
+if deploy.hasUsableSystemd; then
+	tunnel_flags=()
+	if [ "$should_start" = 0 ]; then tunnel_flags+=(--no-restart); fi
+	deploy.liteNAS.deployOptionalTunnels "${tunnel_flags[@]}"
 fi
 
 log.info "LiteNAS local deployment completed."

@@ -1,13 +1,14 @@
 [Unit]
 Description=LiteNAS Moments service
-After=network-online.target docker.service nats-server.service lite-nas-before-startup.service lite-nas-moments-media-processor.service lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
+After=network-online.target docker.service nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
-Wants=lite-nas-moments-media-processor.service lite-nas-moments-captions.service lite-nas-moments-vectors.service lite-nas-moments-translate.service
 Requires=docker.service nats-server.service lite-nas-before-startup.service
-Requires=system-lite_nas_moments.slice
-After=system-lite_nas_moments.slice
+Requires=system-lite_nas_user_facing-moments.slice
+After=system-lite_nas_user_facing-moments.slice
 
 [Service]
+MemorySwapMax=0
+Slice=system-lite_nas_user_facing-moments.slice
 Type=simple
 # Docker launcher uses the host daemon; --user below runs Moments as the service UID.
 User=root
@@ -21,9 +22,8 @@ ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-moments \
-    --cgroup-parent=system-lite_nas_moments.slice \
-    --memory=92m \
-    --memory-swap=276m \
+    --cgroup-parent=system-lite_nas_user_facing-moments.slice \
+    --memory=247m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

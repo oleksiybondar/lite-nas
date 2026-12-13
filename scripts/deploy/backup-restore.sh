@@ -14,7 +14,8 @@ deploy.backupRestore.requireTools() {
 
 deploy.backupRestore.deploy() {
 	local binary="$1" should_start="${2:-1}" archive="${3:-}"
-	local name=backup-restore image=lite-nas/backup-restore:local
+	local name=backup-restore image
+	image="lite-nas/backup-restore:$(packageVersion.serviceImageTag)" || return 1
 	local unit=lite-nas-backup-restore.service profile=lite-nas-backup-restore-container
 	local source_etc="$LITE_NAS_REPO_ROOT/configs/etc"
 	local legacy_profile=/usr/libexec/lite-nas/backup-restore
@@ -43,8 +44,8 @@ deploy.backupRestore.deploy() {
 		log.error "Invalid host root UID or primary GID for backup and restore."
 		return 1
 	fi
-	printf 'BACKUP_RESTORE_UID=%s\nBACKUP_RESTORE_GID=%s\nBACKUP_RESTORE_IMAGE=%s\n' "$uid" "$gid" "$image" |
-		install -D -o root -g root -m 0600 /dev/stdin /etc/lite-nas/backup-restore.env || return 1
+	deploy.installGeneratedFile /etc/lite-nas/backup-restore.env 0600 \
+		printf 'BACKUP_RESTORE_UID=%s\nBACKUP_RESTORE_GID=%s\nBACKUP_RESTORE_IMAGE=%s\n' "$uid" "$gid" "$image" || return 1
 	deploy.containerizedGoService.prepareLogTarget root root /var/log/lite-nas /var/log/lite-nas/backup-restore.log || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn \
 		"$source_etc/lite-nas/log-analysis/rules.d/$name.json" || return 1

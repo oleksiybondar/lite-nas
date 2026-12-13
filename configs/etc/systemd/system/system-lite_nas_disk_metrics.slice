@@ -4,6 +4,6 @@ Description=LiteNAS disk-metrics container resource controls
 [Slice]
 CPUWeight=25
 CPUQuota=20%
-MemoryHigh=27M
+MemoryHigh=24M
 MemoryMax=29M
-MemorySwapMax=48M
+MemorySwapMax=6M

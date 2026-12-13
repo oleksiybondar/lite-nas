@@ -10,11 +10,17 @@ profile lite-nas-nats flags=(attach_disconnected,mediate_deleted) {
   network inet stream,
   network inet6 stream,
   network unix stream,
+  # Docker delivers shutdown signals and the broker's reload via runc.
+  signal (receive) set=(term,kill,hup) peer=runc,
+
   /proc/1/{mountinfo,stat} r,
+  owner /proc/[0-9]*/cgroup r,
+  /proc/sys/net/core/somaxconn r,
   /sys/fs/cgroup/cpu.max r,
   /usr/sbin/nats-server ix,
   /etc/nats-server.conf r,
   /etc/nats-server/{service,jetstream,authorization,tls,logging}.conf r,
+  /etc/nats-server/accounts/{accounts,operational,security,ai}.conf r,
   /etc/nats-server/certificates/{server.crt,server.key,root-ca.crt} r,
   /var/log/ r,
   /var/log/*.log rw,

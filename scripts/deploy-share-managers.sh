@@ -20,7 +20,7 @@ Options:
   --build                     Build manager binaries before installing.
   --image-archives PATH       Load samba-image.tar and nfs-image.tar from PATH.
   --artifacts PATH            Use a build-all output directory.
-  --nats-authorization PATH   Install a reviewed NATS authorization file.
+  --nats-authorization PATH   Install a reviewed authorization fragment for the current NATS configuration.
   --update-gateway            Deploy Web Gateway and the admin panel from --artifacts.
   --no-start                  Install files and images without restarting services.
   -h, --help                  Show this help.
@@ -192,7 +192,7 @@ install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-shar
 for protocol in samba nfs; do
 	manager="$protocol-manager"
 	account="lite-nas-$manager"
-	image="lite-nas/$protocol:local"
+	image="lite-nas/$protocol:$(packageVersion.serviceImageTag)"
 	unit="lite-nas-$protocol.service"
 	slice="system-lite-nas-$protocol.slice"
 	profile="usr.libexec.lite-nas.$protocol-container"

@@ -72,9 +72,9 @@ the host's existing authorization rules and add the two manager identities
 and the six Web Gateway publish permissions. Omit the option if the live
 configuration already has the required rules.
 
-The deployment builds `lite-nas/samba:local` and `lite-nas/nfs:local`,
-installs their units, and prepares their host accounts, TLS credentials,
-logs, and configuration. Omit `--update-gateway` if the gateway and admin
+The deployment builds `lite-nas/samba` and `lite-nas/nfs` with the
+Debian-derived image tag, installs their units, and prepares their host
+accounts, TLS credentials, logs, and configuration. Omit `--update-gateway` if the gateway and admin
 panel are already current.
 
 Each protocol runs one container containing the server and its Go manager.

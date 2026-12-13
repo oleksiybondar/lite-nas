@@ -9,6 +9,7 @@ import (
 
 	momentscontract "lite-nas/shared/contracts/moments"
 	"lite-nas/shared/fileaccess"
+	"lite-nas/shared/messaging"
 )
 
 // processedSourceMetadata asks the dedicated processor to inspect one granted file.
@@ -23,7 +24,13 @@ func (m *scanManager) processedSourceMetadata(ctx context.Context, grant, path s
 	var result sourceMetadata
 	if err := requestModelService(ctx, m.places.messaging, momentscontract.MediaProcessRPCSubject,
 		momentscontract.MediaProcessRequest{Path: path, Grant: grant}, &result, 90*time.Second); err != nil {
-		return sourceMetadata{}, err
+		if errors.Is(err, messaging.ErrDecodeFailed) || errors.Is(err, errInvalidAIReply) {
+			return sourceMetadata{}, errInvalidAIReply
+		}
+		if errors.Is(err, errAuxiliaryServiceDisabled) || ctx.Err() != nil {
+			return sourceMetadata{}, err
+		}
+		return sourceMetadata{}, errors.New("Moments media processor request failed")
 	}
 	if result.Path != path {
 		return sourceMetadata{}, errors.New("media processor returned a different source")

@@ -53,16 +53,26 @@ type CreateRequest struct {
 	Interactive   bool          `json:"interactive"`
 }
 
+// NetworkAttachment describes one container endpoint, or an image's distinct observed endpoint.
+type NetworkAttachment struct {
+	NetworkID string `json:"network_id"`
+	Name      string `json:"name"`
+	IPv4      string `json:"ipv4,omitempty"`
+	IPv6      string `json:"ipv6,omitempty"`
+}
+
 // Container describes a running or stopped Docker container.
 type Container struct {
-	ID        string          `json:"id"`
-	Names     []string        `json:"names"`
-	Image     string          `json:"image"`
-	ImageID   string          `json:"image_id"`
-	State     string          `json:"state"`
-	Status    string          `json:"status"`
-	IsLiteNAS bool            `json:"is_lite_nas"`
-	Usage     *ContainerUsage `json:"usage,omitempty"`
+	ID          string              `json:"id"`
+	Names       []string            `json:"names"`
+	Image       string              `json:"image"`
+	ImageID     string              `json:"image_id"`
+	State       string              `json:"state"`
+	Status      string              `json:"status"`
+	IsLiteNAS   bool                `json:"is_lite_nas"`
+	Usage       *ContainerUsage     `json:"usage,omitempty"`
+	Networks    []NetworkAttachment `json:"networks,omitempty"`
+	NetworkMode string              `json:"network_mode,omitempty"`
 }
 
 // ContainerUsage holds measured cgroup resource usage. Missing counters are omitted.
@@ -74,11 +84,12 @@ type ContainerUsage struct {
 
 // Image describes an image, including untagged and intermediate images.
 type Image struct {
-	ID        string   `json:"id"`
-	RepoTags  []string `json:"repo_tags"`
-	Size      int64    `json:"size"`
-	InUse     bool     `json:"in_use"`
-	IsLiteNAS bool     `json:"is_lite_nas"`
+	ID        string              `json:"id"`
+	RepoTags  []string            `json:"repo_tags"`
+	Size      int64               `json:"size"`
+	InUse     bool                `json:"in_use"`
+	IsLiteNAS bool                `json:"is_lite_nas"`
+	Networks  []NetworkAttachment `json:"networks,omitempty"`
 }
 
 // ContainersResponse carries the complete container inventory.
@@ -98,16 +109,26 @@ type ActionResponse struct {
 
 // Network describes a Docker network and its configured address ranges.
 type Network struct {
-	ID        string   `json:"id"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Driver        string   `json:"driver"`
+	Scope         string   `json:"scope"`
+	Subnets       []string `json:"subnets"`
+	Internal      bool     `json:"internal"`
+	Gateways      []string `json:"gateways,omitempty"`
+	HostInterface string   `json:"host_interface,omitempty"`
+	IsLiteNAS     bool     `json:"is_lite_nas"`
+}
+
+// HostInterface identifies a physical interface, a Docker bridge or a configured Docker parent.
+type HostInterface struct {
 	Name      string   `json:"name"`
-	Driver    string   `json:"driver"`
-	Scope     string   `json:"scope"`
-	Subnets   []string `json:"subnets"`
-	Internal  bool     `json:"internal"`
-	IsLiteNAS bool     `json:"is_lite_nas"`
+	Addresses []string `json:"addresses,omitempty"`
+	Master    string   `json:"master,omitempty"`
 }
 
 // NetworksResponse carries all networks visible to the Docker daemon.
 type NetworksResponse struct {
-	Networks []Network `json:"networks"`
+	Networks       []Network       `json:"networks"`
+	HostInterfaces []HostInterface `json:"host_interfaces,omitempty"`
 }

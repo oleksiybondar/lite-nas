@@ -23,7 +23,7 @@ readonly LITE_NAS_SENSOR_MONITOR_UDEV_RULE_TARGET="${LITE_NAS_SENSOR_MONITOR_UDE
 readonly LITE_NAS_SENSOR_MONITOR_LOG_DIR="${LITE_NAS_SENSOR_MONITOR_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_SENSOR_MONITOR_LOG_FILE="${LITE_NAS_SENSOR_MONITOR_LOG_FILE:-$LITE_NAS_SENSOR_MONITOR_LOG_DIR/sensor-monitor.log}"
 readonly LITE_NAS_SENSOR_MONITOR_ENV_FILE="${LITE_NAS_SENSOR_MONITOR_ENV_FILE:-/etc/lite-nas/sensor-monitor.env}"
-readonly LITE_NAS_SENSOR_MONITOR_IMAGE="${LITE_NAS_SENSOR_MONITOR_IMAGE:-lite-nas/sensor-monitor:local}"
+readonly LITE_NAS_SENSOR_MONITOR_IMAGE="${LITE_NAS_SENSOR_MONITOR_IMAGE:-lite-nas/sensor-monitor:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_SENSOR_MONITOR_PROFILE="usr.libexec.lite-nas.sensor-monitor"
 
 deploy.sensorMonitor.usage() {

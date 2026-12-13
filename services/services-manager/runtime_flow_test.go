@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	momentscontract "lite-nas/shared/contracts/moments"
 	contract "lite-nas/shared/contracts/servicesmanager"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/testutil/hostcommandtest"
@@ -69,6 +70,7 @@ func TestRegisterBindsAllRPCSubjects(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{
+		momentscontract.AuxiliaryServiceRPCSubject,
 		contract.DisableSubject, contract.EnableSubject, contract.ListSubject, contract.RestartSubject,
 		contract.StartSubject, contract.StopSubject, contract.WatchdogGetSubject, contract.WatchdogUpdateSubject,
 	}
@@ -148,5 +150,23 @@ func TestMergeServiceFilesRejectsMalformedRow(t *testing.T) {
 	_, err := mergeServiceFiles(nil, []byte("bad-unit disabled\n"))
 	if err == nil {
 		t.Fatal("malformed unit file accepted")
+	}
+}
+
+func TestMomentsAuxiliaryActionRejectsOtherServices(t *testing.T) {
+	m, _ := newTestManager(t, []string{"admin"})
+	for _, payload := range []string{
+		`{"unit":"lite-nas-auth.service","action":"stop"}`,
+		`{"unit":"lite-nas-moments.service","action":"stop"}`,
+		`{"unit":"lite-nas-moments-vectors.service","action":"enable"}`,
+	} {
+		t.Run(payload, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err := m.momentsAuxiliaryAction(ctx, messaging.Envelope{Payload: []byte(payload)})
+			if err == nil || err.Error() != "invalid Moments auxiliary service action" {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }

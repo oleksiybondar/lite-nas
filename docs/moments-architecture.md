@@ -28,10 +28,8 @@ uploaded covers, and on-demand media rescans.
   [backend API guide](../services/moments/README.md) documents its contract.
 - The Go Moments API and media processor run in separate confined containers
   built from an internal Ubuntu 26.04 Go runtime image. Caption, vector, and
-  translation services use Python model images; host model files remain at
-  their existing paths and are mounted read-only. The Debian package embeds
-  one compressed archive with the five versioned service images and their
-  shared base layers.
+  translation services use Python model images and run inference on host-local
+  model weights.
   The media processor has its own systemd unit, which requires AppArmor and
   confines the host Docker launcher to local sockets without Linux capabilities.
   The [local model guide](moments-models.md) covers their installation,
@@ -42,6 +40,17 @@ uploaded covers, and on-demand media rescans.
   its one-file operation. The shared Go `filetransfer` package owns bounded
   chunk sizing and metadata-first reads for Go callers; the caption worker
   follows the same contract in Python.
+
+## Docker network isolation
+
+Browser traffic reaches Moments through Nginx. The optional Cloudflare
+Tunnel and Tailscale containers use their own ingress bridges. The Moments API
+and its existing backend listeners remain on the host network.
+
+The dedicated `lite-nas-ai` bridge remains isolated and its broker grants no
+application subjects. Offline Moments workers currently use the loopback
+broker. The [network access documentation](docker.md#network-access-paths)
+describes the separate ingress and broker paths.
 
 ## Gallery
 

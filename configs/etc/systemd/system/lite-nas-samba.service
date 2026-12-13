@@ -6,6 +6,7 @@ After=docker.service lite-nas-share-sources@samba.service network-online.target 
 Wants=network-online.target lite-nas-samba-manager.service
 
 [Service]
+MemorySwapMax=0
 Type=simple
 Slice=system-lite-nas-samba.slice
 EnvironmentFile=/etc/lite-nas/samba-manager.env
@@ -32,8 +33,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-samba \
     --pids-limit=128 \
-    --memory=64m \
-    --memory-swap=128m \
+    --memory=71m \
     --log-driver=none \
     --env SHARE_MANAGER_UID \
     --env SHARE_MANAGER_GID \

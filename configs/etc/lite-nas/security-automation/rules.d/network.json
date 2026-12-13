@@ -33,7 +33,7 @@
       "id": "network_scan_sequence",
       "name": "Horizontal then vertical scan",
       "description": "Horizontal and vertical blocked TCP scans from one source IP within ten minutes.",
-      "explanation": "After a horizontal scan and then a vertical port scan from the same IP, automatically deny all inbound traffic from that IP on verified physical interfaces for 30 minutes. Manual UFW, on each physical interface: apply `sudo ufw insert 1 deny in on IFACE from SOURCE_IP to any comment 'manual-scan-block'`; remove `sudo ufw delete deny in on IFACE from SOURCE_IP to any comment 'manual-scan-block'`. Replace IFACE and SOURCE_IP, and remove only the matching manual rule. These commands do not remove an automation-owned incident rule.",
+      "explanation": "After a horizontal scan and then a vertical port scan from the same IP, automatically deny inbound TCP traffic from that IP on verified physical interfaces for 30 minutes. Tailscale SSH stays available over its Docker bridge, and the UDP transport remains outside the deny. Manual UFW, on each physical interface: apply `sudo ufw insert 1 deny in on IFACE proto tcp from SOURCE_IP to any port 1:65535 comment 'manual-scan-block'`; remove `sudo ufw delete deny in on IFACE proto tcp from SOURCE_IP to any port 1:65535 comment 'manual-scan-block'`. Replace IFACE and SOURCE_IP, and remove only the matching manual rule. These commands do not remove an automation-owned incident rule.",
       "enabled": true,
       "fsm": {
         "type": "sequence",

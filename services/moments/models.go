@@ -132,9 +132,9 @@ func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 	defer places.modelMu.Unlock()
 	if places.messaging != nil {
 		return []aiModelStatus{
-			places.remoteModelStatus(ctx, "blip", "BLIP image captions", "moments.captions.rpc.status", places.captionScript != "", ""),
-			places.remoteModelStatus(ctx, "embedding", "Text embeddings", "moments.vectors.rpc.status", places.embeddingScript != "", places.embeddingModel),
-			places.remoteModelStatus(ctx, "translate", "OPUS translations", "moments.translate.rpc.status", true, "opus-mt"),
+			places.remoteModelStatus(ctx, "blip", "BLIP image captions", "moments.captions.rpc.status", places.captionScript != "" && places.permitsModel("CAPTION"), ""),
+			places.remoteModelStatus(ctx, "embedding", "Text embeddings", "moments.vectors.rpc.status", places.embeddingScript != "" && places.permitsModel("VECTOR"), places.embeddingModel),
+			places.remoteModelStatus(ctx, "translate", "OPUS translations", "moments.translate.rpc.status", places.permitsModel("TRANSLATION"), "opus-mt"),
 		}
 	}
 	return []aiModelStatus{places.captionStatus(), places.embeddingStatus()}
@@ -187,7 +187,7 @@ func (places *cityIndex) upgradeModel(ctx context.Context, id string) (aiModelSt
 	if id != "embedding" {
 		return aiModelStatus{}, errors.New("only ONNX embedding models support upstream upgrades")
 	}
-	if places.embeddingScript == "" {
+	if places.embeddingScript == "" || !places.permitsModel("VECTOR") {
 		return aiModelStatus{}, errors.New("embedding model is disabled")
 	}
 	var response struct {
@@ -214,7 +214,7 @@ func (places *cityIndex) upgradeModel(ctx context.Context, id string) (aiModelSt
 
 // captionStatus reports BLIP's process, configured state, and pinned revision.
 func (places *cityIndex) captionStatus() aiModelStatus {
-	status := aiModelStatus{ID: "blip", Name: "BLIP image captions", Configured: places.captionScript != "", ReloadSupported: places.captionScript != ""}
+	status := aiModelStatus{ID: "blip", Name: "BLIP image captions", Configured: places.captionScript != "" && places.permitsModel("CAPTION"), ReloadSupported: places.captionScript != "" && places.permitsModel("CAPTION")}
 	status.Version = markerRevision("/usr/local/lib/lite-nas/moments/blip-model/.lite-nas-revision")
 	if places.captionWorker != nil && !places.captionWorker.failed && processIsAlive(places.captionWorker.command) {
 		status.Processes = 1
@@ -235,7 +235,7 @@ func (places *cityIndex) captionStatus() aiModelStatus {
 
 // embeddingStatus reports the configured vector model's process and revision.
 func (places *cityIndex) embeddingStatus() aiModelStatus {
-	status := aiModelStatus{ID: "embedding", Name: "Text embeddings", Configured: places.embeddingScript != "", ReloadSupported: places.embeddingScript != ""}
+	status := aiModelStatus{ID: "embedding", Name: "Text embeddings", Configured: places.embeddingScript != "" && places.permitsModel("VECTOR"), ReloadSupported: places.embeddingScript != "" && places.permitsModel("VECTOR")}
 	status.Variant = places.embeddingModel
 	modelDirectory := "/usr/local/lib/lite-nas/moments/e5-model"
 	if places.embeddingModel == "embeddinggemma" {
@@ -293,7 +293,7 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 		case "blip":
 			places.captionMu.Lock()
 			defer places.captionMu.Unlock()
-			subject, name, configured = "moments.captions.rpc.reload", "BLIP image captions", places.captionScript != ""
+			subject, name, configured = "moments.captions.rpc.reload", "BLIP image captions", places.captionScript != "" && places.permitsModel("CAPTION")
 		case "embedding":
 			places.embeddingMu.Lock()
 			defer places.embeddingMu.Unlock()
@@ -301,7 +301,7 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 				places.embeddingWorker.mu.Lock()
 				defer places.embeddingWorker.mu.Unlock()
 			}
-			subject, name, variant, configured = "moments.vectors.rpc.reload", "Text embeddings", places.embeddingModel, places.embeddingScript != ""
+			subject, name, variant, configured = "moments.vectors.rpc.reload", "Text embeddings", places.embeddingModel, places.embeddingScript != "" && places.permitsModel("VECTOR")
 		default:
 			return aiModelStatus{}, errors.New("unknown model")
 		}

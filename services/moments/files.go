@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -24,8 +25,9 @@ type fileServiceClient struct {
 
 // sourceStat is the File Service-authorized source identity and kind.
 type sourceStat struct {
-	Path string `json:"path"`
-	Kind string `json:"kind"`
+	Path          string `json:"path"`
+	Kind          string `json:"kind"`
+	OwnedByCaller bool   `json:"ownedByCaller"`
 }
 
 // sourceLocation is the validated GPS pair supplied by File Service.
@@ -88,6 +90,11 @@ func (c fileServiceClient) grantMetadata(ctx context.Context, grant, path string
 
 // requestWithScheme keeps source path validation shared by user and job reads.
 func (c fileServiceClient) requestWithScheme(ctx context.Context, scheme, token, route, path, query string) (*http.Response, error) {
+	return c.requestSource(ctx, http.MethodGet, scheme, token, route, path, query)
+}
+
+// requestSource sends only validated paths to the configured File Service.
+func (c fileServiceClient) requestSource(ctx context.Context, method, scheme, token, route, path, query string) (*http.Response, error) {
 	if token == "" || len(token) > 8192 || strings.ContainsAny(token, "\r\n") {
 		return nil, huma.Error401Unauthorized("invalid access token")
 	}
@@ -100,7 +107,7 @@ func (c fileServiceClient) requestWithScheme(ctx context.Context, scheme, token,
 	}
 	base.Path = route + path
 	base.RawQuery = query
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, method, base.String(), nil)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("File Service request failed")
 	}
@@ -207,7 +214,7 @@ func (c fileServiceClient) metadata(ctx context.Context, token, path string) (so
 
 // validateSourceMetadata rejects malformed source identity and derived fields.
 func validateSourceMetadata(info sourceMetadata) (sourceMetadata, error) {
-	if info.Path == "" || fileaccess.ValidateHostPath(info.Path) != nil {
+	if fileaccess.ValidateHostPath(info.Path) != nil || !safeAITextEncoding(info.Path) {
 		return sourceMetadata{}, errors.New("File Service returned a different source")
 	}
 	switch info.MediaType {
@@ -219,9 +226,18 @@ func validateSourceMetadata(info sourceMetadata) (sourceMetadata, error) {
 		info.Height != nil && (*info.Height < 1 || *info.Height > 100000) {
 		return sourceMetadata{}, errors.New("File Service returned invalid dimensions")
 	}
-	if info.Location != nil && (info.Location.Latitude < -90 || info.Location.Latitude > 90 ||
+	if info.Location != nil && (math.IsNaN(info.Location.Latitude) || math.IsNaN(info.Location.Longitude) ||
+		info.Location.Latitude < -90 || info.Location.Latitude > 90 ||
 		info.Location.Longitude < -180 || info.Location.Longitude > 180) {
 		return sourceMetadata{}, errors.New("File Service returned invalid GPS coordinates")
+	}
+	if len(info.Tags) > 512 {
+		return sourceMetadata{}, errors.New("media processor returned too many tags")
+	}
+	for _, tag := range info.Tags {
+		if !validAIText(tag.Category, 64) || !validAIText(tag.Value, 256) {
+			return sourceMetadata{}, errors.New("media processor returned an invalid tag")
+		}
 	}
 	return info, nil
 }

@@ -3,6 +3,23 @@
 LiteNAS installs a security baseline, but host hardware, network exposure, and
 administrator policy still require review after installation.
 
+## Verify Network and Memory Services
+
+Fresh deployments install the Cloudflare Tunnel and Tailscale units disabled.
+If you configure and start either tunnel, check its systemd unit and bridge
+rules. Verify that Cloudflare serves
+the approved web origins and that the tailnet can reach only the intended
+SSH, HTTPS, SMB, and NFS services. Check access from both the LAN and the
+tailnet because the same host service can have different exposure on each
+path. See [Docker network access paths](docker.md#network-access-paths) for
+deployment settings, ports, and enrollment.
+
+After Deploy All or Debian installation, check the ARC and zram unit status
+with `systemctl status zfs-arc-limits.service lite-nas-zram-manager.service`.
+Use `swapon --show` to verify active swap. The zram unit preserves an existing
+configured zram device. The ARC unit applies limits when the ZFS kernel
+parameters are available.
+
 ## Operator Workflow
 
 1. Verify the installed service, firewall, AppArmor, USBGuard, AIDE, and log

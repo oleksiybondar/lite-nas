@@ -8,6 +8,7 @@ After=system-lite_nas_moments_media_processor.slice
 AssertSecurity=apparmor
 
 [Service]
+MemorySwapMax=0
 Type=simple
 # Docker launcher uses the host daemon; --user below runs the processor without root.
 User=root
@@ -21,8 +22,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-moments-media-processor \
     --cgroup-parent=system-lite_nas_moments_media_processor.slice \
-    --memory=24m \
-    --memory-swap=280m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

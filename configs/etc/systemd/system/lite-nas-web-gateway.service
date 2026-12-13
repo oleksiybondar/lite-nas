@@ -4,10 +4,12 @@ AssertSecurity=apparmor
 After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
 Wants=network-online.target
 Requires=docker.service nats-server.service lite-nas-before-startup.service
-Requires=system-lite_nas_web_gateway.slice
-After=system-lite_nas_web_gateway.slice
+Requires=system-lite_nas_user_facing-web_gateway.slice
+After=system-lite_nas_user_facing-web_gateway.slice
 
 [Service]
+MemorySwapMax=0
+Slice=system-lite_nas_user_facing-web_gateway.slice
 # The application appends to its dedicated host log.
 Type=simple
 CapabilityBoundingSet=
@@ -15,9 +17,8 @@ EnvironmentFile=/etc/lite-nas/web-gateway.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-web-gateway \
-    --cgroup-parent=system-lite_nas_web_gateway.slice \
-    --memory=32m \
-    --memory-swap=96m \
+    --cgroup-parent=system-lite_nas_user_facing-web_gateway.slice \
+    --memory=124m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

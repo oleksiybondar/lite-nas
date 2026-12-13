@@ -21,6 +21,7 @@ import { DockerCreateDialog } from "./DockerCreateDialog";
 import { DockerImageList } from "./DockerImageList";
 import { useDockerManager } from "./DockerManagerContext";
 import { DockerNetworkList } from "./DockerNetworkList";
+import { DockerTopology } from "./DockerTopology";
 import type { DockerView } from "./schemas";
 
 /** The authorized Docker inventory container and its local controls. */
@@ -36,7 +37,7 @@ export const DockerManagerWorkspace = ({ view }: { view: DockerView }): ReactEle
         </Alert>
       )}
       {loading && <CircularProgress aria-label={getLabel("docker.loading")} />}
-      {errorKey !== "docker.loadFailed" && (
+      {(view === "topology" || errorKey !== "docker.loadFailed") && (
         <Box hidden={loading}>
           <DockerInventoryResults view={view} />
         </Box>
@@ -69,10 +70,38 @@ function DockerInventorySearch(): ReactElement {
   );
 }
 
-/** Keeps search and refresh input behavior with the inventory container. */
-const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement => {
+/** Refreshes the current Docker view, including the read-only topology. */
+function DockerRefreshButton({ showLabel = false }: { showLabel?: boolean }): ReactElement {
   const { getLabel } = useLanguage();
-  const { refresh, loading, busy, prune } = useDockerManager();
+  const { refresh, loading, busy } = useDockerManager();
+  const label = getLabel("docker.refresh");
+  const props = {
+    onClick: () => void refresh(),
+    disabled: loading || busy,
+    "data-testid": "docker-refresh-button",
+  };
+  if (showLabel) {
+    return (
+      <Button {...props} variant="outlined" size="small" startIcon={<RefreshIcon />}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <Tooltip title={label}>
+      <span>
+        <IconButton {...props} aria-label={label}>
+          <RefreshIcon />
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Keeps search and write controls on the Docker inventory pages. */
+function DockerInventoryActions({ view }: { view: Exclude<DockerView, "topology"> }): ReactElement {
+  const { getLabel } = useLanguage();
+  const { loading, busy, prune } = useDockerManager();
   const pruneLabels = {
     containers: "docker.pruneContainers",
     images: "docker.pruneImages",
@@ -88,20 +117,9 @@ const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement =
     if (window.confirm(getLabel(keys[kind]))) void prune(kind);
   };
   return (
-    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+    <>
       <DockerInventorySearch />
-      <Tooltip title={getLabel("docker.refresh")}>
-        <span>
-          <IconButton
-            aria-label={getLabel("docker.refresh")}
-            onClick={() => void refresh()}
-            disabled={loading || busy}
-            data-testid="docker-refresh-button"
-          >
-            <RefreshIcon />
-          </IconButton>
-        </span>
-      </Tooltip>
+      <DockerRefreshButton />
       {view === "containers" && <DockerCreateDialog />}
       <Button
         startIcon={<CleaningServicesIcon />}
@@ -120,14 +138,26 @@ const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement =
           {getLabel("docker.pruneAll")}
         </Button>
       )}
-    </Stack>
+    </>
   );
-};
+}
+
+/** Places the available controls above the chosen Docker view. */
+const DockerInventoryControls = ({ view }: { view: DockerView }): ReactElement => (
+  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+    {view === "topology" ? (
+      <DockerRefreshButton showLabel />
+    ) : (
+      <DockerInventoryActions view={view} />
+    )}
+  </Stack>
+);
 
 /** Selects the searched inventory cards or a matching empty state. */
 const DockerInventoryResults = ({ view }: { view: DockerView }): ReactElement => {
   const { getLabel } = useLanguage();
   const { containers, images, networks, busy, action, search } = useDockerManager();
+  if (view === "topology") return <DockerTopology />;
   const query = search.trim().toLocaleLowerCase();
   const results = { containers, images, networks };
   if (query && results[view].length === 0) {

@@ -42,9 +42,10 @@ environment-specific refinement.
 
 LiteNAS service images include their application code and runtime dependencies.
 Compatible images extend the hardened LiteNAS base; documented exceptions use
-another base. The long-running Docker units start with a read-only container
-root filesystem, dropped capabilities, `no-new-privileges`, and a service
-AppArmor profile. Specific services retain documented host privileges. Logs,
+another base. The long-running Docker units use a read-only container root
+filesystem, a restricted capability set, and a service AppArmor profile.
+Docker applies `no-new-privileges` where the service can run with it. The
+[service-specific exceptions](docker.md) document required privilege transitions. Logs,
 state, model updates, and required host resources use explicit bind mounts;
 these writable mounts remain mutable even when the container root is read-only.
 
@@ -70,6 +71,34 @@ encryption scheme, belongs to the host or underlying storage, not to the
 container image. LiteNAS does not configure BitLocker or LUKS as part of its
 container deployment. An operator must assess and configure encryption for
 the actual host and storage if required.
+
+## Network Access
+
+Cloudflare Tunnel reaches Nginx over its dedicated bridge. The Tailscale
+bridge permits tailnet connections to the host's SSH, HTTPS, SMB, and NFS
+ports. These ingress paths use host-owned nftables rules. Nginx, Samba, and
+NFS listen on the host network, with exposure controlled by their listen
+addresses and host firewall policy.
+
+Tailscale loads default-deny container input, forwarding, and output policy
+from image-backed files at startup. The daemon retains `NET_ADMIN`, `NET_RAW`,
+and access to `/dev/net/tun` for tunnel operation. Its host-side bridge policy
+is enforced outside the container. Cloudflared runs without Linux capabilities
+and relies on its host-side bridge policy.
+
+The target is workload-specific default-deny inbound and outbound traffic
+with explicit network and port allowlists. The rules must be enforced at the
+network namespace or by the host. A read-only Docker image alone cannot apply
+an independent policy to a host-networked service. Enforcement today includes
+the shipped host-side tunnel rules and the Tailscale container rules. The isolated NATS role bridges,
+mTLS identities, and subject policies provide separate controls. Existing
+host-networked clients retain their loopback dependencies until migration.
+On those containers, host firewall rules and service listener policy govern
+IP reachability. Mounted host resources and the rsyslog Unix socket depend on
+mount and Unix access controls.
+
+See [Docker network access paths](docker.md#network-access-paths) for the
+deployed bridges and service paths.
 
 ## Defense-in-Depth and Authorization
 

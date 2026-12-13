@@ -55,3 +55,7 @@ unix (create, connect, send, getattr, getopt, setopt) type=dgram,
 /var/log/lite-nas/resources-monitor.log r,
 /var/log/lite-nas/security-automation.log r,
 /var/log/lite-nas/operational-safety-automation.log r,
+
+/var/log/lite-nas/cloudflared-docker.log r,
+/var/log/lite-nas/tailscaled.log r,
+/var/log/lite-nas/postgresql-docker.log r,

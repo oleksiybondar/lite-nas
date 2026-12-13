@@ -21,7 +21,7 @@ import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import { Gallery } from "./Gallery";
 import { GalleryEditorDialog } from "./GalleryEditorDialog";
@@ -32,6 +32,7 @@ import {
   addCollectionDirectory,
   changeCollectionFile,
   createGallery,
+  deleteAlbumFile,
   galleryFiles,
   getGallery,
   listGalleries,
@@ -66,6 +67,35 @@ async function loadOwnedCollections(
   return owned;
 }
 
+/** Loads gallery captions and tags, cancelling superseded requests on refresh. */
+function useGalleryMediaDetails(galleryId: string, language: Language) {
+  const [mediaDetails, setMediaDetails] = useState<
+    Map<string, { caption: string | null; tags: { category: string; value: string }[] }>
+  >(new Map());
+  const [captionError, setCaptionError] = useState(false);
+  const pendingRequest = useRef<AbortController>();
+  const refreshMediaDetails = useCallback(() => {
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    setCaptionError(false);
+    void listGalleryMediaDetails(galleryId, language, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setMediaDetails(loaded);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCaptionError(true);
+      });
+  }, [galleryId, language]);
+
+  useEffect(() => {
+    refreshMediaDetails();
+    return () => pendingRequest.current?.abort();
+  }, [refreshMediaDetails]);
+
+  return { mediaDetails, captionError, refreshMediaDetails };
+}
+
 /** Loads authorized originals for an album or explicit collection membership. */
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: gallery source loading and collection actions form one detail screen.
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the owner edit control belongs beside the detail heading.
@@ -94,10 +124,10 @@ export function GalleryDetail({
   const [paths, setPaths] = useState<string[]>([]);
   const [memberPaths, setMemberPaths] = useState<string[]>([]);
   const [collections, setCollections] = useState<GalleryRecord[]>([]);
-  const [mediaDetails, setMediaDetails] = useState<
-    Map<string, { caption: string | null; tags: { category: string; value: string }[] }>
-  >(new Map());
-  const [captionError, setCaptionError] = useState(false);
+  const { mediaDetails, captionError, refreshMediaDetails } = useGalleryMediaDetails(
+    selected.id,
+    language,
+  );
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -147,19 +177,6 @@ export function GalleryDetail({
     return () => controller.abort();
   }, [userId, language]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setCaptionError(false);
-    void listGalleryMediaDetails(selected.id, language, controller.signal)
-      .then((loaded) => {
-        if (!controller.signal.aborted) setMediaDetails(loaded);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCaptionError(true);
-      });
-    return () => controller.abort();
-  }, [selected.id, language]);
-
   const actions = {
     collections,
     canRemove: (path: string): boolean =>
@@ -185,6 +202,20 @@ export function GalleryDetail({
   const userUploadDirectory = albumDirectory
     ? `${albumDirectory.replace(/\/$/, "")}/${userId}`
     : null;
+  const canManageAlbumFile = (path: string): boolean =>
+    albumDirectory !== null &&
+    path.startsWith(`${albumDirectory.replace(/\/$/, "")}/`) &&
+    (owned || galleryUploaderFromPath(path, albumDirectory) === userId);
+  const albumActions = albumDirectory
+    ? {
+        canDelete: canManageAlbumFile,
+        deleteFile: async (path: string): Promise<void> => {
+          await deleteAlbumFile(gallery.id, path);
+          setPaths((current) => current.filter((entry) => entry !== path));
+          refreshMediaDetails();
+        },
+      }
+    : undefined;
   const items = galleryItemsFromPaths(paths.map((path) => fileServicePath("/f", path))).map(
     (item, index) => {
       const uploaderId = albumDirectory
@@ -206,7 +237,7 @@ export function GalleryDetail({
     if (!albumDirectory || !userUploadDirectory) return;
     const uploadedPath = `${userUploadDirectory}/${file.name}`;
     try {
-      if (owned) await scanUploadedMedia(gallery.id, uploadedPath);
+      await scanUploadedMedia(gallery.id, uploadedPath);
     } catch {
       setUploadError(getLabel("moments.gallery.uploadScanFailed").replace("{filename}", file.name));
       return;
@@ -364,11 +395,22 @@ export function GalleryDetail({
         <Gallery
           items={items}
           layout={gallery.wallRenderStrategy}
+          albumActions={albumActions}
           collectionActions={actions}
           maxConcurrent={maxConcurrent}
           imageUiCooldownMs={imageUiCooldownMs}
           carouselMaxPreviews={carouselMaxPreviews}
           carouselPreloadCount={carouselPreloadCount}
+          imageAI={
+            owned || albumDirectory
+              ? {
+                  galleryId: gallery.id,
+                  canManage: (item) =>
+                    owned || canManageAlbumFile(decodeURIComponent(item.url.slice(2))),
+                  onCaptionUpdated: refreshMediaDetails,
+                }
+              : undefined
+          }
         />
       )}
       {owned && (

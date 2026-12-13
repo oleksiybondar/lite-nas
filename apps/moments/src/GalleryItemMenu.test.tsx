@@ -90,3 +90,19 @@ test("a failed collection update reports an error", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "Add to Favorites" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Collection update failed.");
 });
+
+test("album deletion requires confirmation before removing the original", async () => {
+  const deleteFile = vi.fn(async () => undefined);
+  render(
+    <GalleryProvider items={[item]} albumActions={{ canDelete: () => true, deleteFile }}>
+      <GalleryItemMenu item={item} />
+    </GalleryProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "More options for photo.jpg" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete file" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Type yes to confirm" }), {
+    target: { value: "yes" },
+  });
+  fireEvent.click(screen.getByTestId("confirm-action-submit"));
+  await waitFor(() => expect(deleteFile).toHaveBeenCalledWith("/home/Photos/photo.jpg"));
+});

@@ -7,6 +7,8 @@ import os
 
 import nats
 
+from ai_input import decode_model_input, valid_ai_text
+
 from model_nats_service import configure_worker_logging, read_messaging_config, run_until_signal
 from install_translation_models import FILES, REVISIONS
 from translate_text import LANGUAGES, MODEL_ID, MODEL_ROOT, detect_language, translate
@@ -27,11 +29,7 @@ async def main() -> None:
         operation = ""
         inference_started = False
         try:
-            if len(message.data) > 20_000:
-                raise ValueError("request too large")
-            request = json.loads(message.data)
-            if not isinstance(request, dict):
-                raise ValueError("invalid request fields")
+            request = decode_model_input(message.data, 32 * 1024)
             operation = message.subject.rsplit(".", 1)[-1]
             if operation == "status" and not request:
                 ready = all(
@@ -43,13 +41,13 @@ async def main() -> None:
                 response = {"ready": ready, "configured": ready, "variant": "opus-mt", "version": "pinned", "processes": 1}
             elif operation == "detect" and set(request) == {"text"}:
                 text = request["text"]
-                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                if not valid_ai_text(text, 16_000, 4000):
                     raise ValueError("invalid text")
                 inference_started = True
                 response = {"language": await asyncio.to_thread(detect_language, text)}
             elif operation == "translate" and set(request) == {"text", "source", "target"}:
                 text = request["text"]
-                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                if not valid_ai_text(text, 16_000, 4000):
                     raise ValueError("invalid text")
                 source, target = request["source"], request["target"]
                 if not isinstance(source, str) or not isinstance(target, str) or source not in LANGUAGES or target not in LANGUAGES:
@@ -60,17 +58,17 @@ async def main() -> None:
                 response = {"value": value, "model": MODEL_ID}
             else:
                 raise ValueError("unknown translation operation")
-        except ValueError as error:
-            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        except ValueError:
+            response = {"error": "translation request failed", "_rpc_error": True}
             fatal = inference_started
             if inference_started:
                 logging.warning("translation RPC failed during inference")
             else:
                 logging.warning("security_audit event=invalid_translation_request")
-        except Exception as error:
-            response = {"error": f"{type(error).__name__}: {error}", "_rpc_error": True}
+        except Exception:
+            response = {"error": "translation request failed", "_rpc_error": True}
             fatal = operation in {"detect", "translate"}
-            logging.exception("translation RPC failed")
+            logging.error("translation RPC failed")
         if message.reply:
             await message.respond(json.dumps(response, separators=(",", ":")).encode())
         if fatal:

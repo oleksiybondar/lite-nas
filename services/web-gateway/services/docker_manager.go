@@ -12,7 +12,7 @@ import (
 type DockerManagementService interface {
 	Containers(context.Context, string) ([]contract.Container, error)
 	Images(context.Context, string) ([]contract.Image, error)
-	Networks(context.Context, string) ([]contract.Network, error)
+	Networks(context.Context, string) (contract.NetworksResponse, error)
 	Action(context.Context, string, string, string) error
 	Prune(context.Context, string, string) error
 	Create(context.Context, contract.CreateRequest) error
@@ -41,10 +41,10 @@ func (s dockerManagementService) Images(ctx context.Context, token string) ([]co
 }
 
 // Networks requests every network visible to Docker.
-func (s dockerManagementService) Networks(ctx context.Context, token string) ([]contract.Network, error) {
+func (s dockerManagementService) Networks(ctx context.Context, token string) (contract.NetworksResponse, error) {
 	var response contract.NetworksResponse
 	err := s.client.Request(ctx, contract.NetworksSubject, contract.ListRequest{AccessToken: token}, &response)
-	return response.Networks, err
+	return response, err
 }
 
 // Action requests a fixed Docker operation and requires completion confirmation.

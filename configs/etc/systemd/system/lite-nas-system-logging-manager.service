@@ -8,6 +8,7 @@ Requires=system-lite_nas_system_logging_manager.slice
 After=system-lite_nas_system_logging_manager.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/system-logging-manager.env
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-system-logging-manager \
     --cgroup-parent=system-lite_nas_system_logging_manager.slice \
-    --memory=32m \
-    --memory-swap=128m \
+    --memory=36m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

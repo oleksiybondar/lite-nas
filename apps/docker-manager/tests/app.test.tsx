@@ -1,6 +1,6 @@
 import { languageStorageKey } from "@lite-nas/language";
 import { saveDockerInventoryPageSize } from "@lite-nas/settings";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
 import type { DockerContainer } from "../src/schemas";
@@ -11,11 +11,16 @@ const imageID = `sha256:${"b".repeat(64)}`;
 const networkInventoryResponse = (): Response =>
   Response.json({
     success: true,
+    host_interfaces: [
+      { name: "test-br", addresses: ["172.18.0.1/16"] },
+      { name: "eth0", master: "test-br" },
+    ],
     data: [
       {
         id: "network-id",
         name: "test-net",
         driver: "bridge",
+        host_interface: "test-br",
         scope: "local",
         subnets: ["172.18.0.0/16"],
         internal: false,
@@ -29,7 +34,15 @@ const stubGateway = (
   role = "",
   profile: object | null = null,
   liteNAS = false,
-  { inventoryCount, usage }: { inventoryCount?: number; usage?: DockerContainer["usage"] } = {},
+  {
+    inventoryCount,
+    usage,
+    networks,
+  }: {
+    inventoryCount?: number;
+    usage?: DockerContainer["usage"];
+    networks?: DockerContainer["networks"];
+  } = {},
 ): void => {
   const responses: Record<string, () => Response> = {
     "/f/profile/ui": () => (profile ? Response.json(profile) : new Response(null, { status: 404 })),
@@ -49,6 +62,7 @@ const stubGateway = (
           state: "running",
           status: "Up 2 hours",
           usage,
+          networks,
           is_lite_nas: liteNAS,
         })),
       }),
@@ -61,7 +75,8 @@ const stubGateway = (
           id: `sha256:${(index + 11).toString(16).padStart(64, "b")}`,
           repo_tags: index === 0 ? null : [`example:image-${index + 1}`],
           size: 1048576,
-          in_use: false,
+          in_use: Boolean(networks?.length),
+          networks,
           is_lite_nas: liteNAS,
         })),
       }),
@@ -275,6 +290,162 @@ test("network cards display configured subnets", async () => {
   stubGateway("docker");
   render(<App />);
   expect(await screen.findByText("Subnets: 172.18.0.0/16")).toBeInTheDocument();
+});
+
+test("topology places one container between the bridges it shares", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker", null, true, {
+    networks: [
+      { network_id: "network-id", name: "test-net", ipv4: "172.18.0.2" },
+      { network_id: "other-id", name: "other-net", ipv6: "fd00::2" },
+    ],
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("tab", { name: "Live inventory" }));
+  const canvas = screen.getByTestId("docker-topology-canvas");
+  const machine = within(canvas).getByRole("link", { name: "lite-nas-example" });
+  expect(within(canvas).getAllByRole("link", { name: "lite-nas-example" })).toHaveLength(1);
+  const links = [
+    ...canvas.querySelectorAll(`[data-target="${machine.getAttribute("data-node-id")}"]`),
+  ];
+  expect(links.map((link) => link.getAttribute("data-source"))).toEqual(["other-id", "network-id"]);
+  expect(within(canvas).getByText("172.18.0.2")).toBeVisible();
+  expect(within(canvas).getByText("fd00::2")).toBeVisible();
+});
+
+test("intended topology gives NATS three segments and the models bridge three offline workers", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  render(<App />);
+  const canvas = await screen.findByTestId("docker-topology-canvas");
+  expect(
+    [...canvas.querySelectorAll('[data-source="nats"]')].map((wire) =>
+      wire.getAttribute("data-target"),
+    ),
+  ).toEqual(["operational", "security", "models"]);
+  expect(canvas.querySelectorAll('[data-source="models"]')).toHaveLength(3);
+});
+
+test("intended topology shows host internet access and local service dependencies", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  render(<App />);
+  const canvas = await screen.findByTestId("docker-topology-canvas");
+  expect(canvas.querySelector('[data-source="host"][data-target="internet"]')).toBeInTheDocument();
+  for (const notifier of ["security-email", "system-email"]) {
+    expect(
+      canvas.querySelector(`[data-source="${notifier}"][data-target="lite-nas-postfix"]`),
+    ).toHaveTextContent("SMTP");
+  }
+  expect(
+    canvas.querySelector('[data-source="lite-nas-postfix"][data-target="email-egress"]'),
+  ).toBeInTheDocument();
+  expect(canvas.querySelectorAll('[data-target="email-egress"]')).toHaveLength(1);
+  const logSocket = canvas.querySelector('[data-source="host"][data-target="log-analysis"]');
+  expect(logSocket).toHaveTextContent("rsyslog · Unix socket");
+  expect(logSocket?.querySelector("polyline")).toHaveAttribute("stroke-dasharray", "5 4");
+  expect(
+    canvas.querySelector('[data-source="security"][data-target="log-analysis"]'),
+  ).toBeInTheDocument();
+  expect(canvas.querySelector('[data-source="host"][data-target="monitors"]')).toHaveTextContent(
+    "Host file mounts",
+  );
+});
+
+test("the sharing containers show their embedded managers and operational NATS links", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  render(<App />);
+  const canvas = await screen.findByTestId("docker-topology-canvas");
+  for (const protocol of ["samba", "nfs"]) {
+    const container = canvas.querySelector(`[data-node-id="${protocol}"]`);
+    expect(container?.querySelectorAll("text")[1]).toHaveTextContent(`${protocol}-manager`);
+    expect(
+      canvas.querySelector(`[data-source="operational"][data-target="${protocol}"]`),
+    ).toBeInTheDocument();
+    expect(
+      canvas.querySelector(`[data-source="host"][data-target="${protocol}"]`),
+    ).toBeInTheDocument();
+  }
+});
+
+test("topology keeps its snapshot until Refresh is clicked", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  const initialFetch = fetch;
+  let changed = false;
+  const gateway = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+    const response = await initialFetch(input, options);
+    if (!changed || String(input) !== "/api/docker/networks") return response;
+    const inventory = await response.json();
+    inventory.data[0].name = "renamed-net";
+    return Response.json(inventory);
+  });
+  vi.stubGlobal("fetch", gateway);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => {
+      render(<App />);
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Live inventory" }));
+    expect(screen.getByRole("link", { name: "test-net" })).toBeVisible();
+    changed = true;
+    gateway.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    });
+    expect(screen.getByRole("link", { name: "test-net" })).toBeVisible();
+    expect(gateway).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByRole("link", { name: "renamed-net" })).toBeVisible();
+});
+
+test("topology displays the host bridge address and the interface attached to that bridge", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  render(<App />);
+  fireEvent.click(await screen.findByRole("tab", { name: "Live inventory" }));
+  const canvas = screen.getByTestId("docker-topology-canvas");
+  expect(within(canvas).getByText("172.18.0.1/16")).toBeInTheDocument();
+  expect(
+    canvas.querySelector('[data-source="interface:eth0"][data-target="network-id"]'),
+  ).toBeInTheDocument();
+});
+
+test("live topology omits the host link for an internal bridge without a host address", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker");
+  const gateway = fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, options?: RequestInit) => {
+    const response = await gateway(input, options);
+    if (String(input) !== "/api/docker/networks") return response;
+    const inventory = await response.json();
+    inventory.data[0].internal = true;
+    inventory.host_interfaces = [{ name: "test-br" }];
+    return Response.json(inventory);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("tab", { name: "Live inventory" }));
+  const canvas = screen.getByTestId("docker-topology-canvas");
+  const bridge = await within(canvas).findByRole("link", { name: "test-net" });
+  expect(
+    canvas.querySelector(
+      `[data-source="docker-host"][data-target="${bridge.getAttribute("data-node-id")}"]`,
+    ),
+  ).toBeNull();
+});
+
+test("image cards show the network and address reported for their containers", async () => {
+  window.history.replaceState({}, "", "/apps/docker-manager/images/");
+  stubGateway("docker", null, false, {
+    networks: [{ network_id: "network-id", name: "test-net", ipv4: "172.18.0.2" }],
+  });
+  render(<App />);
+  expect(await screen.findByText("test-net · 172.18.0.2")).toBeInTheDocument();
 });
 
 // Requirements: docker-manager/FR-010.

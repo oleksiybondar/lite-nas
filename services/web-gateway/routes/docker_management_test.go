@@ -30,9 +30,9 @@ func (s *dockerRouteStub) Images(context.Context, string) ([]contract.Image, err
 }
 
 // Networks returns an empty fixture inventory.
-func (s *dockerRouteStub) Networks(context.Context, string) ([]contract.Network, error) {
+func (s *dockerRouteStub) Networks(context.Context, string) (contract.NetworksResponse, error) {
 	s.calls++
-	return []contract.Network{}, nil
+	return contract.NetworksResponse{Networks: []contract.Network{}}, nil
 }
 
 // Action records one validated Docker operation.

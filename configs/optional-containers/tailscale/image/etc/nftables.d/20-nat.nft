@@ -1,0 +1,15 @@
+table ip ts_container_nat {
+
+    chain prerouting {
+        type nat hook prerouting priority -110;
+        policy accept;
+
+        # Forward only explicitly approved services
+        # addressed to this Tailscale node.
+
+        iifname $VPN_IF \
+            ip daddr 100.64.0.0/10 fib daddr type local \
+            tcp dport $ALLOWED_TCP_PORTS \
+            counter dnat to $HOST_IP
+    }
+}

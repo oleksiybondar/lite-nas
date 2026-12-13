@@ -81,7 +81,7 @@ func TestDockerAuditRulesSelectTheirContainer(t *testing.T) {
 	}{
 		{"lite-nas-auth", "account_session_revocation_rejected"},
 		{"lite-nas-docker-manager", "authorization_denied"},
-		{"lite-nas-moments", "http_access_denied"},
+		{"lite-nas-moments", "http_access_denied status=403"},
 		{"lite-nas-moments-media-processor", "invalid_media_request"},
 		{"lite-nas-moments-captions", "caption_grant_rejected"},
 		{"lite-nas-moments-vectors", "invalid_vector_request"},
@@ -141,6 +141,17 @@ func TestDockerAuditRulesSelectTheirContainer(t *testing.T) {
 			}
 			t.Fatal("container source was not configured")
 		})
+	}
+}
+
+// Requirements: security-monitoring/FR-011.
+// TestMomentsAuditRuleIgnoresUnauthorizedRequests checks that unauthenticated
+// requests, including expired sessions, do not raise a Moments access alert.
+func TestMomentsAuditRuleIgnoresUnauthorizedRequests(t *testing.T) {
+	t.Parallel()
+	rule := mustSampleRule(t, "container_moments_security_rejection")
+	if rule.matches("<12>1 now nas lite-nas-moments 1 - - security_audit event=http_access_denied status=401") {
+		t.Fatal("HTTP 401 audit record matched the Moments access alert")
 	}
 }
 

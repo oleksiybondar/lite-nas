@@ -22,6 +22,7 @@ import {
 import type {
   DockerContainer,
   DockerCreatePayload,
+  DockerHostInterface,
   DockerImage,
   DockerNetwork,
   DockerView,
@@ -34,6 +35,7 @@ async function loadDockerView(
     containers: (entries: DockerContainer[]) => void;
     images: (entries: DockerImage[]) => void;
     networks: (entries: DockerNetwork[]) => void;
+    hostInterfaces: (entries: DockerHostInterface[]) => void;
   },
 ): Promise<void> {
   switch (view) {
@@ -44,8 +46,15 @@ async function loadDockerView(
       update.images(await fetchImages());
       break;
     case "networks":
-      update.networks(await fetchNetworks());
+      update.networks((await fetchNetworks()).data);
       break;
+    case "topology": {
+      const [containers, networks] = await Promise.all([fetchContainers(), fetchNetworks()]);
+      update.containers(containers);
+      update.networks(networks.data);
+      update.hostInterfaces(networks.host_interfaces ?? []);
+      break;
+    }
   }
 }
 
@@ -55,6 +64,7 @@ const useDockerInventory = (view: DockerView) => {
   const [containers, setContainers] = useState<DockerContainer[]>([]);
   const [images, setImages] = useState<DockerImage[]>([]);
   const [networks, setNetworks] = useState<DockerNetwork[]>([]);
+  const [hostInterfaces, setHostInterfaces] = useState<DockerHostInterface[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorKey, setErrorKey] = useState("");
   const [errorDetail, setErrorDetail] = useState("");
@@ -72,6 +82,7 @@ const useDockerInventory = (view: DockerView) => {
         containers: setContainers,
         images: setImages,
         networks: setNetworks,
+        hostInterfaces: setHostInterfaces,
       });
     } catch (error) {
       setAccess((current) => (current === "checking" ? "error" : current));
@@ -89,6 +100,7 @@ const useDockerInventory = (view: DockerView) => {
     containers,
     images,
     networks,
+    hostInterfaces,
     loading,
     errorKey,
     errorDetail,
@@ -196,6 +208,7 @@ const useDockerManagerState = (view: DockerView) => {
     containers,
     images,
     networks,
+    hostInterfaces: inventory.hostInterfaces,
     loading: inventory.loading,
     busy,
     errorKey: inventory.errorKey,

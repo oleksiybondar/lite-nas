@@ -5,9 +5,11 @@ import { useLanguage } from "@lite-nas/language";
 import { ProfilePreferencesPanel, writeProfileAvatar } from "@lite-nas/profile";
 import { PreferencesPageHeader, PreferencesTabs } from "@lite-nas/settings";
 import { type ThemeMode, ThemePreferencesPanel } from "@lite-nas/theme";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CollectionsIcon from "@mui/icons-material/Collections";
 import FlagIcon from "@mui/icons-material/Flag";
 import ManageAccountsIcon from "@mui/icons-material/ManageAccounts";
+import MiscellaneousServicesIcon from "@mui/icons-material/MiscellaneousServices";
 import PaletteIcon from "@mui/icons-material/Palette";
 import SecurityIcon from "@mui/icons-material/Security";
 import Box from "@mui/material/Box";
@@ -20,6 +22,7 @@ import Typography from "@mui/material/Typography";
 import type { ReactElement } from "react";
 import { useState } from "react";
 import { z } from "zod";
+import { AuxiliaryServicesSettings } from "./AuxiliaryServicesSettings";
 import { replyPasswordChange, request, startPasswordChange } from "./api";
 import {
   carouselMaxPreviewsSchema,
@@ -37,6 +40,8 @@ const settingsViewSchema = z.enum([
   "appearance",
   "gallery",
   "feature-flags",
+  "auxiliary-services",
+  "ai",
 ]);
 export type SettingsView = z.infer<typeof settingsViewSchema>;
 
@@ -45,6 +50,7 @@ export type SettingsView = z.infer<typeof settingsViewSchema>;
 export const Settings = ({
   view,
   onViewChange,
+  isAdministrator,
   username,
   avatarUrl,
   fallbackAvatarUrl,
@@ -65,6 +71,7 @@ export const Settings = ({
   onFeatureFlagsChange,
 }: {
   view: SettingsView;
+  isAdministrator: boolean;
   onViewChange: (view: SettingsView) => void;
   username: string;
   avatarUrl: string | null;
@@ -153,8 +160,27 @@ export const Settings = ({
             label={getLabel("moments.settings.featureFlags")}
             value="feature-flags"
           />
+          {isAdministrator && (
+            <Tab
+              data-testid="moments-auxiliary-services-tab"
+              icon={<MiscellaneousServicesIcon />}
+              iconPosition="start"
+              label={getLabel("moments.auxiliary.title")}
+              value="auxiliary-services"
+            />
+          )}
+          {isAdministrator && (
+            <Tab
+              icon={<AutoAwesomeIcon />}
+              iconPosition="start"
+              label={getLabel("moments.auxiliary.aiTitle")}
+              value="ai"
+            />
+          )}
         </PreferencesTabs>
         <Box sx={{ flex: 1, minWidth: 0, maxWidth: 900 }}>
+          {view === "auxiliary-services" && isAdministrator && <AuxiliaryServicesSettings />}
+          {view === "ai" && isAdministrator && <AuxiliaryServicesSettings models />}
           {view === "profile" && (
             <Stack spacing={3}>
               <ProfilePreferencesPanel

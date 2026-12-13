@@ -172,16 +172,11 @@ deploy.moments.deploy() {
 			--dependency python3-onnxruntime
 		)
 		"$LITE_NAS_REPO_ROOT/scripts/deploy/containerized-service-migration.sh" "${migration_args[@]}" || return 1
+		deploy.moments.retainAuxiliaryImage media-processor "$processor_image_tag" || return 1
+		deploy.moments.retainAuxiliaryImage captions "$captions_image_tag" || return 1
+		deploy.moments.retainAuxiliaryImage vectors "$vectors_image_tag" || return 1
+		deploy.moments.retainAuxiliaryImage translate "$translate_image_tag" || return 1
 		deploy.moments.removeLegacyAppArmorProfile || return 1
-		if ! deploy.moments.installCaptionModel "$captions_image_tag"; then
-			log.warn "BLIP caption setup failed; Moments will keep scanning media without generated captions."
-		fi
-		if ! deploy.moments.installEmbeddingModel "$vectors_image_tag"; then
-			log.warn "Semantic model setup failed; Moments will continue using text search."
-		fi
-		if ! deploy.moments.installTranslationModel "$translate_image_tag"; then
-			log.warn "Translation model setup failed; Moments will retain original metadata."
-		fi
 	fi
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nginx-certificates.sh" --if-missing
 	deploy.nginx.deploy 0
@@ -189,7 +184,7 @@ deploy.moments.deploy() {
 	if [ "$should_start" = "1" ]; then
 		deploy.nginx.ensureCertificateAssets
 		deploy.nginx.validateConfig
-		deploy.moments.enableAndStart
+		deploy.moments.enableAndStart || return 1
 		deploy.nginx.enableAndStart
 		deploy.moments.removeOldImages "$api_image_tag" "$processor_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	fi
@@ -310,113 +305,31 @@ deploy.moments.writeModelGroupEnvironment() {
 	rm -f -- "$temporary_file"
 }
 
-# Runs a pinned model downloader from its versioned image with only the target paths mounted.
-deploy.moments.runModelInstaller() {
-	local image_tag="$1"
-	local installer="$2"
-	local model_dir="$3"
-	local legacy_model_dir="${4:-}"
-	local tmpfs_options="/tmp:rw,noexec,nosuid,nodev,size=512m"
-	local -a docker_args
-	docker_args+=(--rm)
-	docker_args+=(--network host)
-	docker_args+=(--read-only)
-	docker_args+=(--cap-drop=ALL)
-	docker_args+=(--cap-add=CHOWN)
-	docker_args+=(--cap-add=FOWNER)
-	docker_args+=(--security-opt=no-new-privileges)
-	docker_args+=(--pids-limit=64)
-	docker_args+=(--memory=2500m)
-	docker_args+=(--cpus=1.0)
-	docker_args+=(--user 0:0)
-	docker_args+=(--tmpfs "$tmpfs_options")
-	docker_args+=(--env HF_HUB_OFFLINE=0)
-	docker_args+=(--env TRANSFORMERS_OFFLINE=0)
-	docker_args+=(--volume "$model_dir:/model")
-	local -a installer_args=("$installer" /model)
-	if [ -n "$legacy_model_dir" ] && [ -d "$legacy_model_dir" ] && [ ! -L "$legacy_model_dir" ]; then
-		docker_args+=(--volume "$legacy_model_dir:/legacy:ro")
-		installer_args+=(/legacy)
+# A created container retains the auxiliary service image while its service is stopped.
+deploy.moments.retainAuxiliaryImage() {
+	local model="$1" image="$2" image_id name previous
+	image_id="$(docker image inspect --format '{{.Id}}' -- "$image")" || return 1
+	[[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+	name="lite-nas-moments-${model}-image-${image_id#sha256:}"
+	if ! docker container inspect "$name" >/dev/null 2>&1; then
+		docker container create --name "$name" --network none --entrypoint /bin/false \
+			--label org.lite-nas.moments.model-image="$model" "$image" >/dev/null || return 1
 	fi
-	docker run "${docker_args[@]}" \
-		--entrypoint /opt/lite-nas-models/bin/python \
-		"$image_tag" "${installer_args[@]}"
-}
-
-# Downloads pinned caption weights from the captions image while preserving the host model path.
-deploy.moments.installCaptionModel() {
-	local image_tag="$1"
-	local model_dir=/usr/local/lib/lite-nas/moments/blip-model
-	local legacy_model_dir=/var/lib/lite-nas/moments/blip-model
-	install -d -m 0750 -o root -g lite-nas-moments-captions "$model_dir" || return 1
-	deploy.moments.runModelInstaller "$image_tag" /opt/lite-nas/install_caption_model.py "$model_dir" "$legacy_model_dir" || return 1
-	chown -R root:lite-nas-moments-captions "$model_dir" || return 1
-	find "$model_dir" -type d -exec chmod 0750 {} + || return 1
-	find "$model_dir" -type f -exec chmod 0640 {} + || return 1
-}
-
-# Downloads pinned vector weights through the vectors image and validates inference in that image.
-deploy.moments.installEmbeddingModel() {
-	local image_tag="$1"
-	local model_dir=/usr/local/lib/lite-nas/moments/embeddinggemma-model
-	local e5_dir=/usr/local/lib/lite-nas/moments/e5-model
-	local directory installer model
-	for model in e5 embeddinggemma; do
-		if [ "$model" = e5 ]; then
-			directory="$e5_dir"
-			installer=/opt/lite-nas/install_e5_model.py
-		else
-			directory="$model_dir"
-			installer=/opt/lite-nas/install_embedding_model.py
+	previous="$(docker container ls --all --filter "label=org.lite-nas.moments.model-image=$model" --format '{{.Names}}')" || return 1
+	local old_name
+	while IFS= read -r old_name; do
+		if [[ "$old_name" =~ ^lite-nas-moments-${model}-image-[a-f0-9]{64}$ && "$old_name" != "$name" ]]; then
+			docker container rm -- "$old_name" >/dev/null || return 1
 		fi
-		install -d -m 2770 -o root -g lite-nas-moments-vectors "$directory" || return 1
-		deploy.moments.runModelInstaller "$image_tag" "$installer" "$directory" || return 1
-		chown -R root:lite-nas-moments-vectors "$directory" || return 1
-		find "$directory" -type d -exec chmod 2770 {} + || return 1
-		find "$directory" -type f -exec chmod 0660 {} + || return 1
-		deploy.moments.smokeTestEmbedding "$image_tag" "$directory" "$model" || return 1
-	done
+	done <<<"$previous"
 }
 
-# Install the four offline OPUS direction models for the translation container.
-deploy.moments.installTranslationModel() {
-	local image_tag="$1"
-	local model_dir=/usr/local/lib/lite-nas/moments/opus-model
-	install -d -m 0750 -o root -g lite-nas-moments-translate "$model_dir" || return 1
-	deploy.moments.runModelInstaller "$image_tag" /opt/lite-nas/install_translation_models.py "$model_dir" || return 1
-	chown -R root:lite-nas-moments-translate "$model_dir" || return 1
-	find "$model_dir" -type d -exec chmod 0750 {} + || return 1
-	find "$model_dir" -type f -exec chmod 0640 {} + || return 1
-}
-
-# Runs real inference in the vectors image without giving it network access.
-deploy.moments.smokeTestEmbedding() {
-	local image_tag="$1"
-	local model_dir="$2"
-	local model="$3"
-	local model_group_id model_user_id
-	local container_model_dir=/usr/local/lib/lite-nas/moments/e5-model
-	if [ "$model" = embeddinggemma ]; then
-		container_model_dir=/usr/local/lib/lite-nas/moments/embeddinggemma-model
-	fi
-	model_group_id="$(getent group lite-nas-moments-vectors | cut -d: -f3)" || return 1
-	model_user_id="$(id -u lite-nas-moments-vectors)" || return 1
-	docker run --rm --network none --read-only --cap-drop=ALL \
-		--security-opt=no-new-privileges --pids-limit=64 --memory=2500m --cpus=1.0 \
-		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --user "$model_user_id:$model_group_id" \
-		--volume "$model_dir:$container_model_dir:ro" \
-		--entrypoint /opt/lite-nas-models/bin/python \
-		"$image_tag" /opt/lite-nas/smoke_embedding_model.py "$model"
-}
-
-# Enable the model workers and the Moments API.
+# Moments starts its own auxiliary services after reading the application settings.
 deploy.moments.enableAndStart() {
 	if deploy.hasUsableSystemd; then
 		systemctl daemon-reload || return 1
-		deploy.enableAndRefreshService lite-nas-moments-media-processor.service || return 1
-		deploy.enableAndRefreshService lite-nas-moments-captions.service || return 1
-		deploy.enableAndRefreshService lite-nas-moments-vectors.service || return 1
-		deploy.enableAndRefreshService lite-nas-moments-translate.service || return 1
+		systemctl disable --now lite-nas-moments-media-processor.service lite-nas-moments-captions.service \
+			lite-nas-moments-vectors.service lite-nas-moments-translate.service || return 1
 	fi
 	deploy.enableAndRefreshService lite-nas-moments.service
 }

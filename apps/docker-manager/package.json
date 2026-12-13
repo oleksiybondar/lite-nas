@@ -11,6 +11,7 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@lite-nas/network-topology": "file:../../shared/ts/network-topology",
     "@lite-nas/language": "file:../../shared/ts/language",
     "@lite-nas/profile": "file:../../shared/ts/profile",
     "@lite-nas/settings": "file:../../shared/ts/settings",

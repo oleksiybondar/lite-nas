@@ -7,16 +7,18 @@ Requires=system-lite_nas_nats_server.slice
 After=system-lite_nas_nats_server.slice
 
 [Service]
+MemorySwapMax=0
+Environment=NATS_NETWORK_ARGS=--network=host NATS_MANAGE_NETWORKS=0
 EnvironmentFile=/etc/lite-nas/nats-server.env
+ExecStartPre=/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-nats \
     --cgroup-parent=system-lite_nas_nats_server.slice \
-    --memory=128m \
-    --memory-swap=386m \
+    --memory=141m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    $NATS_NETWORK_ARGS \
     --userns host \
     --read-only \
     --cap-drop=ALL \
@@ -29,14 +31,15 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
     --volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
     --volume /etc/nats-server/authorization.conf:/etc/nats-server/authorization.conf:ro \
+    --mount type=bind,src=/etc/nats-server/accounts,dst=/etc/nats-server/accounts,readonly \
     --volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
     --volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
     --volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
     --volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
     --volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
     --volume /var/log/lite-nas/nats-server.log:/var/log/nats-server.log:rw \
-    ${NATS_IMAGE} -c /etc/nats-server.conf -l /var/log/nats-server.log
-ExecStop=/usr/bin/docker stop --time 20 lite-nas-nats
+    ${NATS_IMAGE} $NATS_LISTEN_ARGS -c /etc/nats-server.conf -l /var/log/nats-server.log
+ExecStop=/usr/bin/docker stop --timeout 20 lite-nas-nats
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-nats
 ExecReload=/usr/bin/docker kill --signal=HUP lite-nas-nats
 Restart=on-failure

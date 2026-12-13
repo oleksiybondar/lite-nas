@@ -2,6 +2,7 @@
 Description=LiteNAS network-manager host command
 
 [Service]
+MemorySwapMax=0
 Type=exec
 ExecStart=/usr/libexec/lite-nas/network-managers host network-manager
 StandardInput=socket

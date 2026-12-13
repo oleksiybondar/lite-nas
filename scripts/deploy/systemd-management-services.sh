@@ -163,7 +163,8 @@ deploy.systemdManagementServices.installPolkitRules() {
 deploy.systemdManagementServices.deploy() {
 	local name="$1" source_binary="$2" should_start="${3:-1}"
 	local user="lite-nas-$name"
-	local image="lite-nas/$name:local"
+	local image
+	image="lite-nas/$name:$(packageVersion.serviceImageTag)" || return 1
 	local archive config_source unit_source profile profile_file legacy_profile legacy_profile_name
 	local log_file env_file env_prefix rule_source legacy_sudoers supplementary_group_list access_group
 	local legacy_log_file=""

@@ -26,6 +26,10 @@ export type GalleryState = {
   carouselMaxPreviews: number;
   carouselPreloadCount: number;
   metadata: GalleryMetadataReader;
+  albumActions?: {
+    canDelete: (path: string) => boolean;
+    deleteFile: (path: string) => Promise<void>;
+  };
   collectionActions?: {
     collections: readonly GalleryRecord[];
     canRemove: (path: string) => boolean;
@@ -308,30 +312,12 @@ const useGalleryCleanup = (
   );
 };
 
-/**
- * Owns gallery data, download scheduling, and the reducer-backed wall/strip UI state.
- * The separate UI context keeps consumers that only need gallery data from rerendering
- * on every wall-window or image-readiness action.
- */
-export const GalleryProvider = ({
-  items,
-  children,
-  collectionActions,
-  maxConcurrent = 10,
-  carouselMaxPreviews = defaultCarouselMaxPreviews,
-  carouselPreloadCount = defaultCarouselPreloadCount,
-  imageUiCooldownMs = defaultImageUiCooldownMs,
-}: {
-  items: readonly GalleryItem[];
-  children: ReactNode;
-  collectionActions?: GalleryState["collectionActions"];
-  maxConcurrent?: number;
-  carouselMaxPreviews?: number;
-  carouselPreloadCount?: number;
-  imageUiCooldownMs?: number;
-}): ReactElement => {
-  const queue = useMemo(() => new GalleryImageQueue(maxConcurrent), [maxConcurrent]);
-  const metadata = useMemo(() => new GalleryMetadataReader(), []);
+/** Owns media presentation state and releases its pending work when the gallery closes. */
+const useGalleryMediaUiState = (
+  queue: GalleryImageQueue,
+  metadata: GalleryMetadataReader,
+  imageUiCooldownMs: number,
+) => {
   const [mediaUi, reduceMediaUiAction] = useReducer(reduceMediaUi, initialMediaUi);
   const mediaUiCooldown = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingImageUpdates = useRef(
@@ -348,23 +334,58 @@ export const GalleryProvider = ({
       }),
     [imageUiCooldownMs],
   );
+  useGalleryCleanup(queue, metadata, mediaUiCooldown, pendingImageUpdates);
+  return useMemo(() => ({ state: mediaUi, dispatch: dispatchMediaUi }), [mediaUi, dispatchMediaUi]);
+};
+
+/**
+ * Owns gallery data, download scheduling, and the reducer-backed wall/strip UI state.
+ * The separate UI context keeps consumers that only need gallery data from rerendering
+ * on every wall-window or image-readiness action.
+ */
+export const GalleryProvider = ({
+  items,
+  children,
+  albumActions,
+  collectionActions,
+  maxConcurrent = 10,
+  carouselMaxPreviews = defaultCarouselMaxPreviews,
+  carouselPreloadCount = defaultCarouselPreloadCount,
+  imageUiCooldownMs = defaultImageUiCooldownMs,
+}: {
+  items: readonly GalleryItem[];
+  children: ReactNode;
+  albumActions?: GalleryState["albumActions"];
+  collectionActions?: GalleryState["collectionActions"];
+  maxConcurrent?: number;
+  carouselMaxPreviews?: number;
+  carouselPreloadCount?: number;
+  imageUiCooldownMs?: number;
+}): ReactElement => {
+  const queue = useMemo(() => new GalleryImageQueue(maxConcurrent), [maxConcurrent]);
+  const metadata = useMemo(() => new GalleryMetadataReader(), []);
+  const mediaUiValue = useGalleryMediaUiState(queue, metadata, imageUiCooldownMs);
   const composedItems = useMemo(() => composeLivePhotoItems(items), [items]);
   const value = useMemo(
     () => ({
       items: composedItems,
       queue,
       metadata,
+      albumActions,
       collectionActions,
       carouselMaxPreviews,
       carouselPreloadCount,
     }),
-    [composedItems, queue, metadata, collectionActions, carouselMaxPreviews, carouselPreloadCount],
+    [
+      composedItems,
+      queue,
+      metadata,
+      albumActions,
+      collectionActions,
+      carouselMaxPreviews,
+      carouselPreloadCount,
+    ],
   );
-  const mediaUiValue = useMemo(
-    () => ({ state: mediaUi, dispatch: dispatchMediaUi }),
-    [mediaUi, dispatchMediaUi],
-  );
-  useGalleryCleanup(queue, metadata, mediaUiCooldown, pendingImageUpdates);
   return (
     <GalleryContext.Provider value={value}>
       <GalleryMediaUiContext.Provider value={mediaUiValue}>

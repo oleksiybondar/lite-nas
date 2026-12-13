@@ -40,6 +40,8 @@ configure_file_explorer() {
 		/usr/share/lite-nas/nginx/zfs-manager.conf
 	ln -sfn /usr/share/lite-nas/users-manager/nginx/users-manager.conf \
 		/usr/share/lite-nas/nginx/users-manager.conf
+	ln -sfn /usr/share/lite-nas/network-management/nginx/network-management.conf \
+		/usr/share/lite-nas/nginx/network-management.conf
 }
 
 configure_package() {

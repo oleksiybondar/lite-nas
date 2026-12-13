@@ -32,18 +32,40 @@ func (m *scanManager) captionPaths(ctx context.Context, galleryID string, force 
 // runCaptionScan generates path-keyed captions without changing source metadata.
 func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user string, force, resume bool) {
 	defer m.release(job)
+	if !m.places.permitsModel("CAPTION") {
+		m.finish(job.ID, "CANCELLED", "caption model disabled")
+		return
+	}
 	created, _ := time.Parse(time.RFC3339Nano, job.CreatedAt)
 	if !resume {
 		_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='DISCOVERING',started_at=? WHERE id=?`, timestamp(), job.ID)
 	}
 	g, err := m.store.galleryByID(ctx, job.GalleryID)
-	if err != nil || g.OwnerID != user {
+	if err != nil {
 		m.finish(job.ID, "FAILED", "gallery unavailable")
+		return
+	}
+	var imagePath string
+	if err := m.store.db.QueryRowContext(ctx, `SELECT source_path FROM media_scan_jobs WHERE id=?`, job.ID).Scan(&imagePath); err != nil {
+		m.finish(job.ID, "FAILED", "caption source unavailable")
+		return
+	}
+	if imagePath == "" {
+		if g.OwnerID != user {
+			m.finish(job.ID, "FAILED", "gallery unavailable")
+			return
+		}
+	} else if err := (galleryController{store: m.store}).authorizeQueuedImage(ctx, job.GalleryID, user, imagePath); err != nil {
+		m.finish(job.ID, "FAILED", "image no longer authorized")
 		return
 	}
 	paths, err := m.captionJobPaths(ctx, job.ID)
 	if err != nil || len(paths) > 10000 {
 		m.finish(job.ID, "FAILED", "caption source listing failed or exceeds scan limit")
+		return
+	}
+	if imagePath != "" && len(paths) > 0 && (len(paths) != 1 || paths[0] != imagePath) {
+		m.finish(job.ID, "FAILED", "invalid caption source manifest")
 		return
 	}
 	var total sql.NullInt64
@@ -107,7 +129,14 @@ func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user stri
 			finish("CANCELLED", "caption scan cancelled or timed out")
 			return
 		}
-		caption := worker.captionWithGrant(ctx, m.files, grant, path)
+		if !m.places.permitsModel("CAPTION") {
+			finish("CANCELLED", "caption model disabled")
+			return
+		}
+		var caption *string
+		if worker.rpc != nil || worker.command != nil {
+			caption = worker.captionWithGrant(ctx, m.files, grant, path)
+		}
 		if ctx.Err() != nil {
 			finish("CANCELLED", "caption scan cancelled or timed out")
 			return
@@ -115,9 +144,7 @@ func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user stri
 		if caption == nil {
 			failed++
 		} else {
-			_, err := m.store.db.ExecContext(ctx, `INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES(?,?,?,?,?)
-				ON CONFLICT(path) DO UPDATE SET caption=excluded.caption,search_key=excluded.search_key,model=excluded.model,updated_at=excluded.updated_at
-				WHERE media_captions.caption IS NOT excluded.caption`, path, *caption, searchKey(*caption), captionModel, timestamp())
+			err := writeValidatedCaption(ctx, m.store.db, path, *caption, captionModel)
 			if err != nil {
 				failed++
 			} else {

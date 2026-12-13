@@ -68,11 +68,14 @@ func startCaptionWorker(ctx context.Context, places *cityIndex) *captionWorker {
 
 // startCaptionWorkerLocked starts BLIP while the model lifecycle lock is held.
 func startCaptionWorkerLocked(ctx context.Context, places *cityIndex) *captionWorker {
-	if places == nil || places.captionScript == "" {
+	if places == nil || places.captionScript == "" || !places.permitsModel("CAPTION") {
 		return nil
 	}
 	if places.captionWorker != nil {
 		return places.captionWorker
+	}
+	if fileaccess.ValidateHostPath(places.captionScript) != nil {
+		return nil
 	}
 	if _, err := os.Stat(places.captionScript); err != nil {
 		return nil
@@ -129,7 +132,7 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 		worker.places.captionMu.Lock()
 		defer worker.places.captionMu.Unlock()
 		var result captionResult
-		if !grant || len(token) != 43 || fileaccess.ValidateHostPath(path) != nil {
+		if !grant || !validCaptionGrant(token) || fileaccess.ValidateHostPath(path) != nil || !safeAITextEncoding(path) {
 			return nil
 		}
 		if err := requestModelService(ctx, worker.places.messaging, "moments.captions.rpc.caption",
@@ -137,11 +140,11 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 			return nil
 		}
 		if result.GrantRejected {
-			worker.grantRejected = true
+			worker.grantRejected = result.Caption == ""
 			return nil
 		}
 		caption := strings.TrimSpace(result.Caption)
-		if caption == "" || len(caption) > 512 {
+		if !validAIText(caption, 512) {
 			return nil
 		}
 		return &caption
@@ -213,15 +216,13 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 		worker.failed = true
 		return nil
 	}
-	var result struct {
-		Caption string `json:"caption"`
-	}
+	var result captionResult
 	if json.Unmarshal(line, &result) != nil {
 		worker.failed = true
 		return nil
 	}
 	caption := strings.TrimSpace(result.Caption)
-	if caption == "" || len(caption) > 512 {
+	if !validAIText(caption, 512) {
 		return nil
 	}
 	return &caption
@@ -242,8 +243,14 @@ func requestModelService(ctx context.Context, client messaging.Client, subject s
 	}
 	for {
 		err := client.Request(deadlineCtx, subject, request, response)
-		if err == nil || !retryInference || deadlineCtx.Err() != nil {
+		if retryInference && (errors.Is(err, errInvalidAIReply) || errors.Is(err, messaging.ErrDecodeFailed)) {
+			return errInvalidAIReply
+		}
+		if err == nil || errors.Is(err, errAuxiliaryServiceDisabled) || !retryInference {
 			return err
+		}
+		if deadlineCtx.Err() != nil {
+			return deadlineCtx.Err()
 		}
 		select {
 		case <-deadlineCtx.Done():

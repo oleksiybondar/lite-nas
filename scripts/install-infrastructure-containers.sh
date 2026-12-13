@@ -17,12 +17,12 @@ deploy.postfix.installConfig
 
 # Build and validate both images before stopping either host service.
 docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
-docker build --tag lite-nas/nats:local --file "$LITE_NAS_REPO_ROOT/docker/nats/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nats"
-docker build --tag lite-nas/postfix:local --file "$LITE_NAS_REPO_ROOT/docker/postfix/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/postfix"
+docker build --tag "lite-nas/nats:$(packageVersion.serviceImageTag)" --file "$LITE_NAS_REPO_ROOT/docker/nats/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/nats"
+docker build --tag "lite-nas/postfix:$(packageVersion.serviceImageTag)" --file "$LITE_NAS_REPO_ROOT/docker/postfix/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/postfix"
 deploy.infrastructure.validateNatsConfig 0:0
 docker run --rm --network none --userns host --user 0:0 \
 	--volume /etc/postfix:/etc/postfix:ro \
-	--entrypoint /usr/sbin/postconf lite-nas/postfix:local -n >/dev/null
+	--entrypoint /usr/sbin/postconf "lite-nas/postfix:$(packageVersion.serviceImageTag)" -n >/dev/null
 
 # Removing packages preserves their conffiles and queue state for the mounts.
 installed_packages=()

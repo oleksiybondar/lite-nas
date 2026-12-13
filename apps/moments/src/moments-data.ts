@@ -57,6 +57,7 @@ export async function listFriends(): Promise<z.infer<typeof friendsSchema>["item
 export async function startTranslationScan(
   galleryId: string,
   force: boolean,
+  path?: string,
 ): Promise<GalleryScan> {
   return galleryScanSchema.parse(
     await readJson(
@@ -64,7 +65,10 @@ export async function startTranslationScan(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force: z.boolean().parse(force) }),
+        body: JSON.stringify({
+          force: z.boolean().parse(force),
+          path: path === undefined ? undefined : hostPathSchema.parse(path),
+        }),
       },
     ),
   );
@@ -318,12 +322,19 @@ export async function latestGalleryScanBatch(galleryId: string): Promise<Gallery
 }
 
 /** Starts a caption-only scan, optionally replacing saved captions. */
-export async function startCaptionScan(galleryId: string, force: boolean): Promise<GalleryScan> {
+export async function startCaptionScan(
+  galleryId: string,
+  force: boolean,
+  path?: string,
+): Promise<GalleryScan> {
   return galleryScanSchema.parse(
     await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/caption-scans`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ force: z.boolean().parse(force) }),
+      body: JSON.stringify({
+        force: z.boolean().parse(force),
+        path: path === undefined ? undefined : hostPathSchema.parse(path),
+      }),
     }),
   );
 }
@@ -337,13 +348,30 @@ export async function startVectorScan(galleryId: string): Promise<GalleryScan> {
   );
 }
 
+/** Permanently deletes one album original through the server-authorized path. */
+export async function deleteAlbumFile(galleryId: string, path: string): Promise<void> {
+  const response = await request(
+    momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/album-files`),
+    {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: hostPathSchema.parse(path) }),
+    },
+  );
+  if (!response.ok) throw new Error(`Moments request failed (HTTP ${response.status}).`);
+}
+
 /** Publishes metadata for one completed browser upload without replacing other files. */
 export async function scanUploadedMedia(galleryId: string, path: string): Promise<void> {
-  await readJson(momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/media-metadata`), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path: hostPathSchema.parse(path) }),
-  });
+  const response = await request(
+    momentsApiPath(`/api/galleries/${z.uuid().parse(galleryId)}/media-metadata`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: hostPathSchema.parse(path) }),
+    },
+  );
+  if (!response.ok) throw new Error(`Moments request failed (HTTP ${response.status}).`);
 }
 
 /** Reads published captions and tags for media linked to one visible gallery. */
@@ -394,9 +422,9 @@ export async function latestGalleryScan(
 }
 
 /** Polls one scan and refreshes its owner-visible progress. */
-export async function getGalleryScan(scanId: string): Promise<GalleryScan> {
+export async function getGalleryScan(scanId: string, signal?: AbortSignal): Promise<GalleryScan> {
   return galleryScanSchema.parse(
-    await readJson(momentsApiPath(`/api/scans/${z.uuid().parse(scanId)}`)),
+    await readJson(momentsApiPath(`/api/scans/${z.uuid().parse(scanId)}`), { signal }),
   );
 }
 

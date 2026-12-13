@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"lite-nas/shared/fileaccess"
 )
 
 const (
@@ -57,10 +59,14 @@ type gallerySemanticCandidate struct {
 // semanticGalleryIDs ranks visible gallery metadata with the existing local model.
 // A failed or busy model leaves the caller's lexical results untouched.
 func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, input *listGalleryInput, queryVector *[]float32) ([]string, error) {
-	if c.scans == nil || c.scans.places == nil || c.scans.places.embeddingScript == "" {
+	if c.scans == nil || c.scans.places == nil {
 		return nil, errors.New("semantic model unavailable")
 	}
 	model := c.scans.places
+	plan, err := model.searchEmbeddingPlan()
+	if err != nil {
+		return nil, err
+	}
 	if model.embeddingWorker == nil || model.embeddingWorker.rpc == nil {
 		if _, err := os.Stat(model.embeddingScript); err != nil {
 			return nil, err
@@ -76,7 +82,7 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 	if len(candidates) > 10000 {
 		return nil, errors.New("semantic search exceeds gallery limit")
 	}
-	modelID, size, _, _ := embeddingSettings(model.embeddingModel)
+	modelID, size := plan.modelID, plan.size
 	for index := range candidates {
 		candidate := &candidates[index]
 		var modelName, hash string
@@ -234,10 +240,14 @@ func wantsSemanticSearch(query string) bool {
 // semanticPaths ranks visible image paths by an optional local text model.
 // An unavailable or busy model returns an error so callers retain lexical search.
 func (c galleryController) semanticPaths(ctx context.Context, user string, input *listGalleryInput, queryVector *[]float32) ([]string, error) {
-	if c.scans == nil || c.scans.places == nil || c.scans.places.embeddingScript == "" {
+	if c.scans == nil || c.scans.places == nil {
 		return nil, errors.New("semantic model unavailable")
 	}
 	model := c.scans.places
+	plan, err := model.searchEmbeddingPlan()
+	if err != nil {
+		return nil, err
+	}
 	if model.embeddingWorker == nil || model.embeddingWorker.rpc == nil {
 		if _, err := os.Stat(model.embeddingScript); err != nil {
 			return nil, err
@@ -253,7 +263,7 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 	if len(candidates) > 10000 {
 		return nil, errors.New("semantic search exceeds image limit")
 	}
-	modelID, size, _, _ := embeddingSettings(model.embeddingModel)
+	modelID, size := plan.modelID, plan.size
 	for index := range candidates {
 		candidate := &candidates[index]
 		var modelName, hash string
@@ -304,6 +314,9 @@ func runConfiguredEmbeddingModel(ctx context.Context, model *cityIndex, size int
 		return nil, err
 	}
 	defer model.embeddingMu.Unlock()
+	if !model.permitsModel("VECTOR") {
+		return nil, errAuxiliaryServiceDisabled
+	}
 	if model.embeddingWorker != nil {
 		return model.embeddingWorker.embed(ctx, model.embeddingModel, texts, size)
 	}
@@ -450,6 +463,9 @@ func (c galleryController) semanticCandidates(ctx context.Context, user string, 
 
 // runEmbeddingModel invokes a separate, confined process for one request.
 func runEmbeddingModel(ctx context.Context, script, modelName string, size int, texts []string) ([][]float32, error) {
+	if fileaccess.ValidateHostPath(script) != nil || !validLocalEmbeddingInput(modelName, texts) {
+		return nil, errInvalidAIInput
+	}
 	request, err := json.Marshal(struct {
 		Texts []string `json:"texts"`
 		Model string   `json:"model"`
@@ -474,25 +490,55 @@ func runEmbeddingModel(ctx context.Context, script, modelName string, size int, 
 
 // decodeEmbeddingReply validates one response and its fixed-width normalized vectors.
 func decodeEmbeddingReply(output []byte, count, size int) ([][]float32, error) {
-	var response struct {
-		Vectors []string `json:"vectors"`
-		Error   string   `json:"error"`
+	var response embeddingReply
+	if err := json.Unmarshal(output, &response); err != nil {
+		return nil, errInvalidAIReply
 	}
-	if json.Unmarshal(output, &response) != nil || response.Error != "" || len(response.Vectors) != count {
-		return nil, errors.New("invalid embedding worker response")
+	return response.vectors(count, size)
+}
+
+// vectors verifies the reply count and each encoded vector before conversion.
+func (reply embeddingReply) vectors(count, size int) ([][]float32, error) {
+	if !validEmbeddingDimensions(size) || count < 1 || reply.Error != "" || len(reply.Vectors) != count {
+		return nil, errInvalidAIReply
 	}
 	vectors := make([][]float32, count)
-	for index, encoded := range response.Vectors {
-		blob, err := base64.StdEncoding.DecodeString(encoded)
+	for index, encoded := range reply.Vectors {
+		if len(encoded) != base64.StdEncoding.EncodedLen(4*size) {
+			return nil, errInvalidAIReply
+		}
+		blob, err := base64.StdEncoding.Strict().DecodeString(encoded)
 		if err != nil {
-			return nil, err
+			return nil, errInvalidAIReply
 		}
-		vectors[index] = decodeVector(blob, size)
-		if len(vectors[index]) != size {
-			return nil, errors.New("invalid embedding vector")
+		vector := decodeVector(blob, size)
+		if !validEmbeddingVector(vector, size) {
+			return nil, errInvalidAIReply
 		}
+		vectors[index] = vector
 	}
 	return vectors, nil
+}
+
+// validEmbeddingDimensions prevents unbounded vector arithmetic and serialization.
+func validEmbeddingDimensions(size int) bool {
+	return size > 0 && size <= 3072
+}
+
+// validEmbeddingVector checks dimensions, finite coordinates, and unit normalization.
+func validEmbeddingVector(vector []float32, size int) bool {
+	if !validEmbeddingDimensions(size) || len(vector) != size {
+		return false
+	}
+	var squaredNorm float64
+	for _, value := range vector {
+		coordinate := float64(value)
+		if math.IsNaN(coordinate) || math.IsInf(coordinate, 0) {
+			return false
+		}
+		squaredNorm += coordinate * coordinate
+	}
+	return math.Abs(squaredNorm-1) <= 0.001
 }
 
 // encodeVector stores fixed-width little-endian values in SQLite.
@@ -518,4 +564,19 @@ func decodeVector(blob []byte, size int) []float32 {
 		vector[index] = value
 	}
 	return vector
+}
+
+// embeddingPlan binds cached and fresh vectors to the configured local model.
+type embeddingPlan struct {
+	modelID        string
+	size           int
+	documentPrefix string
+}
+
+func (places *cityIndex) searchEmbeddingPlan() (embeddingPlan, error) {
+	if places == nil || !places.permitsModel("VECTOR") || places.embeddingScript == "" {
+		return embeddingPlan{}, errAuxiliaryServiceDisabled
+	}
+	id, size, _, prefix := embeddingSettings(places.embeddingModel)
+	return embeddingPlan{modelID: id, size: size, documentPrefix: prefix}, nil
 }

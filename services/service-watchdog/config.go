@@ -9,6 +9,7 @@ import (
 	"gopkg.in/ini.v1"
 
 	sharedconfig "lite-nas/shared/config"
+	momentscontract "lite-nas/shared/contracts/moments"
 	"lite-nas/shared/fileio"
 	"lite-nas/shared/systemd"
 )
@@ -81,6 +82,9 @@ func loadWatchdogUnits(file *ini.File, section *ini.Section) (map[string]protect
 	}
 	for _, value := range strings.Split(unitNames, ",") {
 		name := strings.TrimSpace(value)
+		if momentscontract.IsWatchdogExcluded(name) {
+			continue
+		}
 		if !systemd.ValidUnitName(name) || units[name].Name != "" {
 			return nil, fmt.Errorf("invalid or duplicate protected unit %q", name)
 		}

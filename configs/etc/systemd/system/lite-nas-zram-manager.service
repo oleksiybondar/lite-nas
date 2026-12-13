@@ -1,0 +1,11 @@
+[Unit]
+Description=Configure LiteNAS compressed swap
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lite-nas/zram.env
+ExecStart=/usr/libexec/lite-nas/set-zram-limits.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

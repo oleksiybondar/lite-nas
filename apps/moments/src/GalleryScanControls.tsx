@@ -51,7 +51,10 @@ const supportsForce = (kind: Kind): boolean => kind === "CAPTION" || kind === "T
 
 /** Returns whether a job still needs to be polled before dependent work starts. */
 const isActive = (job: GalleryScan | null): boolean =>
-  job?.status === "PENDING" || job?.status === "DISCOVERING" || job?.status === "RUNNING";
+  job?.status === "PENDING" ||
+  job?.status === "DISCOVERING" ||
+  job?.status === "RUNNING" ||
+  job?.status === "PAUSED";
 
 /** Keeps the current phase and processed count readable in a compact table cell. */
 const statusText = (job: GalleryScan | null, getLabel: (key: string) => string): string => {

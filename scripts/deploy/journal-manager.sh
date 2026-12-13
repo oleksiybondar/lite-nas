@@ -18,13 +18,15 @@ deploy.journalManager.installIdentity() {
 	uid="$(id -u "$account")" || return 1
 	gid="$(id -g "$account")" || return 1
 	[[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ && "$uid" -ne 0 ]] || return 1
-	printf 'root:x:0:0:root:/root:/usr/sbin/nologin\n%s:x:%s:%s:LiteNAS Journal Manager:/nonexistent:/usr/sbin/nologin\n' \
-		"$account" "$uid" "$gid" | install -D -m 0644 /dev/stdin /etc/lite-nas/journal-manager.passwd
+	deploy.installGeneratedFile /etc/lite-nas/journal-manager.passwd 0644 \
+		printf 'root:x:0:0:root:/root:/usr/sbin/nologin\n%s:x:%s:%s:LiteNAS Journal Manager:/nonexistent:/usr/sbin/nologin\n' \
+		"$account" "$uid" "$gid"
 }
 
 deploy.journalManager.deploy() {
 	local binary="$1" should_start="${2:-1}" archive="${3:-}"
-	local account=lite-nas-journal-manager image=lite-nas/journal-manager:local
+	local account=lite-nas-journal-manager image
+	image="lite-nas/journal-manager:$(packageVersion.serviceImageTag)" || return 1
 	local config=/etc/lite-nas/journal-manager.conf unit=lite-nas-journal-manager.service
 
 	if ! getent group lite-nas >/dev/null; then groupadd --system lite-nas || return 1; fi

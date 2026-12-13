@@ -17,32 +17,35 @@ import (
 // calculate CPU percentages, maintain history, or publish messages. Those
 // responsibilities belong to downstream pipeline stages.
 type PollingWorker struct {
-	cpuReader fileio.Reader
-	memReader fileio.Reader
-	cpuParser parser.CPUStatParser
-	memParser parser.MemStatParser
-	ticks     <-chan struct{}
-	output    chan<- metrics.RawSystemSnapshot
+	cpuReader  fileio.Reader
+	memReader  fileio.Reader
+	hostPrefix string
+	cpuParser  parser.CPUStatParser
+	memParser  parser.MemStatParser
+	ticks      <-chan struct{}
+	output     chan<- metrics.RawSystemSnapshot
 }
 
 // NewPollingWorker creates a PollingWorker with the dependencies required for
 // periodic metrics polling.
 //
-// The worker depends on readers for CPU/memory data, a tick input channel, and
-// an output channel used to forward raw polling results.
+// The worker receives CPU and memory readers, the host filesystem prefix used
+// for zram statistics, and the channels that drive polling and carry results.
 func NewPollingWorker(
 	cpuReader fileio.Reader,
 	memReader fileio.Reader,
+	hostPrefix string,
 	ticks <-chan struct{},
 	output chan<- metrics.RawSystemSnapshot,
 ) PollingWorker {
 	return PollingWorker{
-		cpuReader: cpuReader,
-		memReader: memReader,
-		cpuParser: parser.CPUStatParser{},
-		memParser: parser.MemStatParser{},
-		ticks:     ticks,
-		output:    output,
+		cpuReader:  cpuReader,
+		memReader:  memReader,
+		hostPrefix: hostPrefix,
+		cpuParser:  parser.CPUStatParser{},
+		memParser:  parser.MemStatParser{},
+		ticks:      ticks,
+		output:     output,
 	}
 }
 
@@ -98,5 +101,6 @@ func (w PollingWorker) poll() (metrics.RawSystemSnapshot, error) {
 		CPU:       cpuSample,
 		Mem:       memSample,
 		Swap:      swapSample,
+		Zram:      readZramSample(w.hostPrefix),
 	}, nil
 }

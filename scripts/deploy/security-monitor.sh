@@ -24,7 +24,7 @@ deploy.securityMonitor.deployAntivirus() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
 	local user=lite-nas-antivirus
-	local image="${LITE_NAS_ANTIVIRUS_IMAGE:-lite-nas/antivirus:local}"
+	local image="${LITE_NAS_ANTIVIRUS_IMAGE:-lite-nas/antivirus:$(packageVersion.serviceImageTag)}"
 	local image_archive="${LITE_NAS_ANTIVIRUS_IMAGE_ARCHIVE:-}"
 	local config_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/antivirus.conf"
 	local config_target=/etc/lite-nas/antivirus.conf
@@ -161,7 +161,7 @@ deploy.securityMonitor.deployNetworkSecurity() {
 	local should_start="${2:-1}"
 	local image_archive="${3:-${LITE_NAS_NETWORK_SECURITY_IMAGE_ARCHIVE:-}}"
 	local user=lite-nas-network-security
-	local image="${LITE_NAS_NETWORK_SECURITY_IMAGE:-lite-nas/network-security:local}"
+	local image="${LITE_NAS_NETWORK_SECURITY_IMAGE:-lite-nas/network-security:$(packageVersion.serviceImageTag)}"
 	local config_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/network-security.conf"
 	local config_target=/etc/lite-nas/network-security.conf
 	local unit_source="$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-network-security.service"
@@ -244,7 +244,8 @@ deploy.securityMonitor.deploy() {
 	local rules_source="$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/log-analysis/rules.d"
 	local rules_target=/etc/lite-nas/log-analysis/rules.d
 	local image_archive="${LITE_NAS_LOG_ANALYSIS_IMAGE_ARCHIVE:-}"
-	local image="lite-nas/$name:local"
+	local image
+	image="lite-nas/$name:$(packageVersion.serviceImageTag)" || return 1
 	local log_dir=/var/log/lite-nas
 
 	if [ "$name" = "antivirus" ]; then

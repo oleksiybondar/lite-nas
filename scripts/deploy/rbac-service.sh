@@ -24,7 +24,7 @@ readonly LITE_NAS_RBAC_SUDOERS_TARGET="${LITE_NAS_RBAC_SUDOERS_TARGET:-/etc/sudo
 readonly LITE_NAS_RBAC_LOG_DIR="${LITE_NAS_RBAC_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_RBAC_LOG_FILE="${LITE_NAS_RBAC_LOG_FILE:-$LITE_NAS_RBAC_LOG_DIR/rbac-service.log}"
 readonly LITE_NAS_RBAC_ENV_FILE="${LITE_NAS_RBAC_ENV_FILE:-/etc/lite-nas/rbac-service.env}"
-readonly LITE_NAS_RBAC_IMAGE="${LITE_NAS_RBAC_IMAGE:-lite-nas/rbac-service:local}"
+readonly LITE_NAS_RBAC_IMAGE="${LITE_NAS_RBAC_IMAGE:-lite-nas/rbac-service:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_RBAC_PROFILE="usr.libexec.lite-nas.rbac-service"
 
 deploy.rbacService.usage() {

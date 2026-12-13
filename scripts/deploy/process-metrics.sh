@@ -21,7 +21,7 @@ readonly LITE_NAS_PROCESS_METRICS_LOG_DIR="${LITE_NAS_PROCESS_METRICS_LOG_DIR:-/
 readonly LITE_NAS_PROCESS_METRICS_LOG_FILE="${LITE_NAS_PROCESS_METRICS_LOG_FILE:-$LITE_NAS_PROCESS_METRICS_LOG_DIR/process-metrics.log}"
 readonly LITE_NAS_PROCESS_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/process-metrics.log"
 readonly LITE_NAS_PROCESS_METRICS_ENV_FILE="${LITE_NAS_PROCESS_METRICS_ENV_FILE:-/etc/lite-nas/process-metrics.env}"
-readonly LITE_NAS_PROCESS_METRICS_IMAGE="${LITE_NAS_PROCESS_METRICS_IMAGE:-lite-nas/process-metrics:local}"
+readonly LITE_NAS_PROCESS_METRICS_IMAGE="${LITE_NAS_PROCESS_METRICS_IMAGE:-lite-nas/process-metrics:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_PROCESS_METRICS_PROFILE="usr.libexec.lite-nas.process-metrics"
 
 deploy.processMetrics.requireTools() {

@@ -23,7 +23,7 @@ readonly LITE_NAS_NETWORK_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/network-met
 readonly LITE_NAS_NETWORK_METRICS_HOST_LOG_FILE="/var/log/lite-nas/network-metrics.log"
 readonly LITE_NAS_NETWORK_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-network-metrics/network-metrics.log"
 readonly LITE_NAS_NETWORK_METRICS_ENV_FILE="${LITE_NAS_NETWORK_METRICS_ENV_FILE:-/etc/lite-nas/network-metrics.env}"
-readonly LITE_NAS_NETWORK_METRICS_IMAGE="${LITE_NAS_NETWORK_METRICS_IMAGE:-lite-nas/network-metrics:local}"
+readonly LITE_NAS_NETWORK_METRICS_IMAGE="${LITE_NAS_NETWORK_METRICS_IMAGE:-lite-nas/network-metrics:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_NETWORK_METRICS_PROFILE="usr.libexec.lite-nas.network-metrics"
 
 deploy.networkMetrics.usage() {

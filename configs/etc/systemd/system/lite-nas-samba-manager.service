@@ -6,6 +6,7 @@ Wants=nats-server.service lite-nas-auth.service
 After=lite-nas-samba.service nats-server.service lite-nas-auth.service
 
 [Service]
+MemorySwapMax=0
 Type=exec
 Slice=system-lite-nas-samba.slice
 EnvironmentFile=/etc/lite-nas/samba-manager.env

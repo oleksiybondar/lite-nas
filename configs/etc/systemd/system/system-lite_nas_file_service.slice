@@ -4,6 +4,6 @@ Description=LiteNAS file-service container resource controls
 [Slice]
 CPUWeight=100
 CPUQuota=200%
-MemoryHigh=282M
+MemoryHigh=256M
 MemoryMax=308M
-MemorySwapMax=1024M
+MemorySwapMax=64M

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	sharedconfig "lite-nas/shared/config"
+	momentscontract "lite-nas/shared/contracts/moments"
 	contract "lite-nas/shared/contracts/servicesmanager"
 	"lite-nas/shared/fileio"
 	"lite-nas/shared/systemd"
@@ -65,6 +66,9 @@ func loadWatchdogPolicy(path string) ([]watchdogPolicyTarget, error) {
 	seen := make(map[string]struct{})
 	for _, value := range strings.Split(names, ",") {
 		name := strings.TrimSpace(value)
+		if momentscontract.IsWatchdogExcluded(name) {
+			continue
+		}
 		if !systemd.ValidUnitName(name) {
 			return nil, fmt.Errorf("invalid Watchdog policy unit %q", name)
 		}

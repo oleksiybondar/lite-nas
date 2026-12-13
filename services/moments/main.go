@@ -228,15 +228,20 @@ func run(ctx context.Context, path string) error {
 	}
 	places.online = newReverseGeocoder(store, cfg.GeocoderURL)
 	places.modelContext = ctx
-	places.messaging = infra.Client
+	settings, err := newApplicationSettings(ctx, store.db, infra.Client, verifier, infra.Logger)
+	if err != nil {
+		return err
+	}
+	places.settings = settings
+	places.messaging = auxiliaryMessaging{Client: infra.Client, settings: settings}
 	places.captionScript = cfg.CaptionScript
 	places.embeddingScript = cfg.EmbeddingScript
 	places.embeddingModel = cfg.EmbeddingModel
-	if cfg.CaptionScript != "" {
-		places.captionWorker = &captionWorker{places: places, rpc: infra.Client}
+	if places.captionScript != "" {
+		places.captionWorker = &captionWorker{places: places, rpc: places.messaging}
 	}
-	if cfg.EmbeddingScript != "" {
-		places.embeddingWorker = &embeddingWorker{rpc: infra.Client}
+	if places.embeddingScript != "" {
+		places.embeddingWorker = &embeddingWorker{rpc: places.messaging}
 	}
 	files := newFileServiceClient(cfg.FileServiceURL)
 	auth := browserauth.NewAuthService(infra.Client, verifier, "moments")
@@ -260,6 +265,10 @@ func run(ctx context.Context, path string) error {
 	if err := scans.resumeModelJobs(ctx); err != nil {
 		return err
 	}
+	if err := settings.registerRPC(infra.Server); err != nil {
+		return err
+	}
+	settings.reconcile(ctx)
 	if err := scans.startQueueWorker(ctx); err != nil {
 		return err
 	}
@@ -370,6 +379,9 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 		mountGalleryRoutes(api, galleryController{auth: auth, store: store, files: files, scans: scans, thumbnailDir: thumbnailDir, workingDir: workingDir, users: users})
 	}
 	if scans != nil && scans.places != nil {
+		if scans.places.settings != nil {
+			scans.places.settings.mountHTTP(taggedAPI(api, "settings"))
+		}
 		models := aiModelsController{auth: auth, places: scans.places}
 		modelRoutes := taggedAPI(api, "ai-models")
 		huma.Get(modelRoutes, "/api/ai-models", models.list)

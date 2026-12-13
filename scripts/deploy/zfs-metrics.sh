@@ -20,7 +20,7 @@ readonly LITE_NAS_ZFS_METRICS_LOG_DIR="${LITE_NAS_ZFS_METRICS_LOG_DIR:-/var/log/
 readonly LITE_NAS_ZFS_METRICS_LOG_FILE="${LITE_NAS_ZFS_METRICS_LOG_FILE:-$LITE_NAS_ZFS_METRICS_LOG_DIR/zfs-metrics.log}"
 readonly LITE_NAS_ZFS_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-zfs-metrics/zfs-metrics.log"
 readonly LITE_NAS_ZFS_METRICS_CERT_DIR="${LITE_NAS_ZFS_METRICS_CERT_DIR:-/etc/lite-nas/certificates/transport/lite-nas-zfs-metrics}"
-readonly LITE_NAS_ZFS_METRICS_IMAGE="${LITE_NAS_ZFS_METRICS_IMAGE:-lite-nas/zfs-metrics:local}"
+readonly LITE_NAS_ZFS_METRICS_IMAGE="${LITE_NAS_ZFS_METRICS_IMAGE:-lite-nas/zfs-metrics:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_ZFS_METRICS_ENV_FILE="${LITE_NAS_ZFS_METRICS_ENV_FILE:-/etc/lite-nas/zfs-metrics.env}"
 readonly LITE_NAS_ZFS_METRICS_PROFILE="usr.libexec.lite-nas.zfs-metrics"
 
@@ -121,9 +121,9 @@ deploy.zfsMetrics.installEnvironment() {
 		log.error "ZFS Metrics must use an unprivileged host UID."
 		return 1
 	fi
-	printf 'ZFS_METRICS_UID=%s\nZFS_METRICS_GID=%s\nZFS_METRICS_LITE_NAS_GID=%s\nZFS_METRICS_IMAGE=%s\n' \
-		"$uid" "$gid" "$config_gid" "$LITE_NAS_ZFS_METRICS_IMAGE" |
-		install -D -m 0600 /dev/stdin "$LITE_NAS_ZFS_METRICS_ENV_FILE" || return 1
+	deploy.installGeneratedFile "$LITE_NAS_ZFS_METRICS_ENV_FILE" 0600 \
+		printf 'ZFS_METRICS_UID=%s\nZFS_METRICS_GID=%s\nZFS_METRICS_LITE_NAS_GID=%s\nZFS_METRICS_IMAGE=%s\n' \
+		"$uid" "$gid" "$config_gid" "$LITE_NAS_ZFS_METRICS_IMAGE" || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/zfs-metrics.conf container-identity "$LITE_NAS_ZFS_METRICS_ENV_FILE" || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf zfs-metrics-container "$LITE_NAS_ZFS_METRICS_UNIT_TARGET" || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/apparmor.conf zfs-metrics-container "/etc/apparmor.d/$LITE_NAS_ZFS_METRICS_PROFILE" || return 1

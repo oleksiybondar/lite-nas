@@ -20,7 +20,7 @@ readonly LITE_NAS_STREAM_SERVICE_SUDOERS_SOURCE="${LITE_NAS_STREAM_SERVICE_SUDOE
 readonly LITE_NAS_STREAM_SERVICE_ENV_FILE="${LITE_NAS_STREAM_SERVICE_ENV_FILE:-/etc/lite-nas/stream-service.env}"
 readonly LITE_NAS_STREAM_SERVICE_LOG_DIR="${LITE_NAS_STREAM_SERVICE_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_STREAM_SERVICE_LOG_FILE="${LITE_NAS_STREAM_SERVICE_LOG_FILE:-$LITE_NAS_STREAM_SERVICE_LOG_DIR/stream-service.log}"
-readonly LITE_NAS_STREAM_SERVICE_IMAGE="${LITE_NAS_STREAM_SERVICE_IMAGE:-lite-nas/stream-service:local}"
+readonly LITE_NAS_STREAM_SERVICE_IMAGE="${LITE_NAS_STREAM_SERVICE_IMAGE:-lite-nas/stream-service:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_STREAM_SERVICE_PROFILE="lite-nas-stream-service"
 
 deploy.streamService.requireTools() {

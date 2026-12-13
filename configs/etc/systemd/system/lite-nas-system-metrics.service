@@ -8,6 +8,7 @@ Requires=system-lite_nas_system_metrics.slice
 After=system-lite_nas_system_metrics.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/system-metrics.env
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-system-metrics \
     --cgroup-parent=system-lite_nas_system_metrics.slice \
-    --memory=10m \
-    --memory-swap=30m \
+    --memory=11m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -32,6 +32,7 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-system-metrics:/etc/lite-nas/certificates/transport/lite-nas-system-metrics:ro \
     --volume /proc:/mnt/host/proc:ro \
+    --volume /sys/devices/virtual/block:/mnt/host/sys/devices/virtual/block:ro \
     --volume /var/log/lite-nas/system-metrics.log:/var/log/system-metrics.log:rw \
     ${SYSTEM_METRICS_IMAGE}
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-system-metrics

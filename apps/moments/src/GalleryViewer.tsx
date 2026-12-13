@@ -25,6 +25,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCarousel } from "./CarouselContext";
 import { useGallery } from "./GalleryContext";
 import type { PhotoMetadata } from "./GalleryExif";
+import { GalleryImageAI, type GalleryImageAIOptions } from "./GalleryImageAI";
 import { GalleryItemMenu } from "./GalleryItemMenu";
 import { GalleryPreviewStrip } from "./GalleryPreviewStrip";
 import { GalleryUploaderLabel } from "./GalleryUploaderLabel";
@@ -33,7 +34,11 @@ import { GalleryViewerMedia } from "./GalleryViewerMedia";
 import { galleryDownloadUrl, imageDelaySchema, videoAutoplaySchema } from "./gallery-model";
 
 /** Presents the selected original in a modal while leaving the wall mounted. */
-export const GalleryViewer = (): ReactElement => {
+export const GalleryViewer = ({
+  imageAI,
+}: {
+  imageAI?: GalleryImageAIOptions;
+} = {}): ReactElement => {
   const { getLabel } = useLanguage();
   const { items, queue, metadata } = useGallery();
   useSyncExternalStore(queue.subscribe, queue.getSnapshot);
@@ -350,8 +355,11 @@ export const GalleryViewer = (): ReactElement => {
               </Typography>
             )}
             <GalleryViewerDetails item={current} details={details} />
+            {imageAI && current.kind === "image" && imageAI.canManage(current) && (
+              <GalleryImageAI key={current.id} item={current} options={imageAI} />
+            )}
             <Box sx={{ position: "absolute", right: 12, bottom: 12, zIndex: 1 }}>
-              <GalleryItemMenu item={current} wall />
+              <GalleryItemMenu item={current} wall onDeleted={closeViewer} />
             </Box>
           </Stack>
           {!fullscreen && (

@@ -3,12 +3,23 @@ package main
 import (
 	"net/http"
 	"os"
+	"strconv"
+	"syscall"
 
 	"lite-nas/shared/fileaccess"
 )
 
-// statResource returns the kind of one source path after File Service authorization.
+// statResource reads source identity or removes one authorized regular file.
 func (s *fileService) statResource(writer http.ResponseWriter, request *http.Request, subject fileaccess.Subject) {
+	if request.Method == http.MethodDelete {
+		query := request.URL.RawQuery
+		if query != "" && query != "owner=caller" {
+			writeError(writer, http.StatusBadRequest, "invalid_query")
+			return
+		}
+		s.deletePath(writer, request, subject, "/stat", true, query == "owner=caller")
+		return
+	}
 	if request.Method != http.MethodGet {
 		writeError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
@@ -45,5 +56,15 @@ func (s *fileService) statResource(writer http.ResponseWriter, request *http.Req
 		decisionError(writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, map[string]string{"path": resolved, "kind": kind})
+	writeJSON(writer, http.StatusOK, struct {
+		Path          string `json:"path"`
+		Kind          string `json:"kind"`
+		OwnedByCaller bool   `json:"ownedByCaller"`
+	}{Path: resolved, Kind: kind, OwnedByCaller: ownedByFileCaller(info, subject)})
+}
+
+// ownedByFileCaller compares the filesystem owner to the resolved Unix identity.
+func ownedByFileCaller(info os.FileInfo, subject fileaccess.Subject) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && strconv.FormatUint(uint64(stat.Uid), 10) == subject.UID
 }

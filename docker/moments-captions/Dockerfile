@@ -15,10 +15,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && /opt/lite-nas-models/bin/python -c 'import PIL, torch, transformers'
 
-COPY caption_image.py install_caption_model.py model_nats_service.py /opt/lite-nas/
+COPY caption_image.py install_caption_model.py model_nats_service.py ai_input.py /opt/lite-nas/
 
 RUN sed -i 's/^moments-model:/lite-nas-moments-captions:/' /etc/passwd /etc/group
 
-USER lite-nas-moments-captions:lite-nas-moments-captions
+USER 10001:10001
 WORKDIR /opt/lite-nas
 ENTRYPOINT ["/opt/lite-nas-models/bin/python", "/opt/lite-nas/model_nats_service.py"]

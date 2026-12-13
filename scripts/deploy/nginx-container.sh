@@ -11,7 +11,8 @@ deploy.nginxContainer.deploy() {
 	if [ "${LITE_NAS_NGINX_CONTAINER_DEPLOYED:-0}" = 1 ]; then return 0; fi
 	local should_start="${1:-1}"
 	local image_archive="${2:-${LITE_NAS_NGINX_IMAGE_ARCHIVE:-}}"
-	local image=lite-nas/nginx:local
+	local image
+	image="lite-nas/nginx:$(packageVersion.serviceImageTag)" || return 1
 	local user=lite-nas-nginx
 	local uid gid profile_source profile_target cache_dir
 	profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.nginx-container"
@@ -69,8 +70,8 @@ deploy.nginxContainer.deploy() {
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1
 	fi
-	printf 'NGINX_UID=%s\nNGINX_GID=%s\nNGINX_IMAGE=%s\n' "$uid" "$gid" "$image" |
-		install -D -m 0600 /dev/stdin /etc/lite-nas/nginx.env || return 1
+	deploy.installGeneratedFile /etc/lite-nas/nginx.env 0600 \
+		printf 'NGINX_UID=%s\nNGINX_GID=%s\nNGINX_IMAGE=%s\n' "$uid" "$gid" "$image" || return 1
 	deploy.containerizedGoService.installResourceSlice nginx /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-nginx.service" /etc/systemd/system/lite-nas-nginx.service || return 1
 	# Existing backup specs are retained by config deployment, so add new entries on upgrades.

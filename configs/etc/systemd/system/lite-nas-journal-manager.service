@@ -8,6 +8,7 @@ Requires=system-lite_nas_journal_manager.slice
 After=system-lite_nas_journal_manager.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/journal-manager.env
 # The confined sudo helper needs write access to vacuum archived journals.
@@ -16,8 +17,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-journal-manager \
     --cgroup-parent=system-lite_nas_journal_manager.slice \
-    --memory=16m \
-    --memory-swap=48m \
+    --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

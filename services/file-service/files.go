@@ -440,7 +440,13 @@ func (s *fileService) list(writer http.ResponseWriter, request *http.Request, su
 
 // deleteFile checks policy and RBAC before one user-scoped regular-file removal.
 func (s *fileService) deleteFile(writer http.ResponseWriter, request *http.Request, subject fileaccess.Subject) {
-	requested, err := hostPath(request, "")
+	s.deletePath(writer, request, subject, "", false, false)
+}
+
+// deletePath applies the existing delete policy, optionally limiting it to a
+// regular file and checking its current Unix owner.
+func (s *fileService) deletePath(writer http.ResponseWriter, request *http.Request, subject fileaccess.Subject, prefix string, fileOnly, requireOwner bool) {
+	requested, err := hostPath(request, prefix)
 	if err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_path")
 		return
@@ -460,6 +466,10 @@ func (s *fileService) deleteFile(writer http.ResponseWriter, request *http.Reque
 		writeError(writer, http.StatusNotFound, "not_found")
 		return
 	}
+	if fileOnly && resolved != requested {
+		writeError(writer, http.StatusBadRequest, "unsupported_target")
+		return
+	}
 	if err := s.policy.AllowMutation(resolved); err != nil {
 		writeError(writer, http.StatusForbidden, "protected_path")
 		return
@@ -476,6 +486,14 @@ func (s *fileService) deleteFile(writer http.ResponseWriter, request *http.Reque
 	info, err := os.Lstat(storageResolved)
 	if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
 		writeError(writer, http.StatusBadRequest, "unsupported_target")
+		return
+	}
+	if fileOnly && !info.Mode().IsRegular() {
+		writeError(writer, http.StatusBadRequest, "unsupported_target")
+		return
+	}
+	if requireOwner && !ownedByFileCaller(info, subject) {
+		decisionError(writer, fileaccess.ErrDenied)
 		return
 	}
 	if err := s.auth.Operation(request.Context(), subject, resolved, rbaccontract.PathOperationDelete); err != nil {

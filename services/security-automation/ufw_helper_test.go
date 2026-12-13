@@ -20,14 +20,14 @@ func TestUFWHelperArgumentsBuildsScopedRule(t *testing.T) {
 }
 
 // TestUFWHelperArgumentsBuildsAllTrafficRule checks the scan action blocks
-// every inbound port and protocol on one verified physical interface.
+// every inbound TCP port on one verified physical interface.
 // Requirements: security-automation/SR-002.
 func TestUFWHelperArgumentsBuildsAllTrafficRule(t *testing.T) {
 	args, err := ufwHelperArguments("apply", "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_scan_source_ip", func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"insert", "1", "deny", "in", "on", "physical0", "from", "198.51.100.10", "to", "any", "comment", "lite-nas-security-automation-A1B2C3D4E5F6G7H8"}
+	want := []string{"insert", "1", "deny", "in", "on", "physical0", "proto", "tcp", "from", "198.51.100.10", "to", "any", "port", "1:65535", "comment", "lite-nas-security-automation-A1B2C3D4E5F6G7H8"}
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("scan UFW arguments = %v", args)
 	}
@@ -51,7 +51,7 @@ func TestUFWHelperArgumentsRestoresAllTrafficRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"delete", "deny", "in", "on", "physical0", "from", "198.51.100.10", "to", "any", "comment", "lite-nas-security-automation-A1B2C3D4E5F6G7H8"}
+	want := []string{"delete", "deny", "in", "on", "physical0", "proto", "tcp", "from", "198.51.100.10", "to", "any", "port", "1:65535", "comment", "lite-nas-security-automation-A1B2C3D4E5F6G7H8"}
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("scan restore UFW arguments = %v", args)
 	}
@@ -117,9 +117,9 @@ func TestUFWHelperArgumentsRestoresByExactComment(t *testing.T) {
 // Requirements: security-automation/SR-002.
 func TestFindOwnedUFWRuleAcceptsOnlyMatchingComment(t *testing.T) {
 	status := "Status: active\n\n[ 1] 443/tcp on physical0 DENY IN 198.51.100.10 # lite-nas-security-automation-A1B2C3D4E5F6G7H8\n[ 2] 443/tcp ALLOW IN Anywhere\n"
-	number, present, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_source_ip")
-	if err != nil || !present || number != 1 {
-		t.Fatalf("owned UFW rule = %d, %t, %v", number, present, err)
+	number, _, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_source_ip")
+	if err != nil || number != 1 {
+		t.Fatalf("owned UFW rule = %d, %t, %v", number, number != 0, err)
 	}
 }
 
@@ -164,9 +164,9 @@ func TestHasScopedUFWRuleFindsUnownedDeny(t *testing.T) {
 // Requirements: security-automation/SR-002.
 func TestFindOwnedUFWRuleAcceptsIPv6NumberedStatus(t *testing.T) {
 	status := "Status: active\n[ 1] 443/tcp (v6) on physical0 DENY IN 2001:db8::10 # lite-nas-security-automation-A1B2C3D4E5F6G7H8\n"
-	_, present, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "2001:db8::10", "block_source_ip")
-	if err != nil || !present {
-		t.Fatalf("IPv6 owned UFW rule = %t, %v", present, err)
+	number, legacy, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "2001:db8::10", "block_source_ip")
+	if err != nil || number != 1 || legacy {
+		t.Fatalf("IPv6 owned UFW rule = %t, %v", number != 0, err)
 	}
 }
 
@@ -175,9 +175,9 @@ func TestFindOwnedUFWRuleAcceptsIPv6NumberedStatus(t *testing.T) {
 // Requirements: security-automation/SR-002.
 func TestFindOwnedUFWRuleAcceptsAllTrafficScope(t *testing.T) {
 	status := "Status: active\n[ 1] Anywhere on physical0 DENY IN 198.51.100.10 # lite-nas-security-automation-A1B2C3D4E5F6G7H8\n"
-	_, present, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_scan_source_ip")
-	if err != nil || !present {
-		t.Fatalf("all-traffic owned rule = %t, %v", present, err)
+	number, legacy, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_scan_source_ip")
+	if err != nil || number != 1 || !legacy {
+		t.Fatalf("all-traffic owned rule = %t, %v", legacy, err)
 	}
 }
 
@@ -186,8 +186,19 @@ func TestFindOwnedUFWRuleAcceptsAllTrafficScope(t *testing.T) {
 // Requirements: security-automation/SR-002.
 func TestFindOwnedUFWRuleAcceptsIPv6AllTrafficScope(t *testing.T) {
 	status := "Status: active\n[ 1] Anywhere (v6) on physical0 DENY IN 2001:db8::10 # lite-nas-security-automation-A1B2C3D4E5F6G7H8\n"
-	_, present, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "2001:db8::10", "block_scan_source_ip")
-	if err != nil || !present {
-		t.Fatalf("IPv6 all-traffic owned rule = %t, %v", present, err)
+	number, legacy, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "2001:db8::10", "block_scan_source_ip")
+	if err != nil || number != 1 || !legacy {
+		t.Fatalf("IPv6 all-traffic owned rule = %t, %v", legacy, err)
+	}
+}
+
+// TestFindOwnedUFWRuleAcceptsTCPScanScope verifies the numbered TCP-only
+// rule is recognized without treating it as a legacy all-traffic rule.
+// Requirements: security-automation/SR-002.
+func TestFindOwnedUFWRuleAcceptsTCPScanScope(t *testing.T) {
+	status := "Status: active\n[ 1] 1:65535/tcp on physical0 DENY IN 198.51.100.10 # lite-nas-security-automation-A1B2C3D4E5F6G7H8\n"
+	number, legacy, err := findOwnedUFWRule(status, "A1B2C3D4E5F6G7H8", "physical0", "198.51.100.10", "block_scan_source_ip")
+	if err != nil || number != 1 || legacy {
+		t.Fatalf("TCP scan rule = %d, legacy %t, %v", number, legacy, err)
 	}
 }

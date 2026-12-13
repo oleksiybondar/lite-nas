@@ -3,8 +3,11 @@ Description=LiteNAS network-manager
 AssertSecurity=apparmor
 After=docker.service nats-server.service lite-nas-before-startup.service lite-nas-network-manager-command.socket
 Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-network-manager-command.socket
+Requires=system-lite_nas_network_manager.slice
+After=system-lite_nas_network_manager.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/network-manager.env
 ExecStartPre=/usr/bin/docker image inspect ${NETWORK_MANAGER_IMAGE}
@@ -13,8 +16,8 @@ ExecStartPre=/usr/bin/docker image inspect ${NETWORK_MANAGER_IMAGE}
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-network-manager \
-    --memory=16m \
-    --memory-swap=48m \
+    --cgroup-parent=system-lite_nas_network_manager.slice \
+    --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --network host \
     --userns host \

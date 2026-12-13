@@ -11,6 +11,8 @@ import os
 import pathlib
 import sys
 
+from ai_input import decode_model_input, valid_ai_text
+
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 MODEL_ROOT = pathlib.Path("/usr/local/lib/lite-nas/moments")
@@ -106,30 +108,26 @@ def main() -> None:
     if len(sys.argv) == 3 and sys.argv[1] == "--serve":
         serve(sys.argv[2])
         return
-    request = json.loads(sys.stdin.buffer.readline(21 * 1024 * 1024))
-    texts = request.get("texts")
+    request_limit = 21 * 1024 * 1024
+    request = decode_model_input(sys.stdin.buffer.readline(request_limit + 1), request_limit)
     model = request.get("model", "e5")
     if model not in ("e5", "embeddinggemma"):
         raise ValueError("invalid embedding model")
-    if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_TEXTS:
-        raise ValueError("invalid text count")
-    if any(
-        not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES
-        for text in texts
-    ):
-        raise ValueError("invalid text")
+    texts = validate_request(request, model)
     print(json.dumps({"vectors": embed(texts, model)}, separators=(",", ":")), flush=True)
 
 
 def validate_request(request: dict, model: str) -> list[str]:
     """Validate one bounded request before passing text to the resident model."""
-    texts = request.get("texts")
+    if set(request) not in ({"texts"}, {"model", "texts"}):
+        raise ValueError("invalid text fields")
+    texts = request["texts"]
     if request.get("model", model) != model:
         raise ValueError("request model does not match resident model")
     if not isinstance(texts, list) or not 1 <= len(texts) <= MAX_TEXTS:
         raise ValueError("invalid text count")
     if any(
-        not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES
+        not valid_ai_text(text, MAX_TEXT_BYTES, MAX_TEXT_BYTES)
         for text in texts
     ):
         raise ValueError("invalid text")
@@ -142,15 +140,19 @@ def serve(model: str) -> None:
         raise ValueError("invalid embedding model")
     loaded = load_model(model)
     print('{"ready":true}', flush=True)
-    while line := sys.stdin.buffer.readline(21 * 1024 * 1024):
+    request_limit = 21 * 1024 * 1024
+    while line := sys.stdin.buffer.readline(request_limit + 1):
+        if len(line) > request_limit or not line.endswith(b"\n"):
+            print('{"error":"invalid embedding request frame"}', flush=True)
+            return
         try:
-            request = json.loads(line)
+            request = decode_model_input(line, request_limit)
             vectors = embed(validate_request(request, model), model, loaded)
             response = {"vectors": vectors}
         except (
             Exception
-        ) as error:  # Keep a bad input or inference failure from desynchronizing the stream.
-            print(f"embedding request failed: {type(error).__name__}: {error}", file=sys.stderr)
+        ):  # Keep a bad input or inference failure from desynchronizing the stream.
+            print("embedding request failed", file=sys.stderr)
             response = {"error": "embedding request failed"}
         print(json.dumps(response, separators=(",", ":")), flush=True)
 

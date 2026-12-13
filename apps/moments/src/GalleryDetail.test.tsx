@@ -358,7 +358,7 @@ test("a shared album member uploads into their own folder", async () => {
   expect(await screen.findByText("Destination: /home/Photos/1001")).toBeTruthy();
 });
 
-test("a shared album member upload does not call the owner-only media scan", async () => {
+test("a shared album member indexes their own uploaded photo", async () => {
   vi.mocked(createDirectory).mockResolvedValue(undefined);
   renderCollection(undefined, [], {
     ...collection,
@@ -368,7 +368,9 @@ test("a shared album member upload does not call the owner-only media scan", asy
   });
   fireEvent.click(await screen.findByRole("button", { name: "Upload media" }));
   fireEvent.click(await screen.findByRole("button", { name: "Complete upload" }));
-  await waitFor(() => expect(scanUploadedMedia).not.toHaveBeenCalled());
+  await waitFor(() =>
+    expect(scanUploadedMedia).toHaveBeenCalledWith(collection.id, "/home/Photos/1001/new.jpg"),
+  );
 });
 
 test("an existing member upload folder is verified before opening uploads", async () => {

@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 	_ "modernc.org/sqlite"
+
+	"lite-nas/shared/fileaccess"
 )
 
 // galleryStore owns durable Moments metadata and its schema migration.
@@ -353,12 +355,19 @@ func openGalleryStore(path string) (*galleryStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("recover Moments media jobs: %w", err)
 	}
+	if err := createSettings(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("initialize Moments settings: %w", err)
+	}
 	return &galleryStore{db: db}, nil
 }
 
-// migrateJobProvenance records the actor and caption overwrite choice for queued work.
+// migrateJobProvenance records the actor, overwrite choice, and producing model.
 func migrateJobProvenance(db *sql.DB) error {
 	for _, migration := range []struct{ table, column, statement string }{
+		{"media_scan_jobs", "source_path", `ALTER TABLE media_scan_jobs ADD COLUMN source_path TEXT NOT NULL DEFAULT ''`},
+		{"translation_scan_jobs", "source_path", `ALTER TABLE translation_scan_jobs ADD COLUMN source_path TEXT NOT NULL DEFAULT ''`},
+		{"media_caption_translations", "model_id", `ALTER TABLE media_caption_translations ADD COLUMN model_id TEXT NOT NULL DEFAULT 'Helsinki-NLP/opus-mt'`},
 		{"media_scan_jobs", "triggered_by", `ALTER TABLE media_scan_jobs ADD COLUMN triggered_by TEXT NOT NULL DEFAULT 'unknown'`},
 		{"media_scan_jobs", "force", `ALTER TABLE media_scan_jobs ADD COLUMN force INTEGER NOT NULL DEFAULT 0 CHECK(force IN (0,1))`},
 		{"media_scan_jobs", "source_version", `ALTER TABLE media_scan_jobs ADD COLUMN source_version TEXT NOT NULL DEFAULT ''`},
@@ -472,14 +481,15 @@ func (store *galleryStore) writeMediaFile(ctx context.Context, tx *sql.Tx, item 
 		return err
 	}
 	if item.Caption != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(path) DO UPDATE SET caption=excluded.caption,search_key=excluded.search_key,model=excluded.model,updated_at=excluded.updated_at
-			WHERE media_captions.caption IS NOT excluded.caption`, item.Path, *item.Caption, searchKey(*item.Caption), captionModel, timestamp()); err != nil {
+		if err := writeValidatedCaption(ctx, tx, item.Path, *item.Caption, captionModel); err != nil {
 			return err
 		}
 	}
 	desired := []any{item.Path}
 	for _, tag := range item.Tags {
+		if !validAIText(tag.Category, 64) || !validAIText(tag.Value, 256) || !safeAITextEncoding(tag.Search) {
+			return errInvalidAIReply
+		}
 		key := norm.NFC.String(strings.ToLower(strings.TrimSpace(tag.Value)))
 		if key == "" {
 			continue
@@ -508,6 +518,21 @@ func (store *galleryStore) writeMediaFile(ctx context.Context, tx *sql.Tx, item 
 		return err
 	}
 	return nil
+}
+
+// writeValidatedCaption stores only bounded plain text and recognized provenance.
+func writeValidatedCaption(ctx context.Context, writer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, path, caption, model string,
+) error {
+	if model != captionModel || fileaccess.ValidateHostPath(path) != nil || !safeAITextEncoding(path) || !validAIText(caption, 512) {
+		return errInvalidAIReply
+	}
+	_, err := writer.ExecContext(ctx, `INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(path) DO UPDATE SET caption=excluded.caption,search_key=excluded.search_key,model=excluded.model,updated_at=excluded.updated_at
+		WHERE media_captions.caption IS NOT excluded.caption OR media_captions.model IS NOT excluded.model`,
+		path, caption, searchKey(caption), model, timestamp())
+	return err
 }
 
 // migrateTagSearchKeys adds and fills accent-folded keys without changing tag identity.

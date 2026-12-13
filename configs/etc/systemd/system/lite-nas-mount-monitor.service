@@ -8,6 +8,7 @@ Requires=system-lite_nas_mount_monitor.slice
 After=system-lite_nas_mount_monitor.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/mount-monitor.env
 # The writable application log feeds host logrotate and Log Analysis.
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-mount-monitor \
     --cgroup-parent=system-lite_nas_mount_monitor.slice \
-    --memory=16m \
-    --memory-swap=48m \
+    --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

@@ -2,6 +2,22 @@ import { hostPathSchema } from "@lite-nas/file-browser";
 import { z } from "zod";
 import { galleryLayoutModeSchema } from "./GalleryLayout";
 
+/** Captions are plain text rendered by React and carry only prose whitespace. */
+const captionTextSchema = z
+  .string()
+  .max(4096)
+  .refine((value) =>
+    Array.from(value).every((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return (
+        code === 9 ||
+        code === 10 ||
+        code === 13 ||
+        (code >= 32 && (code < 127 || code > 159) && (code < 0xd800 || code > 0xdfff))
+      );
+    }),
+  );
+
 /** Credentials accepted by the shared LiteNAS login contract. */
 export const loginSchema = z.object({
   login: z
@@ -181,6 +197,7 @@ export const galleryScanSchema = z.object({
     "PENDING",
     "DISCOVERING",
     "RUNNING",
+    "PAUSED",
     "COMPLETED",
     "PARTIAL",
     "FAILED",
@@ -246,7 +263,7 @@ export const matchingMediaSchema = z.object({
   width: z.number().int().positive().nullable(),
   height: z.number().int().positive().nullable(),
   livePhotoPath: hostPathSchema.nullable(),
-  caption: z.string().nullable(),
+  caption: captionTextSchema.nullable(),
   tags: z.array(z.object({ category: z.string(), value: z.string() })),
 });
 
@@ -258,7 +275,7 @@ export const galleryMediaCaptionPageSchema = z.object({
   items: z.array(
     z.object({
       path: hostPathSchema,
-      caption: z.string().nullable(),
+      caption: captionTextSchema.nullable(),
       tags: z.array(z.object({ category: z.string(), value: z.string() })).default([]),
     }),
   ),
@@ -451,3 +468,15 @@ export const momentsSettingsSchema = z.object({
 
 /** Persisted Moments settings after runtime validation. */
 export type MomentsSettings = z.infer<typeof momentsSettingsSchema>;
+
+export const modelModeSchema = z.enum(["disabled", "local"]);
+export const applicationSettingSchema = z.object({
+  name: z.enum(["ai.captions", "ai.vectors", "ai.translate", "media.processor"]),
+  value: modelModeSchema,
+  description: z.string(),
+});
+export const applicationSettingUpdateSchema = applicationSettingSchema.pick({
+  name: true,
+  value: true,
+});
+export type ApplicationSetting = z.infer<typeof applicationSettingSchema>;

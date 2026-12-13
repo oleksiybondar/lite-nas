@@ -34,7 +34,7 @@ func NewWorkersModule(
 
 	return Workers{
 		Timer:   timerWorker,
-		Polling: workers.NewPollingWorker(io.CPUReader, io.MemReader, pollTicks, channels.RawSnapshots),
+		Polling: workers.NewPollingWorker(io.CPUReader, io.MemReader, cfg.HostPrefix, pollTicks, channels.RawSnapshots),
 		Processing: workers.NewProcessingWorker(
 			channels.RawSnapshots,
 			channels.SystemSnapshots,

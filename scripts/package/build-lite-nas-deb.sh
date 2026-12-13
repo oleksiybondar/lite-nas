@@ -810,6 +810,10 @@ install -m 0755 -- "$zfs_manager_binary_path" "$zfs_manager_image_build_dir/zfs-
 # before assembling the Auth, ZFS, and Users Manager images for the package.
 docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-base:1.0.0 \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
+postgresql_image_archive_path="$output_dir/${package_name}-${package_arch}/postgresql-image.tar"
+docker build --no-cache --platform "linux/$package_arch" --tag "lite-nas/postgresql:$image_version" \
+	"$LITE_NAS_REPO_ROOT/docker/postgresql"
+docker save --output "$postgresql_image_archive_path" "lite-nas/postgresql:$image_version"
 # ZFS Manager and Metrics share this internal ZFS runtime stage.
 docker build --platform "linux/$package_arch" --tag lite-nas/lite-nas-zfs:1.0.0 \
 	--file "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-zfs"
@@ -872,18 +876,24 @@ docker build --platform "linux/$package_arch" --tag "lite-nas/users-manager:$ima
 docker save --output "$users_manager_image_archive_path" "lite-nas/users-manager:$image_version"
 rm -rf "$users_manager_image_build_dir"
 
-for containerized_service in litenas-integrity usb-manager journal-manager; do
-	if [ "$containerized_service" = litenas-integrity ]; then
-		containerized_binary_path="$litenas_integrity_binary_path"
-	elif [ "$containerized_service" = usb-manager ]; then
-		containerized_binary_path="$usb_manager_binary_path"
-	else
-		containerized_binary_path="$journal_manager_binary_path"
-	fi
+network_management_build_dir="$output_dir/${package_name}-${package_arch}/network-management"
+GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-network-management.sh" "$network_management_build_dir"
+for containerized_service in litenas-integrity usb-manager journal-manager network-manager firewall-manager; do
+	containerized_binary_name="$containerized_service"
+	case "$containerized_service" in
+	network-manager | firewall-manager)
+		containerized_binary_name=network-managers
+		containerized_binary_path="$network_management_build_dir/$containerized_binary_name"
+		;;
+	*)
+		binary_path_variable="${containerized_service//-/_}_binary_path"
+		containerized_binary_path="${!binary_path_variable}"
+		;;
+	esac
 	containerized_image_archive_path="$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar"
 	containerized_image_build_dir="$(mktemp -d)"
 	if ! cp -a -- "$LITE_NAS_REPO_ROOT/docker/$containerized_service/." "$containerized_image_build_dir/" ||
-		! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_service" ||
+		! install -m 0755 -- "$containerized_binary_path" "$containerized_image_build_dir/$containerized_binary_name" ||
 		! docker build --platform "linux/$package_arch" --tag "lite-nas/$containerized_service:$image_version" \
 			--file "$LITE_NAS_REPO_ROOT/docker/$containerized_service/Dockerfile" "$containerized_image_build_dir" ||
 		! docker save --output "$containerized_image_archive_path" "lite-nas/$containerized_service:$image_version"; then
@@ -1074,6 +1084,7 @@ chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
+install -D -m 0644 -- "$postgresql_image_archive_path" "$package_root/usr/libexec/lite-nas/postgresql-image.tar"
 for protocol in samba nfs; do
 	install -D -m 0644 -- "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" \
 		"$package_root/usr/libexec/lite-nas/$protocol-image.tar"
@@ -1099,6 +1110,8 @@ for containerized_service in \
 	web-gateway \
 	resources-monitor \
 	network-metrics \
+	network-manager \
+	firewall-manager \
 	process-metrics \
 	disk-metrics \
 	sensor-monitor \
@@ -1121,6 +1134,10 @@ install -D -m 0644 -- "$zfs_manager_image_archive_path" "$package_root/usr/libex
 install -D -m 0644 -- "$zfs_metrics_image_archive_path" "$package_root/usr/libexec/lite-nas/zfs-metrics-image.tar"
 install -D -m 0755 -- "$users_manager_binary_path" "$package_root/usr/libexec/lite-nas/users-manager"
 install -D -m 0644 -- "$users_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/users-manager-image.tar"
+install -D -m 0755 "$network_management_build_dir/network-managers" "$package_root/usr/libexec/lite-nas/network-managers"
+package.copyTree "$network_management_build_dir/ui" "$package_root/usr/share/lite-nas/network-management"
+install -D -m 0644 "$LITE_NAS_REPO_ROOT/apps/network-management/nginx/network-management.conf" \
+	"$package_root/usr/share/lite-nas/network-management/nginx/network-management.conf"
 install -D -m 0755 "$security_automation_binary_path" "$package_root/usr/libexec/lite-nas/security-automation"
 install -D -m 0755 "$operational_safety_automation_binary_path" "$package_root/usr/libexec/lite-nas/operational-safety-automation"
 install -D -m 0755 "$security_automation_cli_binary_path" "$package_root/usr/libexec/lite-nas/security-automation-cli"
@@ -1155,6 +1172,7 @@ find "$package_root/usr" -type f -exec chmod 0644 {} +
 chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/zfs-manager" \
 	"$package_root/usr/libexec/lite-nas/users-manager" \
+	"$package_root/usr/libexec/lite-nas/network-managers" \
 	"$package_root/usr/libexec/lite-nas/security-automation" \
 	"$package_root/usr/libexec/lite-nas/operational-safety-automation" \
 	"$package_root/usr/libexec/lite-nas/security-automation-cli" \
@@ -1172,13 +1190,14 @@ chmod 0755 \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-nats-certificates.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-nginx-certificates.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/rotate-user-password.sh"
-find "$package_root/usr/libexec/lite-nas/scripts" -type f -name "*.sh" -exec chmod 0755 {} +
+find "$package_root/usr/libexec/lite-nas/scripts" "$package_root/usr/libexec/lite-nas/configs/optional-containers" \
+	-type f -name "*.sh" -exec chmod 0755 {} +
 
-# Source deployments use local tags. Render package tags into the launchers
-# shipped with the image archives so installs and upgrades use those archives.
-find "$package_root/usr/libexec/lite-nas/scripts" "$package_root/usr/libexec/lite-nas/configs/etc/systemd/system" \
-	-type f \( -name '*.sh' -o -name '*.service' \) \
-	-exec sed -Ei 's|(lite-nas/[a-z0-9_$-]+):local\b|\1:'"$image_version"'|g' {} +
+# Packaged launchers and standalone optional updaters share the archive version.
+printf '%s\n' "$image_version" >"$package_root/usr/libexec/lite-nas/scripts/config/docker-image-version"
+printf '%s\n' "$image_version" >"$package_root/usr/libexec/lite-nas/configs/optional-containers/image-version"
+find "$package_root/usr/libexec/lite-nas/configs/etc/systemd/system" -type f -name '*.service' \
+	-exec sed -i "s/@LITE_NAS_IMAGE_TAG@/$image_version/g" {} +
 
 package.writeMd5sums "$package_root"
 chmod 0755 "$package_root/DEBIAN"

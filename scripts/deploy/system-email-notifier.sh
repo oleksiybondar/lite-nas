@@ -23,7 +23,7 @@ readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_LOG_DIR="${LITE_NAS_SYSTEM_EMAIL_NOTIFIE
 readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_LOG_FILE="${LITE_NAS_SYSTEM_EMAIL_NOTIFIER_LOG_FILE:-$LITE_NAS_SYSTEM_EMAIL_NOTIFIER_LOG_DIR/system-email-notifier.log}"
 readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-system-email-notifier/system-email-notifier.log"
 readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_ENV_FILE="${LITE_NAS_SYSTEM_EMAIL_NOTIFIER_ENV_FILE:-/etc/lite-nas/system-email-notifier.env}"
-readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE="${LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE:-lite-nas/system-email-notifier:local}"
+readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE="${LITE_NAS_SYSTEM_EMAIL_NOTIFIER_IMAGE:-lite-nas/system-email-notifier:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_SYSTEM_EMAIL_NOTIFIER_PROFILE="usr.libexec.lite-nas.system-email-notifier"
 
 deploy.systemEmailNotifier.requireTools() {

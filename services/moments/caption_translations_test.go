@@ -23,7 +23,7 @@ func (translationTestClient) Request(_ context.Context, subject string, _ any, r
 	case "moments.translate.rpc.detect":
 		return json.Unmarshal([]byte(`{"language":"en"}`), response)
 	case "moments.translate.rpc.translate":
-		return json.Unmarshal([]byte(`{"value":"translated"}`), response)
+		return json.Unmarshal([]byte(`{"value":"translated","model":"Helsinki-NLP/opus-mt"}`), response)
 	default:
 		return errors.New("unexpected model subject")
 	}

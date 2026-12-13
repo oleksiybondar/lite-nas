@@ -158,6 +158,7 @@ func mountGalleryRoutes(api huma.API, controller galleryController) {
 		Path: "/api/galleries/{galleryId}", MaxBodyBytes: 17 << 20,
 	}, controller.patch)
 	huma.Delete(galleryRoutes, "/api/galleries/{galleryId}", controller.delete)
+	huma.Delete(galleryRoutes, "/api/galleries/{galleryId}/album-files", controller.deleteAlbumFile)
 	mountReferenceRoutes(api, controller)
 	mountScanRoutes(api, controller)
 	mountThumbnailRoutes(api, controller)
@@ -381,7 +382,7 @@ func (c galleryController) create(ctx context.Context, input *createGalleryInput
 		return nil, huma.Error500InternalServerError("gallery creation failed")
 	}
 	c.queueTranslationAfterEdit(g.ID, owner)
-	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
+	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" && c.scans.places.permitsModel("VECTOR") {
 		if _, err := c.scans.startVector(g.ID, owner, owner); err != nil {
 			slog.Warn("new gallery vector job deferred to hourly scan", "gallery_id", g.ID, "error", err)
 		}
@@ -424,6 +425,11 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	if err != nil {
 		return nil, err
 	}
+	if !safeAITextEncoding(input.Q) {
+		return nil, huma.Error422UnprocessableEntity("invalid search text")
+	}
+	input.Q = strings.TrimSpace(input.Q)
+
 	for _, filter := range []struct {
 		values  []string
 		allowed map[string]bool
@@ -445,7 +451,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			seen[value] = true
 		}
 	}
-	if input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.messaging != nil {
+	if input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.permitsModel("TRANSLATION") && c.scans.places.messaging != nil {
 		translationCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		language, detectErr := c.scans.detectTranslationLanguage(translationCtx, input.Q)
 		if detectErr == nil && language != "en" {
@@ -661,7 +667,7 @@ func (c galleryController) patch(ctx context.Context, input *patchGalleryInput) 
 	if input.Body.Name != nil || input.Body.Description != nil {
 		c.queueTranslationAfterEdit(g.ID, user)
 	}
-	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" {
+	if c.scans != nil && c.scans.automaticVectors && c.scans.places != nil && c.scans.places.embeddingScript != "" && c.scans.places.permitsModel("VECTOR") {
 		if _, err := c.scans.startVector(g.ID, user, user); err != nil {
 			slog.Warn("updated gallery vector job deferred to hourly scan", "gallery_id", g.ID, "error", err)
 		}

@@ -58,6 +58,7 @@ describe("system metric chart helpers", () => {
       ramUsageLabel: "50.0%",
       ramUsagePct: 50,
       swapSeries: { stamps: ["2026-06-07T12:00:01Z"], values: [25] },
+      swap: { TotalBytes: 400, UsedBytes: 100, UsedPct: 25 },
       totalCores: 2,
       totalCpuSeries: {
         stamps: ["2026-06-07T12:00:00Z", "2026-06-07T12:00:01Z"],

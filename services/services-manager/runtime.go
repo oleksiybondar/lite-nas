@@ -18,6 +18,7 @@ import (
 	"lite-nas/shared/authtoken"
 	"lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
+	momentscontract "lite-nas/shared/contracts/moments"
 	contract "lite-nas/shared/contracts/servicesmanager"
 	"lite-nas/shared/fileio"
 	sharedlogger "lite-nas/shared/logger"
@@ -140,6 +141,9 @@ func runWithDependencies(ctx context.Context, configPath string, infraFactory mo
 
 // register binds each fixed RPC subject to an authenticated handler.
 func (m *manager) register(server messaging.Server) error {
+	if err := server.RegisterRPC(momentscontract.AuxiliaryServiceRPCSubject, m.momentsAuxiliaryAction); err != nil {
+		return err
+	}
 	if err := server.RegisterRPC(contract.ListSubject, m.list); err != nil {
 		return err
 	}
@@ -258,6 +262,9 @@ func (m *manager) watchdogUpdate(ctx context.Context, envelope messaging.Envelop
 	}
 	seen := make(map[string]struct{}, len(request.Targets))
 	for _, target := range request.Targets {
+		if momentscontract.IsWatchdogExcluded(target.Unit) {
+			return nil, fmt.Errorf("Watchdog cannot monitor Moments units")
+		}
 		if !systemd.ValidUnitName(target.Unit) {
 			m.logger.Warn("security_audit event=invalid_watchdog_target")
 			return nil, fmt.Errorf("invalid Watchdog target unit")
@@ -284,6 +291,23 @@ func (m *manager) watchdogUpdate(ctx context.Context, envelope messaging.Envelop
 	}
 	if _, err := m.submitWatchdog(ctx, "watchdog-update", request.Targets); err != nil {
 		m.logger.Error("Watchdog target update failed", "error", err)
+		return nil, err
+	}
+	return contract.ActionResponse{Completed: true}, nil
+}
+
+// momentsAuxiliaryAction relies on the NATS ACL for the Moments service identity.
+func (m *manager) momentsAuxiliaryAction(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	var request momentscontract.AuxiliaryServiceRequest
+	decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
+	decoder.DisallowUnknownFields()
+	if len(envelope.Payload) > 1024 || decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF ||
+		m.validator.Struct(request) != nil || !momentscontract.IsAuxiliaryUnit(request.Unit) {
+		m.logger.Warn("security_audit event=invalid_moments_service_request")
+		return nil, fmt.Errorf("invalid Moments auxiliary service action")
+	}
+	if _, err := m.submit(ctx, request.Action, request.Unit); err != nil {
+		m.logger.Error("Moments auxiliary service action failed", "action", request.Action, "unit", request.Unit, "error", err)
 		return nil, err
 	}
 	return contract.ActionResponse{Completed: true}, nil

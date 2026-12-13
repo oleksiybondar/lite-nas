@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "postgresql18",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["postgresql18"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "postgresql_authentication_rejection",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "5m",
+      "idle": "10m",
+      "key_by": "global",
+      "max_keys": 1,
+      "event_id_prefix": "secpg"
+    }
+  ],
+  "rules": [
+    {
+      "id": "postgresql_authentication_rejection",
+      "enabled": true,
+      "source": "postgresql18",
+      "category": "container_security_rejection",
+      "pattern": "FATAL:\\s+(?:password|peer|certificate|SCRAM) authentication failed|FATAL:\\s+(?:no pg_hba\\.conf entry|pg_hba\\.conf rejects connection)",
+      "instance": "postgresql_authentication_rejection",
+      "severity": "warning",
+      "email": false,
+      "lockdown": false,
+      "name": "PostgreSQL connection rejected",
+      "explanation": "PostgreSQL rejected a connection during client authentication.",
+      "possible_reactions": ["Review the PostgreSQL log and client authentication policy."]
+    }
+  ]
+}

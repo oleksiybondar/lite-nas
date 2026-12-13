@@ -15,6 +15,8 @@ profile lite-nas-system-metrics flags=(attach_disconnected,mediate_deleted) {
   /etc/lite-nas/certificates/transport/lite-nas-system-metrics/{client.crt,client.key} r,
   /mnt/host/proc/stat r,
   /mnt/host/proc/meminfo r,
+  /mnt/host/proc/swaps r,
+  /mnt/host/sys/devices/virtual/block/zram[0-9]*/mm_stat r,
   /var/log/ r,
   /var/log/system-metrics.log rw,
 

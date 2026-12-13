@@ -46,7 +46,7 @@ deploy.postfix.command() {
 		--volume /var/spool/postfix:/var/spool/postfix:rw \
 		--volume /var/lib/postfix:/var/lib/postfix:rw \
 		--volume /var/log/lite-nas/postfix.log:/var/log/postfix.log:rw \
-		--entrypoint "$command" lite-nas/postfix:local "$@"
+		--entrypoint "$command" "lite-nas/postfix:$(packageVersion.serviceImageTag)" "$@"
 }
 
 deploy.postfix.installConfig() {

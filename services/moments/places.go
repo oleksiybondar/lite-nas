@@ -26,6 +26,8 @@ type cityPlace struct {
 
 // cityIndex groups city coordinates into degree cells for bounded offline lookup.
 type cityIndex struct {
+	settings *applicationSettings
+
 	cells           map[[2]int][]cityPlace
 	online          *reverseGeocoder
 	captionScript   string

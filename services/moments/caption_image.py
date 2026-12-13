@@ -12,6 +12,8 @@ import json
 import os
 import sys
 
+from ai_input import decode_model_input
+
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 import warnings
 
@@ -76,7 +78,9 @@ def main() -> None:
             print('{"caption":""}', flush=True)
             return
         try:
-            request = json.loads(line)
+            request = decode_model_input(line, MAX_REQUEST_BYTES)
+            if set(request) != {"image"}:
+                raise ValueError("invalid caption request fields")
             image = decode_image(request["image"])
             inputs = processor(images=image, text=CAPTION_PREFIX, return_tensors="pt")
             output = model.generate(**inputs, max_new_tokens=40)

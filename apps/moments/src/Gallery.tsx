@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { CarouselProvider } from "./CarouselContext";
 import { GalleryProvider, type GalleryState } from "./GalleryContext";
+import type { GalleryImageAIOptions } from "./GalleryImageAI";
 import type { GalleryLayoutMode } from "./GalleryLayout";
 import { GalleryViewer } from "./GalleryViewer";
 import { GalleryWall } from "./GalleryWall";
@@ -12,22 +13,27 @@ import { WallProvider } from "./WallContext";
 export const Gallery = ({
   items,
   layout,
+  albumActions,
   collectionActions,
   maxConcurrent,
   imageUiCooldownMs,
   carouselMaxPreviews,
   carouselPreloadCount,
+  imageAI,
 }: {
   items: readonly GalleryItem[];
   layout: GalleryLayoutMode;
+  albumActions?: GalleryState["albumActions"];
   collectionActions?: GalleryState["collectionActions"];
   maxConcurrent?: number;
   imageUiCooldownMs?: number;
   carouselMaxPreviews?: number;
   carouselPreloadCount?: number;
+  imageAI?: GalleryImageAIOptions;
 }): ReactElement => (
   <GalleryProvider
     items={items}
+    albumActions={albumActions}
     collectionActions={collectionActions}
     maxConcurrent={maxConcurrent}
     imageUiCooldownMs={imageUiCooldownMs}
@@ -41,7 +47,7 @@ export const Gallery = ({
     >
       <CarouselProvider>
         <GalleryWall />
-        <GalleryViewer />
+        <GalleryViewer imageAI={imageAI} />
       </CarouselProvider>
     </WallProvider>
   </GalleryProvider>

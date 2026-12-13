@@ -55,6 +55,15 @@ type MemSample struct {
 	UsedPct float64
 }
 
+// ZramSample contains the logical swap usage and physical memory cost of active zram swap devices.
+type ZramSample struct {
+	MemSample
+
+	// RamUsedBytes is the total RAM allocated by the devices, including allocator overhead.
+	// It is absent when the kernel statistics could not be read for every active device.
+	RamUsedBytes *uint64 `json:"RamUsedBytes,omitempty"`
+}
+
 // RawSystemSnapshot represents one polling cycle result before CPU usage is computed.
 //
 // It contains raw CPU counters and computed memory values collected at a
@@ -75,6 +84,9 @@ type RawSystemSnapshot struct {
 
 	// Swap contains swap usage when the source provides swap counters.
 	Swap *MemSample `json:"Swap,omitempty"`
+
+	// Zram contains usage of active zram swap devices when available.
+	Zram *ZramSample `json:"Zram,omitempty"`
 }
 
 // SystemSnapshot represents one complete system metrics reading.
@@ -93,4 +105,7 @@ type SystemSnapshot struct {
 
 	// Swap contains swap usage when the source provides swap counters.
 	Swap *MemSample `json:"Swap,omitempty"`
+
+	// Zram contains usage of active zram swap devices when available.
+	Zram *ZramSample `json:"Zram,omitempty"`
 }

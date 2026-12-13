@@ -106,13 +106,13 @@ func dockerFixture(t *testing.T, onRequest func(*http.Request), liteNAS ...bool)
 		case "/version":
 			body = `{"ApiVersion":"1.53"}`
 		case "/v1.53/containers/json":
-			body = `[{"Id":"` + containerID + `","Names":["/example"],"Image":"example:latest","ImageID":"` + imageID + `","State":"exited","Status":"Exited"` + labels + `}]`
+			body = `[{"Id":"` + containerID + `","Names":["/example"],"Image":"example:latest","ImageID":"` + imageID + `","State":"exited","Status":"Exited","NetworkSettings":{"Networks":{"test-net":{"NetworkID":"network-id"}}}` + labels + `}]`
 		case "/v1.53/images/json":
 			body = `[{"Id":"` + imageID + `","RepoTags":["example:latest"],"Size":123` + labels + `}]`
 		case "/v1.53/containers/" + containerID + "/start", "/v1.53/containers/" + containerID + "/stop", "/v1.53/containers/" + containerID:
 			body = `{}`
 		case "/v1.53/networks":
-			body = `[{"Id":"network-id","Name":"test-net","Driver":"bridge","Scope":"local","IPAM":{"Config":[{"Subnet":"172.18.0.0/16"},{"Subnet":"fd00::/64"}]}}]`
+			body = `[{"Id":"network-id","Name":"test-net","Driver":"bridge","Scope":"local","Options":{"com.docker.network.bridge.name":"test-br"},"IPAM":{"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"},{"Subnet":"fd00::/64","Gateway":"fd00::1"}]}}]`
 		case "/v1.53/containers/prune", "/v1.53/images/prune", "/v1.53/networks/prune":
 			body = `{}`
 		}
@@ -201,6 +201,18 @@ func TestImagesMarksStoppedContainerImageInUse(t *testing.T) {
 	}
 }
 
+// TestImagesReportsContainerNetworks verifies that an image inherits reported network membership.
+func TestImagesReportsContainerNetworks(t *testing.T) {
+	items, err := dockerFixture(t, nil).images(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []contract.NetworkAttachment{{NetworkID: "network-id", Name: "test-net"}}
+	if len(items) != 1 || !reflect.DeepEqual(items[0].Networks, want) {
+		t.Fatalf("image inventory = %#v, want attachment %#v", items, want)
+	}
+}
+
 // TestDeleteImageRejectsStoppedContainerImage verifies the preflight use check.
 // Requirements: docker-manager/FR-004.
 func TestDeleteImageRejectsStoppedContainerImage(t *testing.T) {
@@ -264,18 +276,18 @@ func TestDockerNetworksReturnsConfiguredSubnets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []contract.Network{{ID: "network-id", Name: "test-net", Driver: "bridge", Scope: "local", Subnets: []string{"172.18.0.0/16", "fd00::/64"}}}
+	want := []contract.Network{{ID: "network-id", Name: "test-net", Driver: "bridge", Scope: "local", Subnets: []string{"172.18.0.0/16", "fd00::/64"}, Gateways: []string{"172.18.0.1", "fd00::1"}, HostInterface: "test-br"}}
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("networks = %#v, want %#v", items, want)
 	}
 }
 
-// TestPruneUsesSeparateDockerEndpoints verifies the all-unused image filter and stopped-container path.
+// TestPruneUsesSeparateDockerEndpoints verifies the endpoint and filter for each prune action.
 func TestPruneUsesSeparateDockerEndpoints(t *testing.T) {
-	for _, tc := range []struct{ action, path string }{
-		{"prune-containers", "/v1.53/containers/prune"},
-		{"prune-images", "/v1.53/images/prune"},
-		{"prune-networks", "/v1.53/networks/prune"},
+	for _, tc := range []struct{ action, path, filters string }{
+		{"prune-containers", "/v1.53/containers/prune", `{"label!":["org.lite-nas.moments.model-image"]}`},
+		{"prune-images", "/v1.53/images/prune", `{"dangling":["false"]}`},
+		{"prune-networks", "/v1.53/networks/prune", `{"label!":["org.lite-nas.origin=lite-nas"]}`},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			seen := false
@@ -283,7 +295,7 @@ func TestPruneUsesSeparateDockerEndpoints(t *testing.T) {
 				if request.URL.Path != tc.path {
 					return
 				}
-				seen = request.Method == http.MethodPost && (tc.action != "prune-images" || request.URL.Query().Get("filters") == `{"dangling":["false"]}`)
+				seen = request.Method == http.MethodPost && request.URL.Query().Get("filters") == tc.filters
 			})
 			if err := docker.action(t.Context(), tc.action, ""); err != nil {
 				t.Fatal(err)

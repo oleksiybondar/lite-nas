@@ -70,6 +70,24 @@ deploy.installExecutable() {
 	fi
 }
 
+# Run a generator and atomically install its output as a regular file.
+# Usage: deploy.installGeneratedFile TARGET MODE COMMAND [ARGUMENT ...]
+deploy.installGeneratedFile() {
+	local target="$1" mode="$2" directory staged
+	shift 2
+	directory="$(dirname -- "$target")" || return 1
+	if { [ ! -d "$directory" ] && ! install -d -m 0755 -- "$directory"; } ||
+		! staged="$(mktemp -- "$target.XXXXXX")"; then
+		log.error "Could not stage generated file $target."
+		return 1
+	fi
+	if ! "$@" >"$staged" || ! chmod "$mode" "$staged" || ! mv -fT -- "$staged" "$target"; then
+		rm -f -- "$staged"
+		log.error "Could not install generated file $target."
+		return 1
+	fi
+}
+
 # Install an INI service config, retaining local values and adding new keys.
 deploy.installMergedConfig() {
 	local source_file="$1"

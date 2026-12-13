@@ -20,7 +20,7 @@ readonly LITE_NAS_DISK_METRICS_LOG_DIR="${LITE_NAS_DISK_METRICS_LOG_DIR:-/var/lo
 readonly LITE_NAS_DISK_METRICS_LOG_FILE="${LITE_NAS_DISK_METRICS_LOG_FILE:-$LITE_NAS_DISK_METRICS_LOG_DIR/disk-metrics.log}"
 readonly LITE_NAS_DISK_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/disk-metrics.log"
 readonly LITE_NAS_DISK_METRICS_ENV_FILE="${LITE_NAS_DISK_METRICS_ENV_FILE:-/etc/lite-nas/disk-metrics.env}"
-readonly LITE_NAS_DISK_METRICS_IMAGE="${LITE_NAS_DISK_METRICS_IMAGE:-lite-nas/disk-metrics:local}"
+readonly LITE_NAS_DISK_METRICS_IMAGE="${LITE_NAS_DISK_METRICS_IMAGE:-lite-nas/disk-metrics:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_DISK_METRICS_PROFILE="usr.libexec.lite-nas.disk-metrics"
 
 deploy.diskMetrics.usage() {

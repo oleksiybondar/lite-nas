@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -131,20 +133,38 @@ func (d dockerClient) containers(ctx context.Context) ([]contract.Container, err
 // containerInventory lists Docker metadata without sampling resource usage.
 func (d dockerClient) containerInventory(ctx context.Context) ([]contract.Container, error) {
 	var rows []struct {
-		ID      string            `json:"Id"`
-		Names   []string          `json:"Names"`
-		Image   string            `json:"Image"`
-		ImageID string            `json:"ImageID"`
-		State   string            `json:"State"`
-		Status  string            `json:"Status"`
-		Labels  map[string]string `json:"Labels"`
+		ID              string            `json:"Id"`
+		Names           []string          `json:"Names"`
+		Image           string            `json:"Image"`
+		ImageID         string            `json:"ImageID"`
+		State           string            `json:"State"`
+		Status          string            `json:"Status"`
+		Labels          map[string]string `json:"Labels"`
+		HostConfig      struct{ NetworkMode string }
+		NetworkSettings struct {
+			Networks map[string]struct {
+				NetworkID         string
+				IPAddress         string
+				GlobalIPv6Address string
+			}
+		}
 	}
 	if err := d.request(ctx, http.MethodGet, "/containers/json?all=1", &rows); err != nil {
 		return nil, err
 	}
 	result := make([]contract.Container, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, contract.Container{ID: row.ID, Names: row.Names, Image: row.Image, ImageID: row.ImageID, State: row.State, Status: row.Status, IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas"})
+		attachments := make([]contract.NetworkAttachment, 0, len(row.NetworkSettings.Networks))
+		for name, endpoint := range row.NetworkSettings.Networks {
+			attachments = append(attachments, contract.NetworkAttachment{
+				NetworkID: endpoint.NetworkID, Name: name, IPv4: endpoint.IPAddress, IPv6: endpoint.GlobalIPv6Address,
+			})
+		}
+		sort.Slice(attachments, func(i, j int) bool { return attachments[i].Name < attachments[j].Name })
+		result = append(result, contract.Container{
+			ID: row.ID, Names: row.Names, Image: row.Image, ImageID: row.ImageID, State: row.State, Status: row.Status,
+			IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas", Networks: attachments, NetworkMode: row.HostConfig.NetworkMode,
+		})
 	}
 	return result, nil
 }
@@ -155,9 +175,15 @@ func (d dockerClient) images(ctx context.Context) ([]contract.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	used := make(map[string]bool, len(containers))
+	byImage := make(map[string][]contract.NetworkAttachment, len(containers))
 	for _, container := range containers {
-		used[container.ImageID] = true
+		attachments := byImage[container.ImageID]
+		for _, attachment := range container.Networks {
+			if !slices.Contains(attachments, attachment) {
+				attachments = append(attachments, attachment)
+			}
+		}
+		byImage[container.ImageID] = attachments
 	}
 	var rows []struct {
 		ID       string            `json:"Id"`
@@ -170,7 +196,16 @@ func (d dockerClient) images(ctx context.Context) ([]contract.Image, error) {
 	}
 	result := make([]contract.Image, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, contract.Image{ID: row.ID, RepoTags: row.RepoTags, Size: row.Size, InUse: used[row.ID], IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas"})
+		attachments, used := byImage[row.ID]
+		sort.Slice(attachments, func(i, j int) bool {
+			a, b := attachments[i], attachments[j]
+			return strings.Join([]string{a.Name, a.IPv4, a.IPv6, a.NetworkID}, " ") <
+				strings.Join([]string{b.Name, b.IPv4, b.IPv6, b.NetworkID}, " ")
+		})
+		result = append(result, contract.Image{
+			ID: row.ID, RepoTags: row.RepoTags, Size: row.Size, InUse: used,
+			IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas", Networks: attachments,
+		})
 	}
 	return result, nil
 }
@@ -184,8 +219,9 @@ func (d dockerClient) networks(ctx context.Context) ([]contract.Network, error) 
 		Scope    string
 		Internal bool
 		Labels   map[string]string
+		Options  map[string]string
 		IPAM     struct {
-			Config []struct{ Subnet string }
+			Config []struct{ Subnet, Gateway string }
 		}
 	}
 	if err := d.request(ctx, http.MethodGet, "/networks", &rows); err != nil {
@@ -194,14 +230,28 @@ func (d dockerClient) networks(ctx context.Context) ([]contract.Network, error) 
 	result := make([]contract.Network, 0, len(rows))
 	for _, row := range rows {
 		subnets := make([]string, 0, len(row.IPAM.Config))
+		gateways := make([]string, 0, len(row.IPAM.Config))
 		for _, pool := range row.IPAM.Config {
 			if pool.Subnet != "" {
 				subnets = append(subnets, pool.Subnet)
 			}
+			if pool.Gateway != "" {
+				gateways = append(gateways, pool.Gateway)
+			}
+		}
+		var hostInterface string
+		switch row.Driver {
+		case "bridge":
+			hostInterface = row.Options["com.docker.network.bridge.name"]
+			if hostInterface == "" && len(row.ID) >= 12 {
+				hostInterface = "br-" + row.ID[:12]
+			}
+		case "macvlan", "ipvlan":
+			hostInterface = row.Options["parent"]
 		}
 		result = append(result, contract.Network{
 			ID: row.ID, Name: row.Name, Driver: row.Driver, Scope: row.Scope,
-			Subnets: subnets, Internal: row.Internal, IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas",
+			Subnets: subnets, Gateways: gateways, HostInterface: hostInterface, Internal: row.Internal, IsLiteNAS: row.Labels[liteNASOriginLabel] == "lite-nas",
 		})
 	}
 	return result, nil
@@ -210,13 +260,13 @@ func (d dockerClient) networks(ctx context.Context) ([]contract.Network, error) 
 // action performs one supported operation on a full Docker object ID.
 func (d dockerClient) action(ctx context.Context, action, id string) error {
 	if action == "prune-containers" {
-		return d.request(ctx, http.MethodPost, "/containers/prune", nil)
+		return d.request(ctx, http.MethodPost, "/containers/prune?filters="+url.QueryEscape(`{"label!":["org.lite-nas.moments.model-image"]}`), nil)
 	}
 	if action == "prune-images" {
 		return d.request(ctx, http.MethodPost, "/images/prune?filters=%7B%22dangling%22%3A%5B%22false%22%5D%7D", nil)
 	}
 	if action == "prune-networks" {
-		return d.request(ctx, http.MethodPost, "/networks/prune", nil)
+		return d.request(ctx, http.MethodPost, "/networks/prune?filters="+url.QueryEscape(`{"label!":["org.lite-nas.origin=lite-nas"]}`), nil)
 	}
 	if action == "delete-image" {
 		if !fullImageID.MatchString(id) {

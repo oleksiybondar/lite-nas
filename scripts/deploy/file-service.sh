@@ -21,7 +21,7 @@ readonly LITE_NAS_FILE_SERVICE_SUDOERS_SOURCE="${LITE_NAS_FILE_SERVICE_SUDOERS_S
 readonly LITE_NAS_FILE_SERVICE_ENV_FILE="${LITE_NAS_FILE_SERVICE_ENV_FILE:-/etc/lite-nas/file-service.env}"
 readonly LITE_NAS_FILE_SERVICE_LOG_DIR="${LITE_NAS_FILE_SERVICE_LOG_DIR:-/var/log/lite-nas}"
 readonly LITE_NAS_FILE_SERVICE_LOG_FILE="${LITE_NAS_FILE_SERVICE_LOG_FILE:-$LITE_NAS_FILE_SERVICE_LOG_DIR/file-service.log}"
-readonly LITE_NAS_FILE_SERVICE_IMAGE="${LITE_NAS_FILE_SERVICE_IMAGE:-lite-nas/file-service:local}"
+readonly LITE_NAS_FILE_SERVICE_IMAGE="${LITE_NAS_FILE_SERVICE_IMAGE:-lite-nas/file-service:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_FILE_SERVICE_PROFILE="lite-nas-file-service"
 
 deploy.fileService.requireTools() {

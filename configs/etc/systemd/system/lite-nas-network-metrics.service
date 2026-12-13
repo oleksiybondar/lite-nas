@@ -8,6 +8,7 @@ Requires=system-lite_nas_network_metrics.slice
 After=system-lite_nas_network_metrics.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/network-metrics.env
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-network-metrics \
     --cgroup-parent=system-lite_nas_network_metrics.slice \
-    --memory=24m \
-    --memory-swap=72m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \
@@ -31,7 +31,8 @@ ExecStart=/usr/bin/docker run \
     --volume /etc/lite-nas/network-metrics.conf:/etc/lite-nas/network-metrics.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-network-metrics:/etc/lite-nas/certificates/transport/lite-nas-network-metrics:ro \
-    --volume /proc:/mnt/host/proc:ro \
+    --mount type=bind,src=/proc/1/net,dst=/mnt/host/proc/net,readonly \
+    --mount type=bind,src=/proc/softirqs,dst=/mnt/host/proc/softirqs,readonly \
     --volume /sys:/mnt/host/sys:ro \
     --volume /var/log/lite-nas/network-metrics.log:/var/log/network-metrics.log:rw \
     ${NETWORK_METRICS_IMAGE}

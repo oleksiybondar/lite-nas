@@ -75,6 +75,14 @@ func (c galleryController) startBatch(ctx context.Context, input *batchStartInpu
 	if !input.Body.Media && !input.Body.Caption && !input.Body.Translation && !input.Body.Vector {
 		return nil, huma.Error422UnprocessableEntity("select at least one scan")
 	}
+	if input.Body.Media && !c.scans.places.permitsMediaProcessor() {
+		return nil, huma.Error503ServiceUnavailable("Moments media processor is disabled")
+	}
+	if (input.Body.Caption && !c.scans.places.permitsModel("CAPTION")) ||
+		(input.Body.Translation && !c.scans.places.permitsModel("TRANSLATION")) ||
+		(input.Body.Vector && !c.scans.places.permitsModel("VECTOR")) {
+		return nil, huma.Error503ServiceUnavailable("Moments AI processing is disabled")
+	}
 	if gallery.Type != "ALBUM" && (input.Body.Media || input.Body.Caption) {
 		return nil, huma.Error422UnprocessableEntity("collections cannot scan media or captions")
 	}
@@ -382,6 +390,9 @@ func (m *scanManager) advanceBatch(ctx context.Context, id string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if status == "PLANNED" && !m.places.permitsModel(kind) {
+		return nil
 	}
 	if status == "SUBMITTED" {
 		table := "media_scan_jobs"

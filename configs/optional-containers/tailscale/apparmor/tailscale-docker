@@ -1,0 +1,141 @@
+#include <tunables/global>
+
+profile tailscale-docker flags=(attach_disconnected,mediate_deleted) {
+
+    #include <abstractions/base>
+
+    # ========================================================
+    # 01. Linux capabilities
+    # ========================================================
+
+    capability net_admin,
+    capability net_raw,
+
+    # ========================================================
+    # 02. Networking
+    # ========================================================
+
+    network inet stream,
+    network inet dgram,
+    network inet raw,
+
+    network inet6 stream,
+    network inet6 dgram,
+    network inet6 raw,
+
+    network netlink raw,
+    network netlink dgram,
+
+    network unix stream,
+    network unix dgram,
+
+    # ========================================================
+    # 03. Read-only filesystem access
+    # ========================================================
+
+    /** r,
+
+    # Shared libraries and executable mappings
+    /usr/lib/** mr,
+    /lib/** mr,
+
+    # ========================================================
+    # 04. Approved executables
+
+    # Ubuntu 26.04 Rust coreutils
+    /usr/lib/cargo/bin/coreutils/{cat,id,stat} rix,
+    # ========================================================
+
+
+    /usr/local/sbin/entrypoint.sh rix,
+    /dev/init rixm,
+
+    /{usr/,}bin/bash rix,
+    /{usr/,}bin/id rix,
+    /{usr/,}bin/stat rix,
+    /{usr/,}bin/cat rix,
+    /{usr/,}bin/mountpoint rix,
+
+    /{usr/,}sbin/ip rix,
+    /usr/bin/ip rix,
+    /{usr/,}sbin/nft rix,
+    /usr/bin/nft rix,
+
+    /{usr/,}sbin/iptables* rix,
+    /{usr/,}sbin/ip6tables* rix,
+    /{usr/,}sbin/xtables-nft-multi rix,
+    /{usr/,}sbin/xtables-legacy-multi rix,
+    /usr/bin/xtables-nft-multi rix,
+    /usr/bin/xtables-legacy-multi rix,
+
+    /usr/bin/tailscale rixm,
+    /usr/sbin/tailscaled rixm,
+
+    # ========================================================
+    # 05. Persistent writable storage
+    # ========================================================
+
+    /var/lib/tailscale/ rw,
+    /var/lib/tailscale/** rwk,
+
+    /var/cache/tailscale/ rw,
+    /var/cache/tailscale/** rwk,
+
+    # ========================================================
+    # 06. Temporary writable storage
+    # ========================================================
+
+    /run/tailscale/ rw,
+    /run/tailscale/** rwk,
+
+    /tmp/ rw,
+    /tmp/** rwk,
+
+    /var/tmp/ rw,
+    /var/tmp/** rwk,
+
+    # Netfilter synchronization lock
+    /run/xtables.lock rwk,
+
+    # ========================================================
+    # 07. Required devices
+    # ========================================================
+
+    /dev/net/tun rw,
+    /dev/null rw,
+    /dev/tty rw,
+    /dev/zero r,
+    /dev/random r,
+    /dev/urandom r,
+
+    # ========================================================
+    # 08. Process lifecycle
+    # ========================================================
+
+    signal (send, receive) peer=tailscale-docker,
+    signal (receive) peer=unconfined,
+    signal (receive) set=(term, kill) peer=runc,
+
+    # ========================================================
+    # 09. Explicit restrictions
+    # ========================================================
+
+    deny capability sys_admin,
+    deny capability sys_module,
+    deny capability sys_ptrace,
+    deny capability sys_rawio,
+    deny capability sys_boot,
+    deny capability mknod,
+
+    deny mount,
+    deny umount,
+    deny ptrace,
+
+    deny /proc/sys/** w,
+    deny /proc/sysrq-trigger rw,
+    deny /proc/kcore rw,
+    deny /sys/** w,
+
+    deny /run/docker.sock rw,
+    deny /var/run/docker.sock rw,
+}

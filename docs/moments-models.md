@@ -34,7 +34,64 @@ marked for review when their source changes. The normal periodic Moments worker
 also queues missing or stale translations every three hours when
 `automatic_translations=true`.
 
+## Offline model settings
+
+Administrators enable or disable BLIP captions, OPUS translation, and local
+embeddings in **Application settings → AI settings**. The settings are saved
+in SQLite and apply to everyone. Disabling a model stops its service and
+prevents new inference. Existing captions, translations, and tags remain
+available. Keyword search continues when semantic search is disabled.
+Upgrades convert any old remote mode to disabled and remove the saved
+provider connection.
+
+Gallery owners can generate, regenerate, and translate captions for indexed
+photos. In an album, contributors can use those actions on their own uploads.
+Moments checks the contributor’s Unix file ownership through File Service.
+Caption translation generates Danish and Ukrainian text. The viewer refreshes
+the caption in the current UI language when the job finishes.
+
+The photo menu offers **Delete file** to the album owner and to contributors
+for their own uploads. Confirmation removes the selected original from
+storage and clears its gallery entries. File Service enforces its delete
+policy and the requester’s Unix access to the parent directory. Configure
+the album’s upload directories so the album owner can delete files uploaded
+by other members.
+
+## AI input validation
+
+Moments validates the request shape, operation, authorized source, language,
+model, and size at the relevant boundary. Caption workers receive a bounded
+image or a validated job grant and source path. Translation and embedding
+workers receive bounded UTF-8 text. Text permits ordinary punctuation and
+multilingual characters. Invalid encoding and control characters outside
+prose whitespace are rejected.
+
+Local worker commands use fixed executables and argument lists. The scripts
+come from service configuration, and inference data is passed as JSON over
+NATS or standard input. SQLite binds source text and model results as values.
+The translation code selects table and column names from its own field
+allowlist. The browser renders captions as React text and validates their
+length and encoding before display.
+
+Moments treats NATS worker replies as untrusted. It rejects oversized replies,
+duplicate or unexpected fields, invalid text, unsupported languages or model
+identities, and vectors with the wrong count or dimensions. Before writing,
+Moments verifies the result again against the registered field or job. Caption
+translations must still match the original caption. Embeddings are stored with
+local model provenance. Invalid replies leave previous results in place.
+
 ## Installation and offline use
+
+The model switches and media processor default to disabled. The media processor
+has its own switch under **Application settings → Auxiliary services**.
+Disabling it skips metadata extraction after uploads and pauses queued media
+scans. Moments and its auxiliary units are excluded from Service Watchdog.
+
+Deployment creates a stopped container for each auxiliary service image so
+`docker image prune -a` considers that image in use. LiteNAS container pruning
+keeps these references. For host-level Docker cleanup, use
+`docker system prune -a --filter 'label!=org.lite-nas.moments.model-image'`
+to retain the stopped references.
 
 The Debian package contains one compressed Docker archive for its target
 architecture (`amd64` or `arm64`). It includes the separately tagged Moments API,

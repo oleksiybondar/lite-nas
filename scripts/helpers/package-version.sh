@@ -96,3 +96,22 @@ packageVersion.dockerTag() {
 	fi
 	printf '%s\n' "$image_version"
 }
+
+# Resolve the installed package's tag, or use the version of a source deployment.
+packageVersion.serviceImageTag() {
+	local version_file="$LITE_NAS_REPO_ROOT/scripts/config/docker-image-version"
+	local version
+	if [ -f "$version_file" ]; then
+		read -r version <"$version_file" || return 1
+	else
+		version="${LITE_NAS_PACKAGE_VERSION:-$(packageVersion.localAlpha)}"
+	fi
+	packageVersion.dockerTag "$version"
+}
+
+# Render the version in source units that carry their own image reference.
+packageVersion.renderImageUnit() {
+	local image_tag
+	image_tag="$(packageVersion.serviceImageTag)" || return 1
+	sed "s/@LITE_NAS_IMAGE_TAG@/$image_tag/g" "$1"
+}

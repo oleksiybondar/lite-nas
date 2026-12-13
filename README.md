@@ -385,7 +385,11 @@ already used by the initial implemented platform slice.
   Supports publish/subscribe and request/reply models, enabling a range of interaction styles.
 
 NATS aligns well with the goals of keeping the system decoupled while avoiding the complexity of
-heavier messaging systems.
+heavier messaging systems. The installer provisions separate Docker bridges
+and brokers for operational, security, and AI traffic. Cloudflare Tunnel
+and Tailscale use separate ingress bridges when enabled. See
+[Docker network segmentation and access paths](docs/docker.md#network-access-paths)
+for the current migration status and allowed traffic.
 
 ## Reference Setup (Home Lab)
 

@@ -80,13 +80,14 @@ deploy.infrastructure.validateNatsConfig() {
 		--volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
 		--volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
 		--mount "type=bind,src=$authorization,dst=/etc/nats-server/authorization.conf,readonly" \
+		--mount type=bind,src=/etc/nats-server/accounts,dst=/etc/nats-server/accounts,readonly \
 		--volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
 		--volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
 		--volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
 		--volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
 		--volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
 		--tmpfs /var/log:rw,nosuid,nodev,size=32m \
-		lite-nas/nats:local -c /etc/nats-server.conf -t
+		"lite-nas/nats:$(packageVersion.serviceImageTag)" -c /etc/nats-server.conf -t
 }
 
 # Read from inside the container because docker cp can see the replacement
@@ -100,11 +101,22 @@ deploy.infrastructure.refreshNatsAuthorization() {
 	systemctl restart nats-server.service
 }
 
+# Retire the packaged standalone brokers before reusing their Docker aliases.
+deploy.infrastructure.retireNatsPipes() {
+	local template=/etc/systemd/system/lite-nas-nats@.service role
+	[ -f "$template" ] || return 0
+	for role in operational security ai; do
+		systemctl disable --now "lite-nas-nats@$role.service" || return 1
+	done
+	rm -f -- "$template" || return 1
+	systemctl daemon-reload
+}
+
 # Load NATS after TLS material exists, retaining its host account and service name.
 deploy.infrastructure.nats() {
-	local uid gid
+	local uid gid file manage_config="${2:-1}"
 	deploy.containerizedGoService.installResourceSlice nats-server /etc/systemd/system || return 1
-	deploy.infrastructure.prepare nats nats-server.log nats-server lite-nas/nats:local usr.libexec.lite-nas.nats-container "${1:-}" || return 1
+	deploy.infrastructure.prepare nats nats-server.log nats-server "lite-nas/nats:$(packageVersion.serviceImageTag)" usr.libexec.lite-nas.nats-container "${1:-}" || return 1
 	uid="$(id -u nats)" && gid="$(id -g nats)" || return 1
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		for file in server.crt server.key root-ca.crt; do
@@ -112,8 +124,19 @@ deploy.infrastructure.nats() {
 		done
 		setfacl -m u:nats:rx /etc/nats-server/certificates || return 1
 	fi
-	printf 'NATS_UID=%s\nNATS_GID=%s\nNATS_IMAGE=lite-nas/nats:local\n' "$uid" "$gid" |
-		install -D -m 0600 /dev/stdin /etc/lite-nas/nats-server.env
+	install -d -m 0755 /etc/nats-server/accounts || return 1
+	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
+		install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/nats-networks.sh" \
+			/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh || return 1
+	fi
+	local network_args=--network=host listen_args=
+	if [ "$manage_config" = 1 ]; then
+		listen_args='-a 0.0.0.0'
+		network_args='--network=lite-nas-nats-host --network=name=lite-nas-operational,alias=lite-nas-nats-operational --network=name=lite-nas-security,alias=lite-nas-nats-security --network=name=lite-nas-ai,alias=lite-nas-nats-ai --publish=127.0.0.1:4222:4222 --sysctl=net.ipv4.ip_forward=0'
+	fi
+	deploy.installGeneratedFile /etc/lite-nas/nats-server.env 0600 \
+		printf 'NATS_UID=%s\nNATS_GID=%s\nNATS_IMAGE=%s\nNATS_MANAGE_NETWORKS=%s\nNATS_NETWORK_ARGS=%s\nNATS_LISTEN_ARGS=%s\n' \
+		"$uid" "$gid" "lite-nas/nats:$(packageVersion.serviceImageTag)" "$manage_config" "$network_args" "$listen_args" || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf container-identity /etc/lite-nas/nats-server.env
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-container /etc/systemd/system/nats-server.service
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-server-slice /etc/systemd/system/system-lite_nas_nats_server.slice || return 1
@@ -121,12 +144,17 @@ deploy.infrastructure.nats() {
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		deploy.infrastructure.validateNatsConfig "$uid:$gid" || return 1
 	fi
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf accounts /etc/nats-server/accounts directory || return 1
+	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf role-certificates /etc/lite-nas/certificates/nats-roles directory || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ "$manage_config" = 1 ]; then
+		NATS_MANAGE_NETWORKS=1 /usr/libexec/lite-nas/scripts/deploy/nats-networks.sh || return 1
+	fi
 }
 
 # Load Postfix with the existing host queue and local mailbox ownership intact.
 deploy.infrastructure.postfix() {
 	deploy.containerizedGoService.installResourceSlice postfix /etc/systemd/system || return 1
-	deploy.infrastructure.prepare postfix postfix.log postfix lite-nas/postfix:local usr.libexec.lite-nas.postfix-container "${1:-}" || return 1
+	deploy.infrastructure.prepare postfix postfix.log postfix "lite-nas/postfix:$(packageVersion.serviceImageTag)" usr.libexec.lite-nas.postfix-container "${1:-}" || return 1
 	if ! getent group postdrop >/dev/null; then groupadd --system postdrop; fi
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ -f /etc/apparmor.d/usr.lib.postfix.sbin ]; then
 		if ! apparmor_parser -R -I /etc/apparmor.d /etc/apparmor.d/usr.lib.postfix.sbin; then
@@ -148,7 +176,8 @@ deploy.infrastructure.postfix() {
 		fi
 		if [ ! -e "$file" ]; then install -m 0644 /dev/null "$file"; fi
 	done
-	printf 'POSTFIX_IMAGE=lite-nas/postfix:local\n' | install -D -m 0600 /dev/stdin /etc/lite-nas/postfix.env
+	deploy.installGeneratedFile /etc/lite-nas/postfix.env 0600 \
+		printf 'POSTFIX_IMAGE=%s\n' "lite-nas/postfix:$(packageVersion.serviceImageTag)" || return 1
 	if [ -f /etc/lite-nas/backup.d/apparmor.conf ]; then
 		sed -i 's|^path=/etc/apparmor.d/usr.lib.postfix.sbin$|path=/etc/apparmor.d/usr.libexec.lite-nas.postfix-container|' /etc/lite-nas/backup.d/apparmor.conf
 	fi

@@ -8,6 +8,7 @@ Requires=system-lite_nas_resources_monitor.slice
 After=system-lite_nas_resources_monitor.slice
 
 [Service]
+MemorySwapMax=0
 # The application appends to its dedicated host log.
 Type=simple
 CapabilityBoundingSet=
@@ -16,8 +17,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-resources-monitor \
     --cgroup-parent=system-lite_nas_resources_monitor.slice \
-    --memory=10m \
-    --memory-swap=30m \
+    --memory=11m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

@@ -8,6 +8,7 @@ After=system-lite_nas_backup_restore.slice
 AssertSecurity=apparmor
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/backup-restore.env
 # UFW and iptables share their locks with host tools.
@@ -20,8 +21,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-backup-restore \
     --cgroup-parent=system-lite_nas_backup_restore.slice \
-    --memory=32m \
-    --memory-swap=160m \
+    --memory=36m \
     --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \

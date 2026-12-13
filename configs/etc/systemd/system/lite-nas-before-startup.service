@@ -2,6 +2,7 @@
 Description=Prepare the host before LiteNAS services start
 
 [Service]
+MemorySwapMax=0
 Type=oneshot
 User=root
 Group=root

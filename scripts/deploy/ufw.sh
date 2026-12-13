@@ -52,9 +52,13 @@ deploy.ufw.removeAllowRulesForPort() {
 	local rule_numbers
 	local rule_number
 
-	status_output="$(ufw status numbered || true)"
+	status_output="$(LC_ALL=C ufw status numbered || true)"
 	rule_numbers="$(printf '%s\n' "$status_output" |
-		awk -v port="$port" '$0 ~ (port "/tcp") && /ALLOW IN/ {
+		awk -v port="$port" '
+			port == 80 && /172\.30\.78\.1[[:space:]]+80(,8081)?\/tcp on br-cloudflared[[:space:]]+ALLOW IN[[:space:]]+172\.30\.78\.2[[:space:]]+# LiteNAS cloudflared$/ {
+				next
+			}
+			$0 ~ (port "/tcp") && /ALLOW IN/ {
 			if (match($0, /^\[[[:space:]]*[0-9]+]/)) {
 				rule = substr($0, RSTART + 1, RLENGTH - 2)
 				gsub(/[[:space:]]/, "", rule)

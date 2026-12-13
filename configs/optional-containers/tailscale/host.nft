@@ -1,0 +1,62 @@
+#!/usr/sbin/nft -f
+
+destroy table inet tailscale_docker_host
+
+table inet tailscale_docker_host {
+
+    chain input {
+        type filter hook input priority -10;
+        policy accept;
+
+        iifname "br-tailscale" ct state invalid counter drop
+
+        iifname "br-tailscale" \
+            ct state established,related counter accept
+
+        iifname "br-tailscale" \
+            ip saddr 100.64.0.0/10 \
+            ip daddr $HOST_IPV4 \
+            tcp dport { 22, 443, 445, 2049 } \
+            ct state new counter accept
+
+        iifname "br-tailscale" counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority -10;
+        policy accept;
+
+        iifname "br-tailscale" ct state invalid counter drop
+
+        # Prevent decrypted VPN traffic from reaching
+        # other LAN devices or external destinations.
+        iifname "br-tailscale" \
+            ip saddr 100.64.0.0/10 counter drop
+
+        # Control, DERP, and DNS use TCP. STUN and DNS can use UDP.
+        iifname "br-tailscale" oifname $UPLINK ip saddr 172.30.77.2 \
+            tcp dport { 53, 80, 443 } counter accept
+        iifname "br-tailscale" oifname $UPLINK ip saddr 172.30.77.2 \
+            udp dport { 53, 3478 } counter accept
+
+        # Direct WireGuard peers can listen on any destination port.
+        iifname "br-tailscale" oifname $UPLINK ip saddr 172.30.77.2 \
+            udp sport 41641 counter accept
+
+        iifname "br-tailscale" counter drop
+
+        # Permit replies to container transport.
+        oifname "br-tailscale" \
+            ip daddr 172.30.77.2 \
+            ct state established,related counter accept
+
+        # Permit published encrypted VPN transport.
+        iifname $UPLINK \
+            oifname "br-tailscale" \
+            ip daddr 172.30.77.2 \
+            udp dport 41641 \
+            ct status dnat counter accept
+
+        oifname "br-tailscale" counter drop
+    }
+}

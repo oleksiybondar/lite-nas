@@ -72,14 +72,18 @@ export const toSystemRamChartSeries = (items: SystemMetricSnapshotDTO[]): Metric
   values: items.map((item) => item.Mem.UsedPct),
 });
 
-/** Builds swap usage history from snapshots that contain swap counters. */
-export const toSystemSwapChartSeries = (items: SystemMetricSnapshotDTO[]): MetricChartSeries => {
+/** Builds swap usage history from snapshots that contain the requested swap counters. */
+export const toSystemSwapChartSeries = (
+  items: SystemMetricSnapshotDTO[],
+  source: "Swap" | "Zram" = "Swap",
+): MetricChartSeries => {
   const stamps: string[] = [];
   const values: number[] = [];
-  for (const { Timestamp, Swap } of items) {
-    if (Swap !== undefined) {
-      stamps.push(Timestamp);
-      values.push(Swap.UsedPct);
+  for (const item of items) {
+    const sample = item[source];
+    if (sample !== undefined) {
+      stamps.push(item.Timestamp);
+      values.push(sample.UsedPct);
     }
   }
   return { stamps, values };
@@ -102,6 +106,11 @@ export type SystemMetricsCardData = {
   totalCpuSeries: MetricChartSeries;
   ramSeries: MetricChartSeries;
   swapSeries: MetricChartSeries;
+  swap?: SystemMetricSnapshotDTO["Swap"];
+  zram?: {
+    sample: NonNullable<SystemMetricSnapshotDTO["Zram"]>;
+    series: MetricChartSeries;
+  };
   perCoreCpuSeries: MetricMultiChartSeries;
 };
 
@@ -143,6 +152,10 @@ export const buildSystemMetricsCardData = (
     totalCpuSeries: toSystemTotalCpuChartSeries(items),
     ramSeries: toSystemRamChartSeries(items),
     swapSeries: toSystemSwapChartSeries(items),
+    ...(latestItem.Swap === undefined ? {} : { swap: latestItem.Swap }),
+    ...(latestItem.Zram === undefined
+      ? {}
+      : { zram: { sample: latestItem.Zram, series: toSystemSwapChartSeries(items, "Zram") } }),
     perCoreCpuSeries: toSystemPerCoreCpuChartSeries(items),
   };
 };

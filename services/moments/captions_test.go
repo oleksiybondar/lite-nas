@@ -30,8 +30,11 @@ func (stub *captionRPCStub) Request(_ context.Context, subject string, request a
 		return messaging.ErrHandlerFailed
 	}
 	stub.request = request.(captionSource)
-	response.(*captionResult).Caption = "A dog"
-	response.(*captionResult).GrantRejected = stub.grantRejected
+	reply := response.(*captionResult)
+	reply.GrantRejected = stub.grantRejected
+	if !stub.grantRejected {
+		reply.Caption = "A dog"
+	}
 	return nil
 }
 

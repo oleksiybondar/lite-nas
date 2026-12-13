@@ -4,6 +4,6 @@ Description=LiteNAS auth container resource controls
 [Slice]
 CPUWeight=100
 CPUQuota=35%
-MemoryHigh=18M
-MemoryMax=20M
-MemorySwapMax=32M
+MemoryHigh=48M
+MemoryMax=64M
+MemorySwapMax=12M

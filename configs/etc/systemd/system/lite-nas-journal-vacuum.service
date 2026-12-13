@@ -3,6 +3,7 @@ Description=Rotate and vacuum the LiteNAS host journal
 After=systemd-journald.service
 
 [Service]
+MemorySwapMax=0
 Type=oneshot
 ExecStart=/usr/bin/journalctl --rotate --vacuum-size=50M
 NoNewPrivileges=yes

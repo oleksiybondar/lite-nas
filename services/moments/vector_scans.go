@@ -31,6 +31,9 @@ func (c galleryController) startVectorScan(ctx context.Context, input *galleryID
 
 // startVector records a user-requested vector job and queues it for the single worker.
 func (m *scanManager) startVector(galleryID, user, triggeredBy string) (scanJob, error) {
+	if !m.places.permitsModel("VECTOR") {
+		return scanJob{}, huma.Error503ServiceUnavailable("Moments AI processing is disabled")
+	}
 	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, Kind: "VECTOR", TriggeredBy: triggeredBy, Status: "PENDING", CreatedAt: timestamp()}
 	_, err := m.store.db.Exec(`INSERT INTO vector_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,status,created_at) VALUES(?,?,?,?,?,?,?)`, job.ID, galleryID, user, triggeredBy, job.Kind, job.Status, job.CreatedAt)
 	if err != nil {
@@ -70,11 +73,17 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		return
 	}
 	_, _ = m.store.db.Exec(`UPDATE vector_scan_jobs SET status='RUNNING',total_items=? WHERE id=?`, len(images)+1, job.ID)
-	if m.places == nil || m.places.embeddingScript == "" {
+	if m.places == nil {
 		finish("FAILED", "embedding model unavailable")
 		return
 	}
-	modelID, size, _, prefix := embeddingSettings(m.places.embeddingModel)
+	plan, err := m.places.searchEmbeddingPlan()
+	if err != nil {
+		finish("FAILED", "embedding model unavailable")
+		return
+	}
+	modelID, size, prefix := plan.modelID, plan.size, plan.documentPrefix
+
 	processed, succeeded, failed := 0, 0, 0
 	saveProgress := func() {
 		_, _ = m.store.db.Exec(`UPDATE vector_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, processed, succeeded, failed, job.ID)
@@ -86,8 +95,11 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		err := m.store.db.QueryRowContext(ctx, `SELECT model,text_hash,vector FROM gallery_embeddings WHERE gallery_id=?`, gallery.id).Scan(&cachedModel, &hash, &blob)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && (cachedModel != modelID || hash != gallery.hash || len(decodeVector(blob, size)) != size)) {
 			vectors, vectorErr := runConfiguredEmbeddingModel(ctx, m.places, size, []string{prefix + gallery.text})
+			if vectorErr == nil && len(vectors) != 1 {
+				vectorErr = errInvalidAIReply
+			}
 			if vectorErr == nil {
-				_, vectorErr = m.store.db.ExecContext(ctx, `INSERT INTO gallery_embeddings(gallery_id,model,text_hash,vector) VALUES(?,?,?,?) ON CONFLICT(gallery_id) DO UPDATE SET model=excluded.model,text_hash=excluded.text_hash,vector=excluded.vector`, gallery.id, modelID, gallery.hash, encodeVector(vectors[0]))
+				vectorErr = m.store.saveScanEmbedding(ctx, true, gallery.id, modelID, gallery.hash, size, vectors[0])
 			}
 			err = vectorErr
 		}
@@ -99,8 +111,9 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		}
 		saveProgress()
 	}
-	for start := 0; start < len(images) && ctx.Err() == nil; start += 100 {
-		end := min(start+100, len(images))
+	const itemsPerBatch = 100
+	for start := 0; start < len(images) && ctx.Err() == nil; start += itemsPerBatch {
+		end := min(start+itemsPerBatch, len(images))
 		texts := []string{}
 		stale := []int{}
 		for index := start; index < end; index++ {
@@ -123,6 +136,9 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		}
 		if len(texts) > 0 {
 			vectors, vectorErr := runConfiguredEmbeddingModel(ctx, m.places, size, texts)
+			if vectorErr == nil && len(vectors) != len(stale) {
+				vectorErr = errInvalidAIReply
+			}
 			for offset, index := range stale {
 				processed++
 				if vectorErr != nil {
@@ -130,7 +146,7 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 					continue
 				}
 				item := images[index]
-				_, err := m.store.db.ExecContext(ctx, `INSERT INTO media_embeddings(path,model,text_hash,vector) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET model=excluded.model,text_hash=excluded.text_hash,vector=excluded.vector`, item.path, modelID, item.hash, encodeVector(vectors[offset]))
+				err := m.store.saveScanEmbedding(ctx, false, item.path, modelID, item.hash, size, vectors[offset])
 				if err == nil {
 					succeeded++
 				} else {
@@ -147,4 +163,19 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 	} else {
 		finish("COMPLETED", "")
 	}
+}
+
+// saveScanEmbedding preserves the local model provenance with each vector.
+func (s *galleryStore) saveScanEmbedding(ctx context.Context, gallery bool, id, model, hash string, size int, vector []float32) error {
+	if !validEmbeddingVector(vector, size) {
+		return errInvalidAIReply
+	}
+	query := `INSERT INTO media_embeddings(path,model,text_hash,vector) VALUES(?,?,?,?)
+		ON CONFLICT(path) DO UPDATE SET model=excluded.model,text_hash=excluded.text_hash,vector=excluded.vector`
+	if gallery {
+		query = `INSERT INTO gallery_embeddings(gallery_id,model,text_hash,vector) VALUES(?,?,?,?)
+			ON CONFLICT(gallery_id) DO UPDATE SET model=excluded.model,text_hash=excluded.text_hash,vector=excluded.vector`
+	}
+	_, err := s.db.ExecContext(ctx, query, id, model, hash, encodeVector(vector))
+	return err
 }

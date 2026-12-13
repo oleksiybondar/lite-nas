@@ -31,6 +31,7 @@ const systemMetricHookValue = {
       CPU: { PerCoreUsage: [30, 36], TotalUsagePct: 33.5 },
       Mem: { TotalBytes: 1000, UsedBytes: 420, UsedPct: 42 },
       Swap: { TotalBytes: 400, UsedBytes: 100, UsedPct: 25 },
+      Zram: { TotalBytes: 200, UsedBytes: 100, UsedPct: 50, RamUsedBytes: 60 },
       Timestamp: "2026-06-07T12:00:01Z",
     },
   ],
@@ -620,6 +621,17 @@ test("renders the swap usage chart on the system performance route", () => {
   expect(within(swap).getByTestId("percent-gradient-chart")).toBeInTheDocument();
 });
 
+test("renders zram usage and physical memory in a dedicated group", () => {
+  renderSystemTelemetryPage("/system/performance/system", "/system/performance/:category");
+
+  const zram = within(screen.getByRole("region", { name: "zram swap" }));
+  expect(zram.getByText("Total: 200 B")).toBeInTheDocument();
+  expect(zram.getByText("Used: 100 B")).toBeInTheDocument();
+  expect(zram.getByText("Available: 100 B")).toBeInTheDocument();
+  expect(zram.getByText("RAM used by zram: 60 B")).toBeInTheDocument();
+  expect(zram.getByTestId("percent-gradient-chart")).toBeInTheDocument();
+});
+
 test("renders gateway-backed system metrics state on the system performance route", () => {
   renderSystemTelemetryPage("/system/performance/system", "/system/performance/:category");
 
@@ -632,7 +644,7 @@ test("renders gateway-backed system metrics state on the system performance rout
   expect(screen.getByText("Total RAM: 1000 B")).toBeInTheDocument();
   expect(screen.getByText("Used RAM: 420 B")).toBeInTheDocument();
   expect(screen.getByText("Available RAM: 580 B")).toBeInTheDocument();
-  expect(screen.getAllByTestId("percent-gradient-chart")).toHaveLength(3);
+  expect(screen.getAllByTestId("percent-gradient-chart")).toHaveLength(4);
   expect(screen.getByTestId("percent-gradient-multi-chart")).toBeInTheDocument();
 });
 

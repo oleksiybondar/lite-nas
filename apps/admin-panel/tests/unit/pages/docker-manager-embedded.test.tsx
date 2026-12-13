@@ -1,4 +1,5 @@
 import { useRbac } from "@hooks/useRbac";
+import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { DockerManagerPage } from "@pages/DockerManagerPage";
 import { screen } from "@testing-library/react";
 import { renderWithLanguage as render } from "@tests/unit/test-utils/language";
@@ -44,4 +45,14 @@ test("other users cannot open the embedded Docker app", () => {
   stubDockerAccess(false);
   render(<DockerManagerPage view="containers" />);
   expect(screen.queryByTestId("docker-manager-frame")).not.toBeInTheDocument();
+});
+
+test("the topology frame publishes the admin panel's resolved mode", () => {
+  stubDockerAccess(true);
+  render(
+    <ThemeProvider theme={createTheme({ palette: { mode: "dark" } })}>
+      <DockerManagerPage view="topology" />
+    </ThemeProvider>,
+  );
+  expect(screen.getByTestId("docker-manager-frame")).toHaveAttribute("data-lite-nas-theme", "dark");
 });

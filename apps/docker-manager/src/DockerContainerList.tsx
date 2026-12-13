@@ -5,6 +5,7 @@ import StopIcon from "@mui/icons-material/Stop";
 import { Box, Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
 import { DockerInventoryList } from "./DockerInventoryList";
+import { DockerNetworkChips } from "./DockerNetworkChips";
 import { formatBytes } from "./formatBytes";
 import type { DockerContainer } from "./schemas";
 
@@ -68,6 +69,7 @@ const ContainerCard = ({
           )}
         </Stack>
         <ContainerStats container={container} />
+        <DockerNetworkChips attachments={container.networks} />
       </Stack>
     </Paper>
   );

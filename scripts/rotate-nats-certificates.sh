@@ -33,6 +33,12 @@ root_ca_days="${LITE_NAS_ROOT_CA_DAYS:-3650}"
 server_common_name="${LITE_NAS_NATS_SERVER_COMMON_NAME:-lite-nas-nats-server}"
 server_alt_names="${LITE_NAS_NATS_SERVER_ALT_NAMES:-DNS:localhost,DNS:lite-nas,DNS:lite-nas.local,IP:127.0.0.1}"
 
+nats_bridge_names=(lite-nas-nats lite-nas-nats-operational lite-nas-nats-security lite-nas-nats-ai)
+for bridge_name in "${nats_bridge_names[@]}"; do
+	server_alt_names+=",DNS:$bridge_name"
+done
+certificate_role=
+
 read -r -a certificate_users <<<"${LITE_NAS_NATS_CERT_USERS:-lite-nas-network-manager lite-nas-firewall-manager lite-nas-docker-manager lite-nas-zfs-manager lite-nas-users-manager lite-nas-backup-restore lite-nas-backup-restore-cli lite-nas-system-metrics lite-nas-network-metrics lite-nas-sensor-monitor lite-nas-process-metrics lite-nas-disk-metrics lite-nas-service-metrics lite-nas-session-manager lite-nas-zfs-metrics lite-nas-zfs-metrics-cli lite-nas-system-metrics-cli lite-nas-network-metrics-cli lite-nas-sys-log-mgr lite-nas-sec-log-mgr lite-nas-sys-log-mgr-cli lite-nas-sec-log-mgr-cli lite-nas-sys-email-notifier lite-nas-sec-email-notifier lite-nas-web-gateway lite-nas-moments lite-nas-moments-media-processor lite-nas-moments-captions lite-nas-moments-vectors lite-nas-moments-translate lite-nas-auth-service lite-nas-resources-monitor lite-nas-integrity lite-nas-mount-monitor lite-nas-antivirus lite-nas-system-service-monitor lite-nas-service-watchdog lite-nas-log-analysis lite-nas-network-security lite-nas-security-automation lite-nas-ops-automation lite-nas-security-automation-cli lite-nas-rbac-service lite-nas-file-service lite-nas-stream-service lite-nas-journal-manager}"
 rotate_only_if_missing=0
 restart_services=1
@@ -43,6 +49,8 @@ Usage: scripts/rotate-nats-certificates.sh [options]
 
 Options:
   --user NAME  Add a NATS client certificate user. May be repeated.
+  --role ROLE  Issue only bridge credentials for explicitly selected users.
+               Roles are operational, security, and ai.
   --if-missing Rotate only when one or more expected certificates are missing.
   --no-restart Rotate certificates without restarting affected services.
   -h, --help   Show this help.
@@ -74,6 +82,16 @@ while [ "$#" -gt 0 ]; do
 		cli_certificate_users+=("$2")
 		shift 2
 		;;
+	--role)
+		case "${2:-}" in
+		operational | security | ai) certificate_role="$2" ;;
+		*)
+			log.error "Expected --role operational, security, or ai"
+			exit 2
+			;;
+		esac
+		shift 2
+		;;
 	--if-missing)
 		rotate_only_if_missing=1
 		shift
@@ -96,6 +114,11 @@ done
 
 if [ "${#cli_certificate_users[@]}" -gt 0 ]; then
 	certificate_users=("${cli_certificate_users[@]}")
+fi
+
+if [ -n "$certificate_role" ] && [ "${#cli_certificate_users[@]}" -eq 0 ]; then
+	log.error "--role requires at least one --user"
+	exit 2
 fi
 
 sudo.guard.requireRoot "scripts/rotate-nats-certificates.sh"
@@ -154,6 +177,15 @@ client_certificate_matches_identity() {
 	return 1
 }
 
+# Existing server certificates must cover the shared listener's Docker aliases.
+server_certificate_has_bridge_names() {
+	local name
+	for name in "${nats_bridge_names[@]}"; do
+		openssl verify -CAfile "$nats_certificate_dir/root-ca.crt" -verify_hostname "$name" \
+			"$nats_certificate_dir/server.crt" >/dev/null 2>&1 || return 1
+	done
+}
+
 required_certificates_are_current() {
 	local certificate_user
 	local required_files=(
@@ -177,6 +209,7 @@ required_certificates_are_current() {
 			return 1
 		fi
 	done
+	server_certificate_has_bridge_names || return 1
 	if ! root_ca_has_signing_key_usage "$nats_certificate_dir/root-ca.crt"; then
 		log.info "NATS root CA is missing the keyCertSign key usage extension."
 		return 1
@@ -296,6 +329,51 @@ EOF
 	rm -f "$extension_file"
 }
 
+# Grant each bridge client its own account identity and per-service key directory.
+rotate_role_client_certificates() (
+	local account_config="$nats_certificate_dir/../accounts/$certificate_role.conf"
+	local roles_dir="$litenas_certificates_dir/nats-roles"
+	local certificate_user identity directory extension_file
+	for certificate_user in "${certificate_users[@]}"; do
+		identity="$certificate_user.$certificate_role.nats.lite-nas"
+		if [[ ! "$certificate_user" =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
+			! grep -Fq "user: \"$identity\"" "$account_config"; then
+			log.error "No $certificate_role NATS account entry for $certificate_user"
+			return 1
+		fi
+	done
+	# Bridge clients use the same trust root as the host clients.
+	[ -f "$nats_certificate_dir/root-ca.key" ] && [ -f "$nats_certificate_dir/root-ca.crt" ] || {
+		log.error "Deploy the shared NATS certificate authority before issuing bridge credentials."
+		return 1
+	}
+	install -d -m 0711 -o root -g root "$roles_dir" "$roles_dir/$certificate_role"
+	extension_file="$(mktemp)"
+	trap 'rm -f -- "$extension_file"' EXIT
+	cat >"$extension_file" <<'EOF'
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature, keyEncipherment
+extendedKeyUsage = clientAuth
+subjectAltName = DNS:${ENV::LITE_NAS_CERTIFICATE_USER}
+EOF
+	for certificate_user in "${certificate_users[@]}"; do
+		identity="$certificate_user.$certificate_role.nats.lite-nas"
+		directory="$roles_dir/$certificate_role/$certificate_user"
+		deploy.ensureSystemGroup "$certificate_user" "service group"
+		install -d -m 0750 -o root -g "$certificate_user" "$directory"
+		if [ "$rotate_only_if_missing" -eq 1 ] && [ -f "$directory/client.key" ] &&
+			openssl verify -CAfile "$nats_certificate_dir/root-ca.crt" -purpose sslclient \
+				-verify_hostname "$identity" "$directory/client.crt" >/dev/null 2>&1; then
+			continue
+		fi
+		umask 0077
+		LITE_NAS_CERTIFICATE_USER="$identity" create_signed_certificate "$identity" "$directory" client "$extension_file"
+		chown "root:$certificate_user" "$directory/client.crt" "$directory/client.key"
+		chmod 0640 "$directory/client.crt" "$directory/client.key"
+		log.info "Issued $certificate_role NATS client certificate for $certificate_user"
+	done
+)
+
 rotate_client_certificates() {
 	local extension_file
 	local certificate_user
@@ -390,6 +468,11 @@ normalize_certificate_permissions() {
 	fi
 }
 
+if [ -n "$certificate_role" ]; then
+	rotate_role_client_certificates
+	exit 0
+fi
+
 log.pushTask "Preparing LiteNAS certificate identity"
 ensure_litenas_groups
 ensure_directories
@@ -403,7 +486,7 @@ fi
 log.pushTask "Rotating NATS certificates"
 create_root_ca_if_missing
 publish_client_ca_certificate
-if [ "$rotate_only_if_missing" -eq 0 ] || [ ! -f "$nats_certificate_dir/server.key" ] || [ ! -f "$nats_certificate_dir/server.crt" ]; then
+if [ "$rotate_only_if_missing" -eq 0 ] || [ ! -f "$nats_certificate_dir/server.key" ] || ! server_certificate_has_bridge_names; then
 	rotate_server_certificate
 fi
 rotate_client_certificates

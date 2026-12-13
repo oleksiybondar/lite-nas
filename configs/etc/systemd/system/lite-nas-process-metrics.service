@@ -8,6 +8,7 @@ Requires=system-lite_nas_process_metrics.slice
 After=system-lite_nas_process_metrics.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/process-metrics.env
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-process-metrics \
     --cgroup-parent=system-lite_nas_process_metrics.slice \
-    --memory=10m \
-    --memory-swap=30m \
+    --memory=11m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

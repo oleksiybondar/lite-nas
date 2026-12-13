@@ -43,6 +43,11 @@ deploy.normalizeNATS() {
 		done < <(find "$nats_config_dir" -maxdepth 1 -type f -name '*.conf' -print0)
 	fi
 
+	deploy.normalizePath 0755 "$nats_config_dir/accounts" "$owner"
+	for config_file in "$nats_config_dir/accounts/"*.conf; do
+		deploy.normalizePath 0644 "$config_file" "$owner"
+	done
+
 	if [ -d "$nats_certificate_dir" ]; then
 		while IFS= read -r -d '' certificate_file; do
 			deploy.normalizePath 0640 "$certificate_file" "$nats_certificate_owner"

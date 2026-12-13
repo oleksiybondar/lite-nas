@@ -70,7 +70,7 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 			slog.Warn("automatic Moments gallery lookup failed", "gallery_id", item.id, "error", err)
 			continue
 		}
-		if galleryType == "ALBUM" && m.automaticMedia {
+		if galleryType == "ALBUM" && m.automaticMedia && m.places.permitsMediaProcessor() {
 			_, err := m.startAutomaticMedia(ctx, item.id, item.owner)
 			if err != nil {
 				slog.Warn("automatic Moments media scheduling failed", "gallery_id", item.id, "error", err)
@@ -81,18 +81,18 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 			if err != nil {
 				slog.Warn("automatic Moments caption candidates unavailable", "gallery_id", item.id, "error", err)
 			}
-			if err == nil && m.automaticCaptions && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
+			if err == nil && m.automaticCaptions && m.places.permitsModel("CAPTION") && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
 				if _, err := m.startAutomaticCaption(item.id, item.owner, false); err != nil {
 					slog.Warn("automatic Moments caption scheduling failed", "gallery_id", item.id, "error", err)
 				}
 			}
 		}
-		if m.automaticTranslations && m.places != nil && m.places.messaging != nil {
+		if m.automaticTranslations && m.places.permitsModel("TRANSLATION") && m.places != nil && m.places.messaging != nil {
 			if _, err := m.startTranslation(item.id, item.owner, "service", false); err != nil {
 				slog.Warn("automatic Moments translation scheduling failed", "gallery_id", item.id, "error", err)
 			}
 		}
-		if m.automaticVectors && m.places != nil && m.places.embeddingScript != "" {
+		if m.automaticVectors && m.places.permitsModel("VECTOR") && m.places != nil && m.places.embeddingScript != "" {
 			if _, err := m.startVector(item.id, item.owner, "service"); err != nil {
 				slog.Warn("automatic Moments vector scheduling failed", "gallery_id", item.id, "error", err)
 			}

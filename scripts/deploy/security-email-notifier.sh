@@ -23,7 +23,7 @@ readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR="${LITE_NAS_SECURITY_EMAIL_NOT
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_FILE:-$LITE_NAS_SECURITY_EMAIL_NOTIFIER_LOG_DIR/security-email-notifier.log}"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-security-email-notifier/security-email-notifier.log"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_ENV_FILE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_ENV_FILE:-/etc/lite-nas/security-email-notifier.env}"
-readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE:-lite-nas/security-email-notifier:local}"
+readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE="${LITE_NAS_SECURITY_EMAIL_NOTIFIER_IMAGE:-lite-nas/security-email-notifier:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_SECURITY_EMAIL_NOTIFIER_PROFILE="usr.libexec.lite-nas.security-email-notifier"
 
 deploy.securityEmailNotifier.requireTools() {

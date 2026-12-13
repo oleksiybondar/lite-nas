@@ -10,7 +10,7 @@ import {
   themeSettingsStorageKey,
 } from "./manager/storage";
 import { createAppTheme } from "./mui/createAppTheme";
-import type { ThemeSettings } from "./types";
+import type { ThemeMode, ThemeSettings } from "./types";
 
 /** Reads the admin theme, falling back to the shared UI mode when no app theme is stored. */
 export const loadSharedThemeSettings = (): ThemeSettings => {
@@ -20,8 +20,33 @@ export const loadSharedThemeSettings = (): ThemeSettings => {
   return mode ? { ...defaultThemeSettings, mode, source: "user" } : defaultThemeSettings;
 };
 
+const frameThemeAttribute = "data-lite-nas-theme";
+
+/** Reads the embedding page's resolved mode when it provides one. */
+function readFrameMode(): ThemeMode | undefined {
+  if (typeof window === "undefined") return undefined;
+  const mode = window.frameElement?.getAttribute(frameThemeAttribute);
+  return mode === "dark" || mode === "light" ? mode : undefined;
+}
+
+/** Follows the parent frame's active theme without reloading the embedded app. */
+function useFrameMode(): ThemeMode | undefined {
+  const [mode, setMode] = useState(readFrameMode);
+  useEffect(() => {
+    const frame = window.frameElement;
+    if (!frame) return;
+    const update = (): void => setMode(readFrameMode());
+    const observer = new MutationObserver(update);
+    observer.observe(frame, { attributes: true, attributeFilter: [frameThemeAttribute] });
+    update();
+    return () => observer.disconnect();
+  }, []);
+  return mode;
+}
+
 /** Gives a same-origin standalone app the admin panel's theme and live preference changes. */
 export const SharedThemeProvider = ({ children }: PropsWithChildren): ReactElement => {
+  const frameMode = useFrameMode();
   const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
   const [settings, setSettings] = useState(loadSharedThemeSettings);
 
@@ -37,7 +62,7 @@ export const SharedThemeProvider = ({ children }: PropsWithChildren): ReactEleme
 
   const { mode, templateName } = resolveThemeSettings(settings, prefersDark ? "dark" : "light");
   return (
-    <ThemeProvider theme={createAppTheme(templateName, mode)}>
+    <ThemeProvider theme={createAppTheme(templateName, frameMode ?? mode)}>
       <CssBaseline />
       {children}
     </ThemeProvider>

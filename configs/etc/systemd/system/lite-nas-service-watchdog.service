@@ -8,14 +8,14 @@ Requires=system-lite_nas_service_watchdog.slice
 After=system-lite_nas_service_watchdog.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/service-watchdog.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-service-watchdog \
     --cgroup-parent=system-lite_nas_service_watchdog.slice \
-    --memory=24m \
-    --memory-swap=72m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

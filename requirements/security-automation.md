@@ -145,7 +145,7 @@ reference](../docs/security-automation-reference.md).
 
 The packaged configuration currently defines seventeen rules, sixteen enabled at startup. Detector enablement and
 host-effect enrollment are separate: SSH and generic network rules have no automatic HTTPS UFW effect because their
-alerts do not prove direct HTTPS ingress. The horizontal-then-vertical scan rule uses a distinct all-inbound source
+alerts do not prove direct HTTPS ingress. The horizontal-then-vertical scan rule uses a distinct inbound TCP source
 block on physical interfaces for 30 minutes. The web, scan, sudo, and USB effects require the verified targets described
 in the [action reference](../docs/security-automation-reference.md). Two sequence rules publish correlated security
 alerts: SSH probing followed by a root login from the same IP, and repeated sudo denials followed by privileged group
@@ -278,7 +278,7 @@ line. Occurrence payloads do not carry that summary.
   - **Correlation and timing:** `secnet` horizontal-scan alert followed by a vertical port-scan alert from the same
     source IP within ten minutes
   - **Required data work:** Match the Network Security categories and canonical source address in both alert summaries.
-  - **Intended mitigation:** Deny all inbound traffic from the source on verified physical interfaces for 30 minutes,
+  - **Intended mitigation:** Deny inbound TCP traffic from the source on verified physical interfaces for 30 minutes,
     then restore only the owned rules.
 
 - **Repeated unauthorized sudo**
@@ -361,7 +361,7 @@ line. Occurrence payloads do not carry that summary.
 - **Horizontal then vertical scan**
   - **Initial action class:** Builtin `block_scan_source_ip`
   - **Enrollment condition:** Two distinct Network Security alerts must identify the same canonical source IP in order;
-    block all inbound traffic on verified physical interfaces for 30 minutes and restore by recorded identity.
+    block inbound TCP traffic on verified physical interfaces for 30 minutes and restore by recorded identity.
 
 - **Repeated unauthorized sudo**
   - **Initial action class:** Command profile for an attributed `loginctl` session, if explicitly configured

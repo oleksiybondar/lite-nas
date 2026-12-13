@@ -241,6 +241,10 @@ func buildConnectionOptions(
 		nats.ErrorHandler(buildAsyncErrHandler(log, handleAsyncError)),
 	}
 
+	if cfg.InboxPrefix != "" {
+		opts = append(opts, nats.CustomInboxPrefix(cfg.InboxPrefix))
+	}
+
 	if hasTLSConfig(cfg) {
 		tlsConfig, err := buildTLSConfig(cfg)
 		if err != nil {

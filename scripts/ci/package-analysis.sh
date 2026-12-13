@@ -128,7 +128,7 @@ log.requireCommand "apparmor_parser" "Install AppArmor and retry."
 (
 	profile_cache="$(mktemp -d)"
 	trap 'rm -rf "$profile_cache"' EXIT
-	for profile in lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
+	for profile in usr.libexec.lite-nas.nats-container lite-nas-litenas-integrity-container lite-nas-usb-manager-container \
 		lite-nas-system-service-monitor-container lite-nas-service-watchdog-container \
 		lite-nas-services-manager-container lite-nas-service-metrics-container \
 		lite-nas-session-manager-container lite-nas-mount-monitor-container lite-nas-journal-manager \

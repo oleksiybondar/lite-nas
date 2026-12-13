@@ -8,6 +8,7 @@ Requires=system-lite_nas_log_analysis.slice
 After=system-lite_nas_log_analysis.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 Group=adm
@@ -19,8 +20,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-log-analysis \
     --cgroup-parent=system-lite_nas_log_analysis.slice \
-    --memory=24m \
-    --memory-swap=72m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

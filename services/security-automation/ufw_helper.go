@@ -79,10 +79,11 @@ func ufwHelperArguments(operation, incidentID, iface, source, actionName string,
 		return nil, errors.New("unsupported UFW action")
 	}
 	comment := "lite-nas-security-automation-" + incidentID
-	rule := []string{"deny", "in", "on", iface, "from", source, "to", "any", "comment", comment}
-	if actionName != "block_scan_source_ip" {
-		rule = []string{"deny", "in", "on", iface, "proto", "tcp", "from", source, "to", "any", "port", "443", "comment", comment}
+	ports := "443"
+	if actionName == "block_scan_source_ip" {
+		ports = "1:65535"
 	}
+	rule := []string{"deny", "in", "on", iface, "proto", "tcp", "from", source, "to", "any", "port", ports, "comment", comment}
 	switch operation {
 	case "apply":
 		return append([]string{"insert", "1"}, rule...), nil
@@ -108,18 +109,22 @@ func runUFWHelper(operation, incidentID, iface, source, actionName string) error
 	if err != nil {
 		return err
 	}
-	_, present, err := findOwnedUFWRule(before, incidentID, iface, source, actionName)
+	number, legacyScan, err := findOwnedUFWRule(before, incidentID, iface, source, actionName)
 	if err != nil {
 		return err
 	}
-	if operation == "apply" && present {
+	if operation == "apply" && number != 0 {
 		return errors.New("incident UFW rule already exists")
 	}
 	if operation == "apply" && hasScopedUFWRule(before, iface, source, actionName) {
 		return errors.New("matching source deny already exists; refusing to claim another owner's rule")
 	}
-	if operation == "restore" && !present {
+	if operation == "restore" && number == 0 {
 		return nil // A pending record may have been written before apply began.
+	}
+	if operation == "restore" && legacyScan {
+		// Incidents created before the TCP-only policy still own their original rule.
+		args = []string{"delete", "deny", "in", "on", iface, "from", source, "to", "any", "comment", "lite-nas-security-automation-" + incidentID}
 	}
 	output, err := invokeUFW(ctx, args...)
 	if err != nil {
@@ -132,11 +137,11 @@ func runUFWHelper(operation, incidentID, iface, source, actionName string) error
 	if err != nil {
 		return err
 	}
-	updatedNumber, updatedPresent, err := findOwnedUFWRule(after, incidentID, iface, source, actionName)
+	updatedNumber, _, err := findOwnedUFWRule(after, incidentID, iface, source, actionName)
 	if err != nil {
 		return err
 	}
-	if operation == "apply" && (!updatedPresent || updatedNumber != 1) || operation == "restore" && updatedPresent {
+	if operation == "apply" && updatedNumber != 1 || operation == "restore" && updatedNumber != 0 {
 		return fmt.Errorf("UFW %s could not be verified", operation)
 	}
 	return nil
@@ -167,11 +172,13 @@ func readUFWStatus(ctx context.Context) (string, error) {
 }
 
 // findOwnedUFWRule selects a numbered deny by its same-line incident comment,
-// then verifies the source, interface, protocol, port, and direction.
+// then verifies its scope. It returns zero if absent and reports whether an
+// owned scan rule predates the TCP-only policy so restore can remove it.
 func findOwnedUFWRule(status, incidentID, iface, source, actionName string) (int, bool, error) {
 	comment := "lite-nas-security-automation-" + incidentID
 	lines := strings.Split(status, "\n")
 	found := 0
+	legacyScan := false
 	for _, line := range lines {
 		body, actualComment, hasComment := strings.Cut(line, " # ")
 		if !hasComment || strings.TrimSpace(actualComment) != comment {
@@ -192,8 +199,9 @@ func findOwnedUFWRule(status, incidentID, iface, source, actionName string) (int
 			return 0, false, errors.New("invalid incident UFW rule number")
 		}
 		found = number
+		legacyScan = actionName == "block_scan_source_ip" && strings.Fields(parts[2])[0] == "Anywhere"
 	}
-	return found, found != 0, nil
+	return found, legacyScan, nil
 }
 
 // hasScopedUFWRule rejects a duplicate deny even if it belongs to another
@@ -209,16 +217,17 @@ func hasScopedUFWRule(status, iface, source, actionName string) bool {
 	return false
 }
 
-// scopedUFWFields accepts only the recorded inbound HTTPS or all-traffic deny.
+// scopedUFWFields accepts the recorded inbound TCP scope and recognizes older
+// source-wide scan rules for verification and restoration.
 func scopedUFWFields(body, iface, source, actionName string) bool {
 	fields := strings.Fields(body)
 	target := "443/tcp"
 	if actionName == "block_scan_source_ip" {
-		target = "Anywhere"
+		target = "1:65535/tcp"
 	} else if actionName != "" && actionName != "block_source_ip" {
 		return false
 	}
-	if len(fields) < 5 || fields[0] != target {
+	if len(fields) < 5 || fields[0] != target && !(actionName == "block_scan_source_ip" && fields[0] == "Anywhere") {
 		return false
 	}
 	index := 1

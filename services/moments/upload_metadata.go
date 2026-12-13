@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -21,7 +22,10 @@ type uploadedMediaInput struct {
 }
 
 // uploadedMediaOutput returns the metadata published for just this file.
-type uploadedMediaOutput struct{ Body mediaResult }
+type uploadedMediaOutput struct {
+	Status int
+	Body   mediaResult
+}
 
 // scanUploadedMedia extracts one authorized upload and preserves all other rows.
 func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploadedMediaInput) (*uploadedMediaOutput, error) {
@@ -29,7 +33,7 @@ func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploade
 	if err != nil {
 		return nil, err
 	}
-	gallery, err := c.ownedGallery(ctx, input.ID, user)
+	gallery, err := c.visibleGallery(ctx, input.ID, user)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +42,19 @@ func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploade
 		!strings.HasPrefix(path, strings.TrimSuffix(gallery.UploadDirectory.String, "/")+"/") {
 		return nil, huma.Error422UnprocessableEntity("upload is outside the album")
 	}
-	info, err := c.scans.uploadedSourceMetadata(ctx, accessToken(input.Authorization, input.AccessToken), path)
+	token := accessToken(input.Authorization, input.AccessToken)
+	if gallery.OwnerID != user {
+		if err := c.authorizeAlbumUploader(ctx, gallery, user, token, path); err != nil {
+			return nil, err
+		}
+	}
+	if !c.scans.places.permitsMediaProcessor() {
+		return &uploadedMediaOutput{Status: http.StatusNoContent}, nil
+	}
+	info, err := c.scans.uploadedSourceMetadata(ctx, token, path)
+	if errors.Is(err, errAuxiliaryServiceDisabled) {
+		return &uploadedMediaOutput{Status: http.StatusNoContent}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +63,7 @@ func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploade
 	if err := c.publishUploadedMedia(ctx, gallery, &item); err != nil {
 		return nil, huma.Error500InternalServerError("uploaded metadata publication failed")
 	}
-	return &uploadedMediaOutput{Body: mediaResult{Path: item.Path, MediaType: item.Type, Width: item.Width, Height: item.Height, LivePhotoPath: item.LivePath, Caption: item.Caption, Tags: item.Tags}}, nil
+	return &uploadedMediaOutput{Status: http.StatusOK, Body: mediaResult{Path: item.Path, MediaType: item.Type, Width: item.Width, Height: item.Height, LivePhotoPath: item.LivePath, Caption: item.Caption, Tags: item.Tags}}, nil
 }
 
 // publishUploadedMedia replaces one path's derived data in a transaction.

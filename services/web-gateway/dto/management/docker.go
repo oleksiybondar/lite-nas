@@ -59,14 +59,16 @@ type DockerContainersBody struct {
 
 // DockerContainer is the browser-facing container summary.
 type DockerContainer struct {
-	ID        string                   `json:"id"`
-	Names     []string                 `json:"names"`
-	Image     string                   `json:"image"`
-	ImageID   string                   `json:"image_id"`
-	State     string                   `json:"state"`
-	Status    string                   `json:"status"`
-	IsLiteNAS bool                     `json:"is_lite_nas"`
-	Usage     *contract.ContainerUsage `json:"usage,omitempty"`
+	ID          string                       `json:"id"`
+	Names       []string                     `json:"names"`
+	Image       string                       `json:"image"`
+	ImageID     string                       `json:"image_id"`
+	State       string                       `json:"state"`
+	Status      string                       `json:"status"`
+	IsLiteNAS   bool                         `json:"is_lite_nas"`
+	Usage       *contract.ContainerUsage     `json:"usage,omitempty"`
+	Networks    []contract.NetworkAttachment `json:"networks,omitempty"`
+	NetworkMode string                       `json:"network_mode,omitempty"`
 }
 
 // DockerImagesOutput returns the complete Docker image inventory.
@@ -80,18 +82,19 @@ type DockerImagesBody struct {
 
 // DockerImage is the browser-facing image summary.
 type DockerImage struct {
-	ID        string   `json:"id"`
-	RepoTags  []string `json:"repo_tags"`
-	Size      int64    `json:"size"`
-	InUse     bool     `json:"in_use"`
-	IsLiteNAS bool     `json:"is_lite_nas"`
+	ID        string                       `json:"id"`
+	RepoTags  []string                     `json:"repo_tags"`
+	Size      int64                        `json:"size"`
+	InUse     bool                         `json:"in_use"`
+	IsLiteNAS bool                         `json:"is_lite_nas"`
+	Networks  []contract.NetworkAttachment `json:"networks,omitempty"`
 }
 
 // NewDockerContainersBody wraps container data with success metadata.
 func NewDockerContainersBody(items []contract.Container) DockerContainersBody {
 	data := make([]DockerContainer, 0, len(items))
 	for _, item := range items {
-		data = append(data, DockerContainer{ID: item.ID, Names: item.Names, Image: item.Image, ImageID: item.ImageID, State: item.State, Status: item.Status, IsLiteNAS: item.IsLiteNAS, Usage: item.Usage})
+		data = append(data, DockerContainer(item))
 	}
 	return DockerContainersBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}
 }
@@ -100,7 +103,7 @@ func NewDockerContainersBody(items []contract.Container) DockerContainersBody {
 func NewDockerImagesBody(items []contract.Image) DockerImagesBody {
 	data := make([]DockerImage, 0, len(items))
 	for _, item := range items {
-		data = append(data, DockerImage{ID: item.ID, RepoTags: item.RepoTags, Size: item.Size, InUse: item.InUse, IsLiteNAS: item.IsLiteNAS})
+		data = append(data, DockerImage(item))
 	}
 	return DockerImagesBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}
 }
@@ -111,25 +114,28 @@ type DockerNetworksOutput struct{ Body DockerNetworksBody }
 // DockerNetworksBody wraps network data in gateway response metadata.
 type DockerNetworksBody struct {
 	dto.ResponseMeta
-	Data []DockerNetwork `json:"data"`
+	Data           []DockerNetwork          `json:"data"`
+	HostInterfaces []contract.HostInterface `json:"host_interfaces,omitempty"`
 }
 
 // DockerNetwork is the browser-facing network summary.
 type DockerNetwork struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Driver    string   `json:"driver"`
-	Scope     string   `json:"scope"`
-	Subnets   []string `json:"subnets"`
-	Internal  bool     `json:"internal"`
-	IsLiteNAS bool     `json:"is_lite_nas"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Driver        string   `json:"driver"`
+	Scope         string   `json:"scope"`
+	Subnets       []string `json:"subnets"`
+	Internal      bool     `json:"internal"`
+	Gateways      []string `json:"gateways,omitempty"`
+	HostInterface string   `json:"host_interface,omitempty"`
+	IsLiteNAS     bool     `json:"is_lite_nas"`
 }
 
 // NewDockerNetworksBody maps the Docker inventory into gateway DTOs.
-func NewDockerNetworksBody(items []contract.Network) DockerNetworksBody {
-	data := make([]DockerNetwork, 0, len(items))
-	for _, item := range items {
+func NewDockerNetworksBody(inventory contract.NetworksResponse) DockerNetworksBody {
+	data := make([]DockerNetwork, 0, len(inventory.Networks))
+	for _, item := range inventory.Networks {
 		data = append(data, DockerNetwork(item))
 	}
-	return DockerNetworksBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data}
+	return DockerNetworksBody{ResponseMeta: dto.ResponseMeta{Success: true, Timestamp: time.Now()}, Data: data, HostInterfaces: inventory.HostInterfaces}
 }

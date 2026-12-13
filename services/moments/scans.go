@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"lite-nas/shared/browserauth"
+	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/servicetoken"
 )
 
@@ -73,7 +74,8 @@ type captionScanInput struct {
 	GalleryAuth
 	ID   string `path:"galleryId" format:"uuid"`
 	Body struct {
-		Force bool `json:"force"`
+		Force bool   `json:"force"`
+		Path  string `json:"path,omitempty" minLength:"1" maxLength:"4096"`
 	}
 }
 
@@ -143,14 +145,15 @@ func (c galleryController) startCaptionScan(ctx context.Context, input *captionS
 	if err != nil {
 		return nil, err
 	}
-	gallery, err := c.ownedGallery(ctx, input.ID, user)
+	token := accessToken(input.Authorization, input.AccessToken)
+	gallery, err := c.imageAIGallery(ctx, input.ID, user, token, input.Body.Path)
 	if err != nil {
 		return nil, err
 	}
-	if gallery.Type != "ALBUM" {
+	if gallery.Type != "ALBUM" && input.Body.Path == "" {
 		return nil, huma.Error422UnprocessableEntity("caption scans require an album")
 	}
-	job, err := c.scans.start(ctx, gallery, user, accessToken(input.Authorization, input.AccessToken), "CAPTION", input.Body.Force)
+	job, err := c.scans.startWithSource(ctx, gallery, user, token, "CAPTION", input.Body.Force, input.Body.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +161,27 @@ func (c galleryController) startCaptionScan(ctx context.Context, input *captionS
 		return nil, huma.Error500InternalServerError("scan metadata status lookup failed")
 	}
 	return &scanOutput{Status: http.StatusAccepted, Body: job}, nil
+}
+
+// authorizeImageAI requires an already indexed still image and checks the caller's
+// filesystem permission. Callers must already have authorized the photo actor.
+func (c galleryController) authorizeImageAI(ctx context.Context, galleryID, token, path string) error {
+	if fileaccess.ValidateHostPath(path) != nil {
+		return huma.Error422UnprocessableEntity("invalid image path")
+	}
+	var linked bool
+	err := c.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gallery_media
+		WHERE gallery_id=? AND path=? AND media_type IN ('IMAGE','LIVE_PHOTO'))`, galleryID, path).Scan(&linked)
+	if err != nil {
+		return huma.Error500InternalServerError("image lookup failed")
+	}
+	if !linked {
+		return huma.Error404NotFound("image not found in gallery")
+	}
+	if _, err := c.files.metadata(ctx, token, path); err != nil {
+		return huma.Error404NotFound("image is not readable")
+	}
+	return nil
 }
 
 // scanFromRow reads a durable job without materializing credentials.
@@ -311,7 +335,7 @@ func (c galleryController) getScan(ctx context.Context, input *scanIDInput) (*sc
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.ownedGallery(ctx, job.GalleryID, user); err != nil {
+	if err := c.authorizeScanRequester(ctx, job, user); err != nil {
 		return nil, err
 	}
 	c.scans.renew(job.GalleryID, job.ID, accessToken(input.Authorization, input.AccessToken))
@@ -328,7 +352,7 @@ func (c galleryController) cancelScan(ctx context.Context, input *scanIDInput) (
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.ownedGallery(ctx, job.GalleryID, user); err != nil {
+	if err := c.authorizeScanRequester(ctx, job, user); err != nil {
 		return nil, err
 	}
 	c.scans.cancel(job.GalleryID, job.ID)
@@ -337,6 +361,17 @@ func (c galleryController) cancelScan(ctx context.Context, input *scanIDInput) (
 
 // start verifies current source access, stores a scoped grant, then queues the job.
 func (m *scanManager) start(ctx context.Context, gallery galleryRecord, user, token, kind string, force bool) (scanJob, error) {
+	return m.startWithSource(ctx, gallery, user, token, kind, force, "")
+}
+
+// startWithSource prepares a scan grant for the gallery or one authorized photo.
+func (m *scanManager) startWithSource(ctx context.Context, gallery galleryRecord, user, token, kind string, force bool, path string) (scanJob, error) {
+	if kind == "MEDIA" && !m.places.permitsMediaProcessor() {
+		return scanJob{}, huma.Error503ServiceUnavailable("Moments media processor is disabled")
+	}
+	if !m.places.permitsModel(kind) {
+		return scanJob{}, huma.Error503ServiceUnavailable("Moments AI processing is disabled")
+	}
 	galleryID := gallery.ID
 	m.mu.Lock()
 	if active := m.active[galleryID]; active != nil {
@@ -345,31 +380,14 @@ func (m *scanManager) start(ctx context.Context, gallery galleryRecord, user, to
 	}
 	m.mu.Unlock()
 	job := scanJob{ID: uuid.NewString(), GalleryID: galleryID, SourceVersion: gallery.UpdatedAt, Kind: kind, TriggeredBy: user, Force: force, Status: "PENDING", CreatedAt: timestamp()}
-	_, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,force,source_version,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, job.ID, galleryID, user, user, job.Kind, force, job.SourceVersion, job.Status, job.CreatedAt)
+	_, err := m.store.db.Exec(`INSERT INTO media_scan_jobs(id,gallery_id,requested_by,triggered_by,kind,force,source_version,status,created_at,source_path) VALUES(?,?,?,?,?,?,?,?,?,?)`, job.ID, galleryID, user, user, job.Kind, force, job.SourceVersion, job.Status, job.CreatedAt, path)
 	if err != nil {
 		return scanJob{}, huma.Error500InternalServerError("scan creation failed")
 	}
-	paths, err := m.discoverWithToken(ctx, token, job, gallery)
+	paths, err := m.scanSourcePaths(ctx, gallery, job, token, path)
 	if err != nil {
 		_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
-		return scanJob{}, huma.Error422UnprocessableEntity("source folder is not accessible")
-	}
-	if kind == "CAPTION" {
-		candidates, candidateErr := m.captionPaths(ctx, galleryID, force)
-		if candidateErr != nil {
-			_, _ = m.store.db.Exec(`DELETE FROM media_scan_jobs WHERE id=?`, job.ID)
-			return scanJob{}, huma.Error500InternalServerError("caption source lookup failed")
-		}
-		allowed := make(map[string]bool, len(paths))
-		for _, path := range paths {
-			allowed[path] = true
-		}
-		paths = paths[:0]
-		for _, path := range candidates {
-			if allowed[path] {
-				paths = append(paths, path)
-			}
-		}
+		return scanJob{}, err
 	}
 	deleted := []string(nil)
 	if kind == "MEDIA" {
@@ -411,6 +429,44 @@ func (m *scanManager) start(ctx context.Context, gallery galleryRecord, user, to
 		return scanJob{}, huma.Error429TooManyRequests("scan queue full")
 	}
 	return queued, nil
+}
+
+// scanSourcePaths returns the fixed manifest that the grant may read.
+func (m *scanManager) scanSourcePaths(ctx context.Context, gallery galleryRecord, job scanJob, token, path string) ([]string, error) {
+	if path != "" {
+		if !job.Force {
+			var exists bool
+			if err := m.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_captions WHERE path=?)`, path).Scan(&exists); err != nil {
+				return nil, huma.Error500InternalServerError("caption source lookup failed")
+			}
+			if exists {
+				return []string{}, nil
+			}
+		}
+		return []string{path}, nil
+	}
+	paths, err := m.discoverWithToken(ctx, token, job, gallery)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity("source folder is not accessible")
+	}
+	if job.Kind != "CAPTION" {
+		return paths, nil
+	}
+	candidates, err := m.captionPaths(ctx, gallery.ID, job.Force)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("caption source lookup failed")
+	}
+	allowed := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		allowed[path] = true
+	}
+	paths = paths[:0]
+	for _, path := range candidates {
+		if allowed[path] {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
 }
 
 // discardPreparedJob revokes a pre-issued grant when queue insertion fails.
@@ -550,6 +606,10 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 			return
 		}
 		info, fetchErr := m.processedSourceMetadata(ctx, grant, path)
+		if errors.Is(fetchErr, errAuxiliaryServiceDisabled) {
+			m.finish(job.ID, "CANCELLED", "media processor disabled; previous metadata retained")
+			return
+		}
 		if fetchErr != nil {
 			failed++
 		} else {
@@ -563,6 +623,10 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 	}
 	if failed != 0 {
 		m.finish(job.ID, "PARTIAL", "some files could not be extracted; previous metadata retained")
+		return
+	}
+	if !m.places.permitsMediaProcessor() {
+		m.finish(job.ID, "CANCELLED", "media processor disabled; previous metadata retained")
 		return
 	}
 	pairLivePhotos(media)

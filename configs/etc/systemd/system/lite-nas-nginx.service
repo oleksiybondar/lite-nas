@@ -2,11 +2,14 @@
 Description=LiteNAS Nginx container
 Requires=docker.service
 After=docker.service network-online.target
+# Tunnel origin listeners bind the gateway address when Cloudflare is enabled.
+After=cloudflared-network.service
 Wants=network-online.target
 Requires=system-lite_nas_nginx.slice
 After=system-lite_nas_nginx.slice
 
 [Service]
+MemorySwapMax=0
 EnvironmentFile=/etc/lite-nas/nginx.env
 # Host networking reaches loopback upstreams. Static assets and configuration are read-only;
 # the two dedicated host log files are the only persistent writable mounts.
@@ -14,8 +17,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-nginx \
     --cgroup-parent=system-lite_nas_nginx.slice \
-    --memory=64m \
-    --memory-swap=320m \
+    --memory=71m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

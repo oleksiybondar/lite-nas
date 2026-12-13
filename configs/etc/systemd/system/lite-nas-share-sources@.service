@@ -4,6 +4,7 @@ After=local-fs.target zfs-mount.service
 Before=lite-nas-%i.service
 
 [Service]
+MemorySwapMax=0
 Type=notify
 ExecStart=/usr/libexec/lite-nas/share-sources %i
 RuntimeDirectory=lite-nas-share-sources-%i

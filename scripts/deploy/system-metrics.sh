@@ -23,7 +23,7 @@ readonly LITE_NAS_SYSTEM_METRICS_LEGACY_LOG_FILE="/var/lib/lite-nas/system-metri
 readonly LITE_NAS_SYSTEM_METRICS_HOST_LOG_FILE="/var/log/lite-nas/system-metrics.log"
 readonly LITE_NAS_SYSTEM_METRICS_OLD_CONTAINER_LOG_FILE="/var/log/container-logs/lite-nas-system-metrics/system-metrics.log"
 readonly LITE_NAS_SYSTEM_METRICS_ENV_FILE="${LITE_NAS_SYSTEM_METRICS_ENV_FILE:-/etc/lite-nas/system-metrics.env}"
-readonly LITE_NAS_SYSTEM_METRICS_IMAGE="${LITE_NAS_SYSTEM_METRICS_IMAGE:-lite-nas/system-metrics:local}"
+readonly LITE_NAS_SYSTEM_METRICS_IMAGE="${LITE_NAS_SYSTEM_METRICS_IMAGE:-lite-nas/system-metrics:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_SYSTEM_METRICS_PROFILE="usr.libexec.lite-nas.system-metrics"
 
 deploy.systemMetrics.usage() {

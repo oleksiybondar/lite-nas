@@ -12,7 +12,8 @@ deploy.usersManager.deploy() {
 	local should_start="${2:-1}"
 	local image_archive="${3:-}"
 	local user=lite-nas-users-manager
-	local image=lite-nas/users-manager:local
+	local image
+	image="lite-nas/users-manager:$(packageVersion.serviceImageTag)" || return 1
 	local profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.users-manager-container"
 	local profile_target=/etc/apparmor.d/usr.libexec.lite-nas.users-manager-container
 	local log_path=/var/log/lite-nas/users-manager.log
@@ -95,6 +96,7 @@ deploy.usersManager.deploy() {
 	rm -rf "$cache_dir"
 	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
 	deploy.containerizedGoService.installResourceSlice users-manager /etc/systemd/system || return 1
-	install -D -m 0644 -- "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-users-manager.service" /etc/systemd/system/lite-nas-users-manager.service || return 1
+	deploy.installGeneratedFile /etc/systemd/system/lite-nas-users-manager.service 0644 \
+		packageVersion.renderImageUnit "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-users-manager.service" || return 1
 	if [ "$should_start" = 1 ]; then deploy.enableAndRefreshService lite-nas-users-manager.service; fi
 }

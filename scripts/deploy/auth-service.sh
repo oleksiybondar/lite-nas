@@ -162,7 +162,7 @@ deploy.authService.installContainer() {
 			build_dir="$(mktemp -d)" || return 1
 			if ! install -m 0755 -- "$binary" "$build_dir/auth-service" ||
 				! docker build --tag lite-nas/lite-nas-base:1.0.0 --file "$LITE_NAS_REPO_ROOT/docker/lite-nas-base/Dockerfile" "$LITE_NAS_REPO_ROOT/docker/lite-nas-base" ||
-				! docker build --tag lite-nas/auth-service:local --file "$LITE_NAS_REPO_ROOT/docker/auth-service/Dockerfile" "$build_dir"; then
+				! docker build --tag "lite-nas/auth-service:$(packageVersion.serviceImageTag)" --file "$LITE_NAS_REPO_ROOT/docker/auth-service/Dockerfile" "$build_dir"; then
 				rm -rf "$build_dir"
 				return 1
 			fi
@@ -187,7 +187,8 @@ deploy.authService.installUnitFile() {
 	fi
 
 	deploy.containerizedGoService.installResourceSlice auth "${LITE_NAS_AUTH_UNIT_TARGET%/*}" || return 1
-	install -D -m 0644 "$LITE_NAS_AUTH_UNIT_TEMPLATE" "$LITE_NAS_AUTH_UNIT_TARGET"
+	deploy.installGeneratedFile "$LITE_NAS_AUTH_UNIT_TARGET" 0644 \
+		packageVersion.renderImageUnit "$LITE_NAS_AUTH_UNIT_TEMPLATE"
 }
 
 deploy.authService.installPAMService() {

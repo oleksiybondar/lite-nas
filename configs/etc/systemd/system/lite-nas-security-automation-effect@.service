@@ -5,6 +5,7 @@ After=lite-nas-before-startup.service
 Requires=lite-nas-before-startup.service
 
 [Service]
+MemorySwapMax=0
 Type=exec
 ExecStart=/usr/libexec/lite-nas/security-automation host-effect-helper
 StandardInput=socket

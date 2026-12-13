@@ -8,6 +8,7 @@ Requires=system-lite_nas_sensor_monitor.slice
 After=system-lite_nas_sensor_monitor.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/sensor-monitor.env

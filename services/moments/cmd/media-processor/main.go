@@ -93,7 +93,7 @@ func run(ctx context.Context, path string) error {
 // registerMediaRPC validates every remote source request before file processing.
 func registerMediaRPC(server messaging.Server, client messaging.Client, log logger.Logger) error {
 	validate := validator.New()
-	return server.RegisterRPC(momentscontract.MediaProcessRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
+	if err := server.RegisterRPC(momentscontract.MediaProcessRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		if len(envelope.Payload) > 9000 {
 			log.Warn("security_audit event=invalid_media_request")
 			return nil, errors.New("invalid media request")
@@ -113,6 +113,16 @@ func registerMediaRPC(server messaging.Server, client messaging.Client, log logg
 		readCtx, cancel := context.WithTimeout(ctx, mediaProcessTimeout)
 		defer cancel()
 		return processMedia(readCtx, client, request)
+	}); err != nil {
+		return err
+	}
+	return server.RegisterRPC(momentscontract.MediaStatusRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		if string(envelope.Payload) != "{}" {
+			return nil, errors.New("invalid media status request")
+		}
+		return struct {
+			Ready bool `json:"ready"`
+		}{Ready: true}, nil
 	})
 }
 

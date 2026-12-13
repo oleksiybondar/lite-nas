@@ -8,14 +8,14 @@ Requires=system-lite_nas_stream_service.slice
 After=system-lite_nas_stream_service.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/stream-service.env
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-stream-service \
     --cgroup-parent=system-lite_nas_stream_service.slice \
-    --memory=128m \
-    --memory-swap=1152m \
+    --memory=141m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

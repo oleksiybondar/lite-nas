@@ -48,7 +48,9 @@ type tagsOutput struct {
 func mountResultRoutes(api huma.API, c galleryController) {
 	media := taggedAPI(api, "media-metadata")
 	huma.Get(media, "/api/galleries/{galleryId}/media-metadata", c.mediaResults)
-	huma.Post(media, "/api/galleries/{galleryId}/media-metadata", c.scanUploadedMedia)
+	huma.Post(media, "/api/galleries/{galleryId}/media-metadata", c.scanUploadedMedia, func(op *huma.Operation) {
+		op.Responses = map[string]*huma.Response{"204": {Description: "Media processor disabled"}}
+	})
 	tags := taggedAPI(api, "tags")
 	huma.Get(tags, "/api/galleries/{galleryId}/tags", c.tags)
 	huma.Post(tags, "/api/galleries/{galleryId}/media-person-tags", c.createPersonTag)

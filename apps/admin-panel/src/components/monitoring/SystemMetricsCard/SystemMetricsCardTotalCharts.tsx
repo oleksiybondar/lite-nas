@@ -1,5 +1,4 @@
 import { PercentGradientChart } from "@components/monitoring/PercentGradientChart";
-import { useLanguage } from "@lite-nas/language";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -25,14 +24,12 @@ type SystemMetricsCardTotalChartsProps = {
 };
 
 /**
- * Renders the total CPU, RAM, and swap percent charts for the system metrics card.
+ * Renders the total CPU and RAM percent charts for the system metrics card.
  */
 export const SystemMetricsCardTotalCharts = ({
   capacity,
   metrics,
 }: SystemMetricsCardTotalChartsProps): ReactElement => {
-  const { getLabel } = useLanguage();
-  const swapLabel = getLabel("admin.dashboard.swap");
   return (
     <Stack
       data-testid="system-metrics-total-charts"
@@ -63,29 +60,6 @@ export const SystemMetricsCardTotalCharts = ({
             stamps={metrics.ramSeries.stamps}
             values={metrics.ramSeries.values}
           />
-        </Stack>
-      </Paper>
-      <Paper
-        aria-label={swapLabel}
-        component="section"
-        sx={systemMetricsCardSectionSx}
-        variant="outlined"
-      >
-        <Stack spacing={0.625}>
-          <Typography data-testid="system-metrics-swap-chart-title" variant="body2">
-            {swapLabel}
-          </Typography>
-          {metrics.swapSeries.values.length > 0 ? (
-            <PercentGradientChart
-              capacity={capacity}
-              stamps={metrics.swapSeries.stamps}
-              values={metrics.swapSeries.values}
-            />
-          ) : (
-            <Typography color="text.secondary" variant="body2">
-              {getLabel("admin.dashboard.noData")}
-            </Typography>
-          )}
         </Stack>
       </Paper>
     </Stack>

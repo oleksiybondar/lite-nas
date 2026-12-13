@@ -145,7 +145,7 @@ deploy.nginx.validateConfig() {
 		--volume /usr/share/lite-nas:/usr/share/lite-nas:ro \
 		--volume /var/log/lite-nas/nginx-access.log:/var/log/lite-nas/nginx-access.log:rw \
 		--volume /var/log/lite-nas/nginx-error.log:/var/log/lite-nas/nginx-error.log:rw \
-		lite-nas/nginx:local \
+		"lite-nas/nginx:$(packageVersion.serviceImageTag)" \
 		--ambient-caps=+net_bind_service --inh-caps=+net_bind_service \
 		--reuid="$(id -u lite-nas-nginx)" --regid="$(id -g lite-nas-nginx)" \
 		--clear-groups -- /usr/sbin/nginx -t

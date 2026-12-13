@@ -7,9 +7,11 @@ import (
 	"strings"
 )
 
+var tailscaleIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+
 // verifiedDirectClientIP accepts Nginx's overwritten peer address only when
 // HTTPS reached an address assigned to one physical host interface. The
-// loopback Tunnel and virtual Tailscale listener addresses are excluded.
+// Cloudflare ingress and peers forwarded from the Tailscale IPv4 range are excluded.
 func verifiedDirectClientIP(ingress, realIP, localIP string) string {
 	if ingress != "direct-https" {
 		return ""
@@ -17,6 +19,10 @@ func verifiedDirectClientIP(ingress, realIP, localIP string) string {
 	peer, peerErr := netip.ParseAddr(realIP)
 	local, localErr := netip.ParseAddr(localIP)
 	if peerErr != nil || localErr != nil || !peer.IsGlobalUnicast() || peer.Zone() != "" || peer.Unmap().String() != realIP || !local.IsGlobalUnicast() || local.Zone() != "" || local.Unmap().String() != localIP {
+		return ""
+	}
+	// A Tailscale peer can reach the same local listener as a LAN client.
+	if tailscaleIPv4.Contains(peer) {
 		return ""
 	}
 	interfaces, err := net.Interfaces()

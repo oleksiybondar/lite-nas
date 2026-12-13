@@ -71,6 +71,13 @@ deploy.containerizedGoService.installImage() {
 deploy.containerizedGoService.installResourceSlice() {
 	local service="$1" unit_dir="$2"
 	local slice="system-lite_nas_${service//-/_}.slice"
+	case "$service" in
+	session-manager | auth | web-gateway | moments)
+		local parent="system-lite_nas_user_facing"
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$parent.slice" "$unit_dir/$parent.slice" || return 1
+		slice="$parent-${service//-/_}.slice"
+		;;
+	esac
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$slice" "$unit_dir/$slice"
 }
 
@@ -222,7 +229,8 @@ deploy.containerizedGoService.installEnvironment() {
 		variable="$(printf '%s' "$access_group" | tr '[:lower:]-' '[:upper:]_')"
 		output+="${prefix}_${variable}_GID=$group_id\n"
 	done
-	printf '%b' "$output" | install -D -m 0600 /dev/stdin "$env_file"
+	deploy.installGeneratedFile "$env_file" 0600 \
+		printf '%b' "$output"
 }
 
 # Install one service's packaged rules and the shared rsyslog/AppArmor inputs.

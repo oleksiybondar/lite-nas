@@ -64,7 +64,7 @@ func TestForceTranslationPreservesManualValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := scanManager{store: store}
-	if err := manager.translateSource(context.Background(), "gallery_text_translations", "gallery_id", "gallery", "name", "Saved", "en", true); err != nil {
+	if err := manager.translateSource(context.Background(), "gallery", "name", "Saved", "en", true); err != nil {
 		t.Fatal(err)
 	}
 	var value string

@@ -4,6 +4,6 @@ Description=LiteNAS mount-monitor container resource controls
 [Slice]
 CPUWeight=200
 CPUQuota=20%
-MemoryHigh=18M
+MemoryHigh=16M
 MemoryMax=20M
-MemorySwapMax=32M
+MemorySwapMax=4M

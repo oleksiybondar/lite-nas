@@ -25,6 +25,7 @@ import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
 import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import PrecisionManufacturingIcon from "@mui/icons-material/PrecisionManufacturing";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
+import RouterOutlinedIcon from "@mui/icons-material/RouterOutlined";
 import SecurityIcon from "@mui/icons-material/Security";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import SpeedRoundedIcon from "@mui/icons-material/SpeedRounded";
@@ -214,6 +215,7 @@ const buildContainersNavigationItems = (
             },
             { icon: <ImageRoundedIcon />, path: "/containers/images", title: "Images" },
             { icon: <LanRoundedIcon />, path: "/containers/networks", title: "Docker Networks" },
+            { icon: <RouterOutlinedIcon />, path: "/containers/topology", title: "Topology" },
           ],
           icon: <DeveloperBoardRoundedIcon />,
           path: "/containers",

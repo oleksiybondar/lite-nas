@@ -8,6 +8,7 @@ Requires=system-lite_nas_disk_metrics.slice
 After=system-lite_nas_disk_metrics.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 CapabilityBoundingSet=
 EnvironmentFile=/etc/lite-nas/disk-metrics.env
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-disk-metrics \
     --cgroup-parent=system-lite_nas_disk_metrics.slice \
-    --memory=24m \
-    --memory-swap=72m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

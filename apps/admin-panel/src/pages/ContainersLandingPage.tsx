@@ -3,6 +3,7 @@ import { useLanguage } from "@lite-nas/language";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import LanRoundedIcon from "@mui/icons-material/LanRounded";
+import RouterOutlinedIcon from "@mui/icons-material/RouterOutlined";
 import type { ReactElement } from "react";
 
 /** Landing page for Docker inventory routes. */
@@ -28,6 +29,12 @@ export const ContainersLandingPage = (): ReactElement => {
           icon: <LanRoundedIcon />,
           path: "/containers/networks",
           title: getLabel("docker.networks"),
+        },
+        {
+          description: getLabel("docker.topologyDescription"),
+          icon: <RouterOutlinedIcon />,
+          path: "/containers/topology",
+          title: getLabel("docker.topology"),
         },
       ]}
       overline={getLabel("docker.title")}

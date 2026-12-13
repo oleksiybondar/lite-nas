@@ -7,14 +7,14 @@ Requires=system-lite_nas_postfix.slice
 After=system-lite_nas_postfix.slice
 
 [Service]
+MemorySwapMax=0
 EnvironmentFile=/etc/lite-nas/postfix.env
 # Postfix master requires root to create its queue sockets and drop privileges for workers.
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-postfix \
     --cgroup-parent=system-lite_nas_postfix.slice \
-    --memory=24m \
-    --memory-swap=72m \
+    --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

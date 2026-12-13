@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import {
   beginLogin,
+  loadApplicationSettings,
   loadGallerySettings,
   loadMe,
   loadMomentsConfig,
@@ -13,6 +14,7 @@ import {
   request,
   saveGallerySettings,
   saveSharedMode,
+  updateApplicationSetting,
 } from "./api";
 import type { Me } from "./schemas";
 import { renderWithLanguage as render } from "./test-utils/language";
@@ -21,6 +23,8 @@ vi.mock("./api", () => ({
   sessionExpiredEvent: "lite-nas-moments-session-expired",
   loadMomentsConfig: vi.fn(),
   loadMomentsQueue: vi.fn(),
+  loadApplicationSettings: vi.fn(),
+  updateApplicationSetting: vi.fn(),
   loadGallerySettings: vi.fn(),
   loadMe: vi.fn(),
   beginLogin: vi.fn(),
@@ -172,6 +176,24 @@ test("user menu opens Moments appearance settings", async () => {
   renderMomentsApp();
   await chooseUserAction("user-menu-application-settings-link");
   await waitFor(() => expect(screen.getByTestId("preferences-theme-settings-title")).toBeTruthy());
+});
+
+test("administrator can open the dedicated AI settings page and enable offline captions", async () => {
+  vi.mocked(loadMe).mockResolvedValue({ ...me, roles: ["admin"] });
+  const caption = { name: "ai.captions", value: "disabled", description: "" } as const;
+  vi.mocked(loadApplicationSettings).mockResolvedValue([caption]);
+  vi.mocked(updateApplicationSetting).mockResolvedValue({ ...caption, value: "local" });
+  renderMomentsApp();
+  await chooseUserAction("user-menu-application-settings-link");
+  fireEvent.click(await screen.findByRole("tab", { name: "AI settings" }));
+  fireEvent.click(await screen.findByRole("switch", { name: "Image captions" }));
+  await waitFor(() =>
+    expect(vi.mocked(updateApplicationSetting)).toHaveBeenCalledWith("ai.captions", "local"),
+  );
+  expect(window.location.pathname).toBe("/settings/ai");
+  expect((screen.getByRole("switch", { name: "Image captions" }) as HTMLInputElement).checked).toBe(
+    true,
+  );
 });
 
 test("settings sidebar opens gallery preferences", async () => {

@@ -25,7 +25,7 @@ readonly LITE_NAS_SECURITY_LOGGING_MANAGER_OLD_CONTAINER_LOG_FILE="/var/log/cont
 readonly LITE_NAS_SECURITY_LOGGING_MANAGER_DB_DIR="${LITE_NAS_SECURITY_LOGGING_MANAGER_DB_DIR:-/var/lib/lite-nas/security-logging-manager}"
 readonly LITE_NAS_SECURITY_LOGGING_MANAGER_DB_FILE="${LITE_NAS_SECURITY_LOGGING_MANAGER_DB_FILE:-$LITE_NAS_SECURITY_LOGGING_MANAGER_DB_DIR/log.db}"
 readonly LITE_NAS_SECURITY_LOGGING_MANAGER_ENV_FILE="${LITE_NAS_SECURITY_LOGGING_MANAGER_ENV_FILE:-/etc/lite-nas/security-logging-manager.env}"
-readonly LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE="${LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE:-lite-nas/security-logging-manager:local}"
+readonly LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE="${LITE_NAS_SECURITY_LOGGING_MANAGER_IMAGE:-lite-nas/security-logging-manager:$(packageVersion.serviceImageTag)}"
 readonly LITE_NAS_SECURITY_LOGGING_MANAGER_PROFILE="usr.libexec.lite-nas.security-logging-manager"
 
 deploy.securityLoggingManager.requireTools() {

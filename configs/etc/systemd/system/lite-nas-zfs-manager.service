@@ -6,9 +6,10 @@ Requires=system-lite_nas_zfs_manager.slice
 After=system-lite_nas_zfs_manager.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 User=root
-Environment=ZFS_MANAGER_IMAGE=lite-nas/zfs-manager:local
+Environment=ZFS_MANAGER_IMAGE=lite-nas/zfs-manager:@LITE_NAS_IMAGE_TAG@
 # ZFS commands enter the host mount namespace and root through /proc/1.
 # Host /dev supplies pool devices, /dev/zfs reaches the kernel module, and
 # /sys and /proc supply device and process metadata. These mounts plus the
@@ -22,8 +23,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-zfs-manager \
     --cgroup-parent=system-lite_nas_zfs_manager.slice \
-    --memory=16m \
-    --memory-swap=48m \
+    --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

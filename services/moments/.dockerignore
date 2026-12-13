@@ -3,6 +3,7 @@
 !models/base-requirements.txt
 !caption_image.py
 !embed_text.py
+!ai_input.py
 !model_nats_service.py
 !install_caption_model.py
 !install_embedding_model.py

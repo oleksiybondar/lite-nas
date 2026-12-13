@@ -8,12 +8,13 @@ import (
 
 // MessagingConfig defines settings required to connect to NATS.
 type MessagingConfig struct {
-	URL        string
-	ClientName string
-	CA         string
-	Cert       string
-	Key        string
-	Timeout    time.Duration
+	URL         string
+	ClientName  string
+	InboxPrefix string
+	CA          string
+	Cert        string
+	Key         string
+	Timeout     time.Duration
 }
 
 // LoadMessagingConfig extracts and parses the [messaging] section from the INI file.

@@ -12,7 +12,8 @@ deploy.dockerManager.deploy() {
 	local should_start="${2:-1}"
 	local image_archive="${3:-}"
 	local user=lite-nas-docker-manager
-	local image=lite-nas/docker-manager:local
+	local image
+	image="lite-nas/docker-manager:$(packageVersion.serviceImageTag)" || return 1
 	local uid gid docker_gid litenas_gid socket_gid profile_source profile_target build_dir cache_dir env_file
 	profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.docker-manager-container"
 	profile_target=/etc/apparmor.d/usr.libexec.lite-nas.docker-manager-container
@@ -106,7 +107,8 @@ deploy.dockerManager.deploy() {
 	fi
 	rm -rf "$cache_dir"
 	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
-	printf 'DOCKER_MANAGER_UID=%s\nDOCKER_MANAGER_GID=%s\nDOCKER_GROUP_ID=%s\nLITE_NAS_GROUP_ID=%s\nDOCKER_MANAGER_IMAGE=%s\n' "$uid" "$gid" "$docker_gid" "$litenas_gid" "$image" | install -D -m 0600 /dev/stdin "$env_file" || return 1
+	deploy.installGeneratedFile "$env_file" 0600 \
+		printf 'DOCKER_MANAGER_UID=%s\nDOCKER_MANAGER_GID=%s\nDOCKER_GROUP_ID=%s\nLITE_NAS_GROUP_ID=%s\nDOCKER_MANAGER_IMAGE=%s\n' "$uid" "$gid" "$docker_gid" "$litenas_gid" "$image" || return 1
 	deploy.containerizedGoService.installResourceSlice docker-manager /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-docker-manager.service" /etc/systemd/system/lite-nas-docker-manager.service || return 1
 	if [ "$should_start" = 1 ]; then deploy.enableAndRefreshService lite-nas-docker-manager.service; fi

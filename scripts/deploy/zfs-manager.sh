@@ -12,7 +12,8 @@ deploy.zfsManager.deploy() {
 	local should_start="${2:-1}"
 	local image_archive="${3:-}"
 	local user=lite-nas-zfs-manager
-	local image=lite-nas/zfs-manager:local
+	local image
+	image="lite-nas/zfs-manager:$(packageVersion.serviceImageTag)" || return 1
 	local build_dir cache_dir profile_source profile_target
 	profile_source="$LITE_NAS_REPO_ROOT/configs/etc/apparmor.d/usr.libexec.lite-nas.zfs-manager-container"
 	profile_target=/etc/apparmor.d/usr.libexec.lite-nas.zfs-manager-container
@@ -89,6 +90,7 @@ deploy.zfsManager.deploy() {
 	rm -rf "$cache_dir"
 	if [ "$should_start" = 1 ]; then apparmor_parser -r -I /etc/apparmor.d "$profile_target" || return 1; fi
 	deploy.containerizedGoService.installResourceSlice zfs-manager /etc/systemd/system || return 1
-	install -D -m 0644 -- "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-zfs-manager.service" /etc/systemd/system/lite-nas-zfs-manager.service || return 1
+	deploy.installGeneratedFile /etc/systemd/system/lite-nas-zfs-manager.service 0644 \
+		packageVersion.renderImageUnit "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-zfs-manager.service" || return 1
 	if [ "$should_start" = 1 ]; then deploy.enableAndRefreshService lite-nas-zfs-manager.service; fi
 }

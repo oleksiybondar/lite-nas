@@ -7,6 +7,7 @@ Requires=system-lite_nas_antivirus.slice
 After=system-lite_nas_antivirus.slice
 
 [Service]
+MemorySwapMax=0
 Type=oneshot
 TimeoutStartSec=20min
 EnvironmentFile=/etc/lite-nas/antivirus-updater.env
@@ -14,8 +15,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-antivirus-updater \
     --cgroup-parent=system-lite_nas_antivirus.slice \
-    --memory=1536m \
-    --memory-swap=5632m \
+    --memory=1690m \
     --cpus=1 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \

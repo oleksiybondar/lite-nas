@@ -1,4 +1,12 @@
-lite-nas (0.65.0) unstable; urgency=medium
+lite-nas (0.73) unstable; urgency=medium
+
+  * Provision separate operational, security, and AI NATS networks and brokers.
+  * Add shared Moments AI settings and per-image caption and translation actions.
+  * Include the new broker and tunnel configuration in backup coverage.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Tue, 08 Dec 2026 16:39:07 +0100
+
+lite-nas (0.70) unstable; urgency=medium
 
   * Move NATS and Postfix into LiteNAS images while preserving host state,
     identities, local delivery, and TLS broker configuration.

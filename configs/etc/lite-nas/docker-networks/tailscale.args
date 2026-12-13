@@ -1,0 +1,7 @@
+--driver=bridge
+--subnet=172.30.77.0/24
+--gateway=172.30.77.1
+--opt=com.docker.network.bridge.name=br-tailscale
+--opt=com.docker.network.bridge.enable_icc=false
+--opt=com.docker.network.bridge.enable_ip_masquerade=true
+--ipv6=false

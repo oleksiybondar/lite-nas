@@ -1,5 +1,11 @@
 import { z } from "zod";
-import type { DockerContainer, DockerCreatePayload, DockerImage, DockerNetwork } from "./schemas";
+import type {
+  DockerContainer,
+  DockerCreatePayload,
+  DockerHostInterface,
+  DockerImage,
+  DockerNetwork,
+} from "./schemas";
 import {
   dockerContainerIDSchema,
   dockerContainersResponseSchema,
@@ -69,10 +75,13 @@ export const fetchImages = async (): Promise<DockerImage[]> => {
 };
 
 /** Fetches and validates the Docker network inventory. */
-export const fetchNetworks = async (): Promise<DockerNetwork[]> => {
+export const fetchNetworks = async (): Promise<{
+  data: DockerNetwork[];
+  host_interfaces?: DockerHostInterface[];
+}> => {
   const response = await apiRequest("/api/docker/networks");
   if (!response.ok) throw new Error(`/api/docker/networks: HTTP ${response.status}`);
-  return dockerNetworksResponseSchema.parse(await response.json()).data;
+  return dockerNetworksResponseSchema.parse(await response.json());
 };
 
 /** Validates a full Docker ID before sending one fixed management action. */

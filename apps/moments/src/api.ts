@@ -15,8 +15,11 @@ import {
 import type { ThemeMode } from "@lite-nas/theme";
 import { z } from "zod";
 import {
+  type ApplicationSetting,
   aiModelStatusSchema,
   aiModelsSchema,
+  applicationSettingSchema,
+  applicationSettingUpdateSchema,
   carouselMaxPreviewsSchema,
   carouselPreloadCountSchema,
   defaultCarouselMaxPreviews,
@@ -88,6 +91,28 @@ export const request = async (path: string, init?: RequestInit): Promise<Respons
   const retried = await fetch(path, { ...init, credentials: "include" });
   if (retried.status === 401) notifySessionExpired();
   return retried;
+};
+
+export const loadApplicationSettings = async (
+  signal?: AbortSignal,
+): Promise<ApplicationSetting[]> => {
+  const response = await request(momentsApiPath("/api/settings"), { signal });
+  if (!response.ok) throw new Error(String(response.status));
+  return z.array(applicationSettingSchema).parse(await response.json());
+};
+
+export const updateApplicationSetting = async (
+  name: string,
+  value: string,
+): Promise<ApplicationSetting> => {
+  const setting = applicationSettingUpdateSchema.parse({ name, value });
+  const response = await request(momentsApiPath(`/api/settings/${setting.name}`), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: setting.value }),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return applicationSettingSchema.parse(await response.json());
 };
 
 /** Loads administrator-visible runtime state for the local model workers. */

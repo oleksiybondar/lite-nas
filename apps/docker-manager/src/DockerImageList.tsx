@@ -3,6 +3,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { Chip, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
 import type { ReactElement } from "react";
 import { DockerInventoryList } from "./DockerInventoryList";
+import { DockerNetworkChips } from "./DockerNetworkChips";
 import { formatBytes } from "./formatBytes";
 import type { DockerImage } from "./schemas";
 
@@ -90,6 +91,7 @@ const ImageCard = ({
             label={`${getLabel("docker.size")}: ${formatBytes(image.size)}`}
           />
         </Stack>
+        <DockerNetworkChips attachments={image.networks} />
       </Stack>
     </Paper>
   );

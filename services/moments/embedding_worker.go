@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/messaging"
 )
 
@@ -51,6 +53,10 @@ type embeddingWorker struct {
 func startEmbeddingWorker(ctx context.Context, places *cityIndex) (*embeddingWorker, error) {
 	if places == nil || places.embeddingScript == "" {
 		return nil, errors.New("embedding model is disabled")
+	}
+	if fileaccess.ValidateHostPath(places.embeddingScript) != nil ||
+		(places.embeddingModel != "e5" && places.embeddingModel != "embeddinggemma") {
+		return nil, errInvalidAIInput
 	}
 	if _, err := os.Stat(places.embeddingScript); err != nil {
 		return nil, err
@@ -134,6 +140,9 @@ func (worker *embeddingWorker) publish(ctx context.Context, result embeddingResu
 
 // embed submits one request through the worker's bounded input/output queues.
 func (worker *embeddingWorker) embed(ctx context.Context, model string, texts []string, size int) ([][]float32, error) {
+	if !validLocalEmbeddingInput(model, texts) || !validEmbeddingDimensions(size) {
+		return nil, errInvalidAIInput
+	}
 	if worker.rpc != nil {
 		worker.mu.Lock()
 		defer worker.mu.Unlock()
@@ -148,17 +157,11 @@ func (worker *embeddingWorker) embed(ctx context.Context, model string, texts []
 				Texts []string `json:"texts"`
 				Model string   `json:"model"`
 			}{Texts: texts[start:end], Model: model}
-			var response struct {
-				Vectors []string `json:"vectors"`
-			}
+			response := embeddingReply{replyLimit: 256 + (end-start)*(base64.StdEncoding.EncodedLen(4*size)+3)}
 			if err := requestModelService(ctx, worker.rpc, "moments.vectors.rpc.embed", request, &response, 300*time.Second); err != nil {
 				return nil, fmt.Errorf("vector model RPC failed: %w", err)
 			}
-			encoded, err := json.Marshal(response)
-			if err != nil {
-				return nil, err
-			}
-			batch, err := decodeEmbeddingReply(encoded, end-start, size)
+			batch, err := response.vectors(end-start, size)
 			if err != nil {
 				return nil, err
 			}

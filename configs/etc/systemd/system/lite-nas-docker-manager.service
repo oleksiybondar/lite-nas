@@ -7,6 +7,7 @@ Requires=system-lite_nas_docker_manager.slice
 After=system-lite_nas_docker_manager.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 User=root
 EnvironmentFile=/etc/lite-nas/docker-manager.env
@@ -21,8 +22,7 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-docker-manager \
     --cgroup-parent=system-lite_nas_docker_manager.slice \
-    --memory=16m \
-    --memory-swap=48m \
+    --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network host \

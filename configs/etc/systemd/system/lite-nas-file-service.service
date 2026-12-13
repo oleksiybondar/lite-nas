@@ -8,6 +8,7 @@ Requires=system-lite_nas_file_service.slice
 After=system-lite_nas_file_service.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 EnvironmentFile=/etc/lite-nas/file-service.env
 ExecStart=/usr/bin/docker run \
@@ -15,8 +16,7 @@ ExecStart=/usr/bin/docker run \
     --init \
     --name lite-nas-file-service \
     --cgroup-parent=system-lite_nas_file_service.slice \
-    --memory=256m \
-    --memory-swap=1280m \
+    --memory=282m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

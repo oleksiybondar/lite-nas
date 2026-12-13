@@ -287,6 +287,8 @@ deploy.hostContainerCleanup.stopLocalMigrationServices() {
 			continue
 		fi
 		service="${unit_file##*/}"
+		# Template units have no runtime state until instantiated.
+		[[ "$service" != *@.service ]] || continue
 		if systemctl is-active --quiet "$service"; then
 			systemctl stop "$service" || return 1
 		fi

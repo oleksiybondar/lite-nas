@@ -7,6 +7,7 @@ Requires=system-lite_nas_moments_models-translate.slice
 After=system-lite_nas_moments_models-translate.slice
 
 [Service]
+MemorySwapMax=0
 Type=simple
 User=root
 EnvironmentFile=/etc/lite-nas/moments-translate.env
@@ -28,8 +29,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-moments-translate \
     --pids-limit=64 \
-    --memory=300m \
-    --memory-swap=1324m \
+    --memory=330m \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
     --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \

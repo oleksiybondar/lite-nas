@@ -173,8 +173,10 @@ counts, subject to the service account's Unix permissions and the host's
 procfs restrictions. It receives no extra capabilities or host device access.
 Its host-network access is required for loopback NATS; systemd IP restrictions
 on the Docker client do not constrain the daemon-created container.
-System Metrics reads host `/proc` at `/mnt/host/proc`, and Network Metrics
-reads host `/proc` and `/sys` at `/mnt/host/proc` and `/mnt/host/sys`. Both use
+System Metrics reads host `/proc` at `/mnt/host/proc`. Network Metrics
+binds host PID 1's network counters at `/mnt/host/proc/net` so they report the
+host's network namespace. It mounts host `/proc/softirqs` and `/sys` read-only.
+Both use
 `host_prefix=/mnt/host` in deployed container configuration; their source
 host configuration uses `/` for native execution. Neither collector reads
 `/dev`, so no host device tree is mounted. Log Analysis creates its Unix
@@ -254,7 +256,7 @@ upgrade, Moments deployment stops the old unit, unloads that profile, removes
 its file, and then uses the five corresponding container profiles. The AppArmor
 backup target selects those container profiles.
 
-Nginx uses the repository-built `lite-nas/nginx:local` image derived from the
+Nginx uses the repository-built `lite-nas/nginx:<version>` image derived from the
 shared `lite-nas/lite-nas-base:1.0.0` Ubuntu 26.04 image and installs Nginx
 from Ubuntu's `nginx` package. Postfix follows the same base-image chain and
 installs Ubuntu's `postfix` package; neither service image compiles the service
@@ -293,7 +295,16 @@ version change. For a local installation, run
 packages without purging their configuration or queue, then builds the images,
 validates NATS configuration, and starts the container services. NATS keeps its
 existing `nats-server.service` name, loopback listener, TLS files, and `nats`
-host account. Postfix keeps its `postfix.service` name, local SMTP listener,
+host account during migration. Installation also provisions the three
+[internal NATS bridges](#internal-nats-bridges). All broker instances use
+the existing NATS AppArmor profile. The per-role configuration and certificate
+mounts use the same in-container paths as the loopback broker. The NATS backup
+recipe includes the role configurations, server and transport certificates,
+and the broker restart list. The systemd and AppArmor recipes include the
+broker template and profile respectively. Broker startup recreates the Docker
+bridges from the installed configuration.
+
+Postfix keeps its `postfix.service` name, local SMTP listener,
 relay settings, aliases, queue, and local mailboxes. Its container reads the
 host account database so local delivery resolves the same recipient UIDs.
 The infrastructure installer requires LiteNAS 0.42.0 or newer before removing
@@ -334,7 +345,7 @@ application files daily and retains seven days of archives.
 | --- | --- | --- |
 | Docker Manager | `/var/run/docker.sock`, read-only host cgroup tree, `docker-manager.log` | Calls the local Docker Engine. Socket access can control the host daemon; the service alone receives the `docker` GID and its AppArmor socket rule. AppArmor permits reads of Docker cgroup CPU, RAM, and swap counters. Its application log is a single writable host file. |
 | Nginx | `/etc/nginx`, Nginx TLS certificates, LiteNAS static assets, `nginx-access.log`, `nginx-error.log`; host network and user namespaces; `NET_BIND_SERVICE` | Serves ports 80 and 443 and reaches loopback upstreams. The dedicated host account reads only its mounted configuration, certificates, and assets; its two logs are the only persistent writable mounts. Host networking and the bind capability are required by the existing listener and proxy configuration. |
-| NATS | `/etc/nats-server.conf`, five NATS config drop-ins, three TLS files, `/var/log/lite-nas/nats-server.log`; host network and user namespaces; 200% CPU ceiling | Preserves the loopback TLS broker and host `nats` identity. Configuration and certificates are read-only; its individual application log is the only persistent writable log mount. The CA private key is not mounted. |
+| NATS | Read-only NATS configuration, account policies, and serving certificates, plus its individual log file | One non-root container attaches to the NATS bridges and publishes TCP 4222 on host loopback. The server CA private key stays on the host. |
 | Backup and Restore | Host `/etc`, `/var/lib` (non-recursive), `/var/lib/lite-nas`, `/var/spool`, and `/var/mail` at corresponding paths under `/mnt/host`. Read-only service configuration, recipes, and service TLS inputs at their usual paths. Separate log, UFW lock, and xtables lock mounts. Host network and user namespace. | Restore needs writable configuration directories for atomic sibling renames and writable state for snapshots, selected application state, AIDE, and mail. Root with CHOWN, DAC_OVERRIDE, and FOWNER preserves host ownership and modes. NET_ADMIN and NET_RAW apply UFW to the live firewall. Docker's default system-path filtering is relaxed for UFW network sysctls. The container profile limits sysctl writes to `/proc/sys/net` and confines access to selected host paths. Deployment regenerates `backup-restore.env` from the host root UID and primary GID. Docker receives no supplementary groups. |
 | Postfix | Host account database, `/etc/aliases*`, `/etc/postfix`, `/var/spool/postfix`, `/var/lib/postfix`, `/var/mail`, `/var/log/lite-nas/postfix.log`; host network and user namespaces; listed root capabilities; 100% CPU ceiling | Preserves local delivery, relay configuration, and queued mail. Master starts as root and drops worker identities; the queue, data, aliases, mailboxes, and individual log file are writable host mounts. |
 | Antivirus | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; `/etc/clamav`, `/var/lib/clamav`, host account files, `/run/dbus/system_bus_socket`, `antivirus.log`; host network and user namespace; `CAP_DAC_READ_SEARCH` | ClamAV is preinstalled in the image. The host ClamAV package supplies the mapped account, configuration, and database directory; its daemon is disabled. Scans host mount paths through `host_prefix=/mnt/host`; read-only slave propagation exposes subsequently mounted filesystems. The mapped non-root service can invoke only fixed ClamAV scans and updater D-Bus calls through sudo. AppArmor restricts system-bus access to the systemd peer. The scanner uses the one DAC-read capability because ClamAV's access checks otherwise reject protected host files. The updater uses the same image, writes only the host signature directory, and sends output to the systemd journal. Its systemd timer checks for signature updates hourly; signature data is regenerated rather than backed up. |
@@ -358,7 +369,7 @@ application files daily and retains seven days of archives.
 | System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
 | Journal Manager | Config, transport trust and service identity, auth verification certificate, host machine ID, generated passwd mapping, persistent and runtime journal trees, journald control directory, dedicated log file | Runs as the host journal account with only the LiteNAS configuration and systemd journal supplementary groups. Uses host user namespaces to preserve journal ACLs and host networking for loopback NATS. Query confinement permits read access only. The already authorized vacuum request can invoke a separate sudo AppArmor profile with SETUID and SETGID and journal write access, including the host journald rotation socket. Both journal mounts are writable for vacuum and the container root stays read-only. |
 | Process Metrics | Config, transport identity/trust, host `/proc` mounted read-only at `/mnt/host/proc`, host `/etc/passwd` read-only, dedicated container log file; host network | Collects host process metadata through `host_prefix`; its numeric host identity and `lite-nas` supplementary GID preserve procfs and config access. It receives no extra capabilities, host PID namespace, or host devices. |
-| Network Metrics | Config, transport identity/trust, host `/proc` and `/sys` mounted at `/mnt/host`, dedicated container log directory; host network | Reads host network counters via `host_prefix`; both host source trees are read-only and `/dev` is not mounted. |
+| Network Metrics | Config, transport identity/trust, host PID 1's `net` directory, `/proc/softirqs`, and `/sys` mounted read-only under `/mnt/host`; dedicated container log file; host network | Reads host network counters via `host_prefix`. The counters follow host PID 1's network namespace, and the container uses host networking for its loopback NATS connection. |
 | Disk Metrics | Config, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; host network | Reads host disk statistics, sysfs block topology, device symlink metadata, and filesystem usage. It uses host PID 1's mount table and calls `statfs` beneath `host_prefix`; visibility of host-mounted filesystems is intentionally broad. AppArmor denies writes under `/mnt/host`. |
 | Sensor Monitor | Config, sensor-name mappings, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; optional `/dev/vcio` and `/dev/vcio_gencmd` devices plus host `video` GID; host network | Reads host sysfs and firmware model data. AppArmor denies writes under `/mnt/host`. The image includes `vcgencmd` on ARM64 only; the host launcher passes only device nodes that exist and the corresponding numeric GID. |
 | Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
@@ -460,7 +471,7 @@ from an older installation may have the wrong owner.
 | Moments translations | `lite-nas-moments-translate` | Primary group of the same name |
 | Docker Manager | `lite-nas-docker-manager` | Primary `lite-nas-docker-manager`; additional `docker` and `lite-nas` |
 | Nginx | `lite-nas-nginx` | Primary `lite-nas-nginx`; no supplementary groups. Certificate files receive a host ACL for that account. |
-| NATS | `nats` | Primary `nats`; only the mounted log directory and read-only configuration/certificate files are accessible. |
+| NATS | Read-only NATS configuration, account policies, and serving certificates, plus its individual log file | One non-root container attaches to the NATS bridges and publishes TCP 4222 on host loopback. The server CA private key stays on the host. |
 | Postfix | Host root | The Postfix master requires root to bind SMTP, create queue sockets, chroot workers, and change worker identities; AppArmor, read-only root filesystem, a restricted capability set, and explicit writable mounts constrain it. |
 | Antivirus | `lite-nas-antivirus` | Mapped non-root host identity; its account stays locked on the host, with an image-local PAM account exception and exact-command sudoers rules for ClamAV scans and updater control |
 | Antivirus signature updater | `clamav` | Mapped host ClamAV identity; writes only the host signature database |
@@ -689,3 +700,291 @@ Use these steps when moving a service into an image or adding a new one:
    syntax and ShellCheck for deploy scripts, parse the AppArmor profile,
    inspect the effective unit arguments, and exercise the container on a
    Docker host before release.
+
+## Optional PostgreSQL
+
+See [PostgreSQL 18](postgresql.md) for deployment, mount and privilege details,
+and the ZFS backup and restore procedure.
+
+## Network access paths
+
+LiteNAS uses separate Docker bridges for internal messaging and optional remote
+ingress. The bridges reduce the attack surface by limiting which listeners a
+container can reach. Network reachability, broker permissions, and application
+authorization each apply independently. Containers share the host kernel, so
+AppArmor, runtime capabilities, and filesystem permissions still matter.
+
+### Intended and live topology
+
+Docker Manager's **Intended topology** shows the target connections for
+LiteNAS service containers, including optional tunnel and PostgreSQL services
+and the offline model workers. Each managed workload has its own node.
+The Samba and NFS nodes include their in-container managers. Temporary
+containers used to retain images and operator-created containers belong to
+**Live inventory**.
+
+Live inventory draws every container returned by Docker, actual bridge
+attachments, and reported host interfaces when opened or refreshed. Containers
+using host networking attach directly to the host. A container in Docker's
+`none` namespace is shown without a network link. The intended diagram shows one
+NATS container. Docker Manager's network cleanup preserves bridges labeled
+`org.lite-nas.origin=lite-nas`, including newly staged tunnel bridges.
+
+| Connection | Intended topology | Current service wiring |
+| --- | --- | --- |
+| Messaging | One NATS container on the operational, security, and models bridges | One NATS container on the operational, security, and reserved AI bridges, with a loopback port for existing clients |
+| Cloudflare and Tailscale | Dedicated ingress bridge per tunnel | Current deployment stages `cloudflared-docker` and `tailscale-docker` before either tunnel starts. An older installation creates them at tunnel startup. |
+| Log Analysis | Security NATS bridge and the host rsyslog Unix socket | Host-networked loopback NATS and a bind-mounted Unix datagram socket at `/run/lite-nas-log-analysis/rsyslog.sock` |
+| HTTP apps | Nginx proxies to Web Gateway, Moments, File Service, and Stream Service over a private HTTP bridge. App backend ports are reachable only via the required HTTP paths. | Nginx and the four upstreams share the host network. The upstreams listen on loopback. |
+| File Service and Stream Service | Operational bridge | Host networking for loopback NATS and HTTP upstreams used by Nginx |
+| Samba and NFS | Host IP services with operational messaging for their managers | Both use the host network. Each manager runs inside its share container and uses loopback NATS. |
+| Models | Three offline model workers on the models bridge. | Local model units use host networking with loopback NATS. The isolated AI bridge is reserved. |
+| Email | The operational and security notifiers submit mail over private SMTP to the Postfix container. Postfix delivers mail through a dedicated mail egress bridge. | The notifiers use loopback NATS and the Postfix container’s loopback SMTP listener on the shared host network. |
+| Monitoring | Operational messaging and read access to selected host resources | Host-networked services still use loopback NATS. Host files and local sockets are governed by the service mounts and host access controls. |
+
+The planned HTTP bridge serves application backends. Nginx remains the public
+HTTP(S) entry point for LAN and tunnel clients. The static app bundles are
+served by Nginx and do not need individual bridge endpoints.
+
+Outbound internet access uses separate paths. Postfix uses the mail egress
+bridge for SMTP.
+The private HTTP and NATS bridges carry internal application traffic. The
+HTTP and egress bridge migrations are pending.
+
+The shipped tunnel nftables policies apply to tunnel traffic at startup.
+Tailscale also loads default-deny input, forwarding, and output rules from
+its image. Cloudflared runs without network administration capabilities and
+its dedicated bridge is filtered on the host.
+
+The target is default-deny ingress and egress for each workload, with
+exceptions scoped to the required interfaces, peers or subnets, protocols,
+and ports. For isolated containers, the policy belongs in their network
+namespace or in host-owned rules for the container's bridge. Host-networked
+containers share the host network namespace. A rules file in their image
+does not provide an independent firewall. A host-networked service needs
+host enforcement tied to the workload or migration to an isolated namespace
+before it can have independent nftables rules. The general rollout is pending.
+
+### Standalone topology viewer
+
+Run `npm run dev --workspace lite-nas-network-topology` from the repository
+root, open the Vite URL, and choose **Open JSON snapshot**. The browser reads
+the file locally. The viewer supports PNG and SVG export and can be built with
+`npm run build --workspace lite-nas-network-topology` for static hosting from
+`.build/network-topology`.
+
+The snapshot requires `containers` and `networks`. Include bridges in
+`networks` with `"driver": "bridge"`. Use the link's `network_id` where
+available or supply its network name alone. Optional `host_interfaces` list
+interface names, addresses, and Linux bridge masters. The viewer also accepts
+an optional `host_name`.
+
+```json
+{
+  "host_name": "LiteNAS",
+  "containers": [
+    {
+      "id": "web",
+      "names": ["web"],
+      "networks": [
+        {"network_id": "frontend", "name": "frontend", "ipv4": "172.20.0.2"}
+      ]
+    }
+  ],
+  "networks": [
+    {"id": "frontend", "name": "frontend", "driver": "bridge", "subnets": ["172.20.0.0/16"]}
+  ]
+}
+```
+
+React apps can import `NetworkTopology` and `topologySnapshotSchema` from
+`@lite-nas/network-topology`. Parse untrusted JSON with the schema and render
+`<NetworkTopology title="Network topology" snapshot={snapshot} />` inside the
+app's LiteNAS language and MUI theme providers. The app supplies and refreshes
+the snapshot. To use explicit positions, pass a `TopologyGraph` as `graph`.
+
+### Docker network backup and restore
+
+The `docker-runtime` backup recipe saves the network creation files in
+`/etc/lite-nas/docker-networks/` along with Docker and containerd settings.
+The files define the LiteNAS-managed NATS, Cloudflare Tunnel, and Tailscale
+bridges. Startup recreates missing bridges from those files and checks
+existing bridges against the expected topology. The tunnel backup recipes
+hold the host interface, Tailscale host address, and tunnel identity.
+
+Restore the Docker runtime configuration before starting the managed
+services on a replacement host. Docker engine network databases and
+operator-created networks are outside this recipe. The tunnel nftables
+policies ship separately in the LiteNAS bundle and the Tailscale image.
+
+### Internal NATS bridges
+
+| Docker bridge | Client endpoint | NATS account |
+| --- | --- | --- |
+| `lite-nas-operational` | `tls://lite-nas-nats-operational:4222` | Operational service identities and subject permissions |
+| `lite-nas-security` | `tls://lite-nas-nats-security:4222` | Security service identities and subject permissions |
+| `lite-nas-ai` | `tls://lite-nas-nats-ai:4222` | Reserved, with publishing and subscribing denied |
+| `lite-nas-nats-host` | `tls://127.0.0.1:4222` | Existing host identities and subject permissions |
+
+`nats-server.service` starts one container and one NATS process. The three
+role bridges use Docker's internal isolated mode and separate Docker IPAM
+subnets. The host bridge publishes the NATS port on loopback. IP forwarding
+inside the container is disabled. Engine 28 or newer is required for isolated
+bridge mode and localhost port publishing with that confinement.
+[Docker port publishing and gateway modes](https://docs.docker.com/engine/network/port-publishing/)
+
+Mutual TLS maps each client to one NATS account. Each account owns its subject
+namespace, and the role accounts have no message exports to one another.
+Certificate account mapping is independent of the client's source subnet.
+The shared server certificate covers the existing loopback address and all
+bridge DNS names. Existing host clients, including the offline Moments
+workers, keep their current endpoints and client certificates.
+
+To issue or rotate a bridge client certificate, select the role and an
+authorized service user. The example grants the operational identity to the
+network manager:
+
+```bash
+sudo /usr/libexec/lite-nas/scripts/rotate-nats-certificates.sh \
+  --role operational --user lite-nas-network-manager
+```
+
+Mount the client's `client.crt` and `client.key` from
+`/etc/lite-nas/certificates/nats-roles/<role>/<user>/` and the trust root
+from `/etc/lite-nas/certificates/transport/root-ca.crt` into that client.
+Each role key directory is restricted to that service's Unix group.
+Attach the client to its role bridge and configure the corresponding DNS
+endpoint. Existing bridge clients require the role certificate to enter
+their role account. The deployment disables and removes the old broker unit
+template. Both the local and Debian deployment paths use the same migration.
+
+To verify a deployment, check the loopback binding and network attachments
+with Docker. A client on a role bridge should connect through its own DNS
+alias and fail to reach the other role bridge IPs. A client with a role
+certificate should receive messages published within its account and never
+receive messages from another account on the same subject.
+
+### User-facing ingress
+
+The optional tunnel containers have separate Docker bridges and firewall
+rules. Nginx runs on the host network and proxies web traffic to the existing
+LiteNAS and Moments backends.
+
+| Path | Host entry point | Scope |
+| --- | --- | --- |
+| Direct LAN | Nginx over HTTPS on TCP 443 | Security Automation can deny a verified source on physical interfaces. |
+| Cloudflare Tunnel | Nginx at `172.30.78.1:80` through `cloudflared-docker` (`br-cloudflared`) | LiteNAS and Moments web origins. The bridge drops SSH and PostgreSQL. |
+| Tailscale | Host SSH, HTTPS, SMB and NFS through `tailscale-docker` (`br-tailscale`) | Tailnet policy controls access. LAN source denies leave this bridge and the Tailscale UDP transport outside their scope. |
+| Private PostgreSQL clients | A host address bound by PostgreSQL | Attach only database clients to their own Docker network. Configure its firewall and database access as described in [Private Docker clients](postgresql.md#private-docker-clients). |
+
+The optional tunnel installers create their own bridges. The tunnel backup
+recipes preserve service definitions alongside the local tunnel identity and
+runtime settings. The Cloudflare recipe also covers its Nginx origin snippets.
+The PostgreSQL installer preserves the existing listener and client
+configuration. The operator configures its private client network and rules.
+
+## Optional Cloudflare Tunnel and Tailscale
+
+Deploy All and Debian installation stage both tunnel images and units and
+create the `cloudflared-docker` and `tailscale-docker` bridges. Fresh
+installations leave both units disabled and stopped. The bridges appear
+in Docker inventory before the tunnels are configured. The tunnel units
+install their host firewall rules and routes when started. Upgrades keep the
+existing enablement and host configuration, and restart only running
+LiteNAS-managed tunnels. Externally managed tunnels keep their existing
+deployment. Deploy All with `--no-start` also leaves running tunnels alone.
+
+The following commands configure each tunnel for its host. On a source
+deployment, use `scripts/deploy/optional-container.sh` in place of the
+packaged script.
+
+| Service | Configure as root | Update as root |
+| --- | --- | --- |
+| Cloudflare Tunnel | `/usr/libexec/lite-nas/scripts/deploy/optional-container.sh cloudflared HOST_UPLINK` | `systemctl start cloudflared-update.service` |
+| Tailscale | `/usr/libexec/lite-nas/scripts/deploy/optional-container.sh tailscale HOST_UPLINK HOST_IPV4` | `systemctl start tailscale-update.service` |
+
+Use the host's outbound interface for `HOST_UPLINK`. For Tailscale,
+`HOST_IPV4` is the LiteNAS address that serves SSH, HTTPS, SMB and NFS. Both
+services use Docker, AppArmor, UFW and nftables. Tailscale also requires
+`/dev/net/tun`. If a standalone or native deployment already owns the unit
+or container name, retire it before installing and retain its credentials or
+node state. Keep a separate management connection when switching over.
+
+Cloudflare Tunnel uses a remotely managed tunnel token in
+`/etc/cloudflared/token`. At startup LiteNAS grants the dedicated host
+account read access to the token and mounts it read-only. Point the managed
+tunnel's LiteNAS origin at `http://172.30.78.1:80`. Starting the tunnel
+installs the bridge-only listeners for the LiteNAS and Moments HTTP virtual hosts.
+Use the appropriate origin Host header for the Moments virtual host. Nginx
+uses the host network and proxies to LiteNAS backends. Those backends keep
+their existing listeners and do not join the tunnel bridge.
+Cloudflared runs unprivileged with a read-only root filesystem and zero
+capabilities. Its dedicated bridge permits the configured Cloudflare edge and
+DNS destinations and the Nginx HTTP origin on TCP 80. The host drops SSH
+and PostgreSQL on the tunnel bridge. SSH attempts on that bridge are
+rate-limited in the kernel log and picked up by LiteNAS Log Analysis.
+
+Tailscale uses `/var/lib/tailscale/tailscaled.state` for its node identity,
+`/var/cache/lite-nas/tailscale` for its writable cache, and bounded tmpfs
+mounts for its socket and temporary files. With no existing state, enroll it
+after starting `tailscaled.service` using
+`docker exec -it tailscaled tailscale up --accept-dns=false --snat-subnet-routes=false`
+and turn off Tailscale's own updater with
+`docker exec tailscaled tailscale set --auto-update=false`.
+The daemon runs as root inside its Docker network namespace to configure the
+TUN interface and its firewall. Docker grants `NET_ADMIN` and `NET_RAW` and
+the single TUN device. Tailscale has a 128 MiB memory limit. AppArmor, a
+read-only root filesystem and dedicated host and container firewall rules
+limit access. Container output allows loopback, established replies, essential
+IPv4 network errors, and the daemon transport on its Docker interface. The
+bridge forwards TCP 22, 443, 445 and 2049 to the configured host
+address. The host firewall restricts the daemon's outbound traffic to DNS,
+TCP 80 and 443 for control and relay traffic, UDP 3478 for STUN, and direct
+peer UDP from source port 41641. Both agents use the host user namespace to
+match ownership of
+their bind-mounted credentials or state.
+
+Each update pulls a clean Ubuntu 26.04 base and starts a disposable installer
+container. The Ubuntu base is used directly so the update works on packaged
+hosts without a separately installed LiteNAS build base. The installer uses
+the vendor's signed APT repository, and receives no live service mounts or
+credentials. The updater commits the installed filesystem to a candidate
+image, runs its version check and the Tailscale firewall probe where
+applicable, and then selects the updated image. For a running tunnel the
+updater recreates the container, checks Cloudflare readiness, and verifies
+that an enrolled Tailscale node retains its prior tailnet IPv4 address.
+
+For each service, the first install uses `:VERSION` and subsequent updates
+use `:VERSION-updated`. `VERSION` is the LiteNAS Debian version formatted
+as a Docker tag. For example, Debian version `0.65.0~beta.161.63f1167`
+produces `lite-nas/tailscale:0.65.0-beta.161.63f1167` on first install
+and `lite-nas/tailscale:0.65.0-beta.161.63f1167-updated` after an update.
+The updater uses `:VERSION-candidate` temporarily and retains the previous
+image as `:VERSION-rollback`. It restores the prior selection if activation
+fails. The update units can also be run on demand. For an existing
+installation with an unversioned image tag, rerun the optional installer
+once to refresh its systemd unit.
+
+Runtime logs go to the unit journal and to
+`/var/log/lite-nas/{cloudflared-docker,tailscaled}.log` for rotation and
+Log Analysis. Backup specifications cover the token or node identity,
+runtime environment, AppArmor profile and Log Analysis rules. Stop the
+service before restoring its state. Rerun its installer with the destination
+host's interface and address after a cross-host restore to refresh account
+IDs and the token ACL.
+
+To start a configured tunnel and enable it at boot, run
+`systemctl enable --now cloudflared-docker.service` or
+`systemctl enable --now tailscaled.service`. Use `systemctl start` with the
+same unit name to start it for the current boot only.
+
+Deploy All with bootstrap enabled and Debian runtime installation install and
+start `zfs-arc-limits.service` and `lite-nas-zram-manager.service`. Existing
+settings in `/etc/lite-nas/zfs/arc.env` and `/etc/lite-nas/zram.env` are
+preserved.
+
+Run `systemctl disable --now cloudflared-docker.service` or
+`systemctl disable --now tailscaled.service` to stop and disable one of the
+optional agents. If removing Cloudflare Tunnel's Docker bridge, first remove
+the two `*-cloudflared-bridge.conf` snippets from `/etc/nginx/snippets` and
+reload LiteNAS Nginx.

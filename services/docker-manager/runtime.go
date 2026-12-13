@@ -282,7 +282,10 @@ func (m *manager) execute(job dockerJob) dockerResult {
 		return dockerResult{value: contract.ImagesResponse{Images: items}, err: err}
 	case "networks":
 		items, err := m.docker.networks(job.ctx)
-		return dockerResult{value: contract.NetworksResponse{Networks: items}, err: err}
+		if err != nil {
+			return dockerResult{err: err}
+		}
+		return dockerResult{value: contract.NetworksResponse{Networks: items, HostInterfaces: hostInterfaces(items)}}
 	case "create":
 		err := m.docker.create(job.ctx, *job.create)
 		return dockerResult{value: contract.ActionResponse{Completed: err == nil}, err: err}

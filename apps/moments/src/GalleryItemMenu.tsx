@@ -19,18 +19,21 @@ import type { GalleryItem } from "./gallery-model";
 export const GalleryItemMenu = ({
   item,
   wall = false,
+  onDeleted,
 }: {
   item: GalleryItem;
   wall?: boolean;
+  onDeleted?: () => void;
 }): ReactElement => {
   const menuId = useId();
   const { getLabel } = useLanguage();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { collectionActions } = useGallery();
+  const { albumActions, collectionActions } = useGallery();
   const path = decodeURIComponent(item.url.slice(2));
   const run = async (action: () => Promise<void>): Promise<boolean> => {
     setAnchor(null);
@@ -101,7 +104,35 @@ export const GalleryItemMenu = ({
             {getLabel("moments.itemMenu.removeFrom")}
           </MenuItem>
         )}
+        {albumActions?.canDelete(path) && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              setDeleteOpen(true);
+            }}
+          >
+            {getLabel("moments.itemMenu.deleteAlbumFile")}
+          </MenuItem>
+        )}
       </Menu>
+      <ConfirmActionDialog
+        open={deleteOpen}
+        title={getLabel("moments.itemMenu.deleteAlbumFile")}
+        description={getLabel("moments.itemMenu.confirmDeleteAlbumFile").replace(
+          "{filename}",
+          item.filename,
+        )}
+        confirmLabel={getLabel("moments.itemMenu.deleteAlbumFile")}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={async () => {
+          try {
+            await albumActions?.deleteFile(path);
+          } catch {
+            throw new Error(getLabel("moments.itemMenu.deleteAlbumFileFailed"));
+          }
+          onDeleted?.();
+        }}
+      />
       <ConfirmActionDialog
         open={removeOpen}
         title={getLabel("moments.itemMenu.removeFrom")}

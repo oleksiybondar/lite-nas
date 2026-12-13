@@ -141,9 +141,29 @@ done
 assert_cmd "auth systemd unit uses the packaged image" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-auth.service" \
 	"Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:$image_version"
-assert_cmd "Nginx deployment uses the packaged image" \
+assert_cmd "Nginx deployment reads the shared image version" \
 	assert_file_contains usr/libexec/lite-nas/scripts/deploy/nginx-container.sh \
-	"lite-nas/nginx:$image_version"
+	"image=\"lite-nas/nginx:\$(packageVersion.serviceImageTag)\""
+assert_cmd "packaged launchers record the Debian image version" \
+	assert_file_contains usr/libexec/lite-nas/scripts/config/docker-image-version "$image_version"
+assert_cmd "optional Docker updaters record the Debian image version" \
+	assert_file_contains usr/libexec/lite-nas/configs/optional-containers/image-version "$image_version"
+
+assert_cmd "package depends on iproute2 for Network Manager" assert_depends_contains iproute2
+assert_cmd "network manager command executable is packaged" assert_executable usr/libexec/lite-nas/network-managers
+for manager in network-manager firewall-manager; do
+	assert_cmd "$manager archive is packaged" assert_file "usr/libexec/lite-nas/$manager-image.tar"
+	assert_cmd "$manager service is packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager.service"
+	assert_cmd "$manager command socket is packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager-command.socket"
+	assert_cmd "$manager command service is packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-$manager-command@.service"
+done
+assert_cmd "network management UI is packaged" assert_file usr/share/lite-nas/network-management/index.html
+assert_cmd "network management Nginx snippet is packaged" assert_file usr/share/lite-nas/network-management/nginx/network-management.conf
+assert_cmd "package deploy loads network management archives" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	"deploy.networkManagement.installServices \"\$PACKAGE_ROOT/network-managers\" \"\$PACKAGE_ROOT\""
+assert_cmd "package deploy starts network management services" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.networkManagement.startServices'
 
 assert_cmd "package does not depend on a separate File Explorer package" \
 	assert_depends_not_contains "lite-nas-file-explorer"
@@ -163,6 +183,23 @@ assert_cmd "package depends on rsyslog" assert_depends_contains "rsyslog"
 assert_cmd "package depends on Polkit" assert_depends_contains "polkitd"
 assert_cmd "package includes postinst maintainer script" test -f "$package_control/postinst"
 assert_cmd "postinst invokes package runtime" grep -Fq "\"\$DEPLOY_RUNTIME_SCRIPT\" --mode \"\$mode\" \"\$@\"" "$package_control/postinst"
+
+assert_cmd "ARC service is packaged under its existing unit name" \
+	assert_file_contains "$packaged_config_root/systemd/system/zfs-arc-limits.service" '/etc/lite-nas/zfs/arc.env'
+assert_cmd "zram service is packaged" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-zram-manager.service" '/etc/lite-nas/zram.env'
+assert_cmd "ARC settings are backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/zfs-arc-limits.conf" 'path=/etc/lite-nas/zfs/arc.env'
+assert_cmd "zram settings are backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/zram-manager.conf" 'path=/etc/lite-nas/zram.env'
+assert_cmd "ARC defaults and helper are packaged" \
+	assert_file_contains usr/libexec/lite-nas/scripts/config/zfs-arc.env 'ARC_MAX=134217728'
+assert_cmd "zram defaults are packaged" \
+	assert_file_contains usr/libexec/lite-nas/scripts/config/zram.env 'ZRAM_SIZE_MIB=6144'
+assert_cmd "zram resident limit is packaged" \
+	assert_file_contains usr/libexec/lite-nas/scripts/config/zram.env 'ZRAM_RESIDENT_LIMIT_MIB=2048'
+assert_cmd "ARC helper is executable" assert_executable usr/libexec/lite-nas/scripts/helpers/set-zfs-arc-limits.sh
+assert_cmd "zram helper is executable" assert_executable usr/libexec/lite-nas/scripts/helpers/set-zram-limits.sh
 
 assert_cmd "auth-service host binary omitted" assert_file_absent usr/libexec/lite-nas/auth-service
 assert_cmd "auth-service image packaged" assert_file usr/libexec/lite-nas/auth-service-image.tar
@@ -524,6 +561,28 @@ assert_cmd "stream-service preview helper is permitted" assert_file_contains "$p
 assert_cmd "file-service deploy provisions read ACLs" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-service.sh 'deploy.fileService.provisionReadACL'
 assert_cmd "file-service deploy rotates its NATS certificate" assert_file_contains usr/libexec/lite-nas/scripts/deploy/file-service.sh 'rotate-nats-certificates.sh'
 assert_cmd "deploy configs entrypoint packaged" assert_executable usr/libexec/lite-nas/scripts/deploy-configs.sh
+assert_cmd "optional Docker installer packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/optional-container.sh
+assert_cmd "package runtime deploys configured tunnels" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.liteNAS.deployOptionalTunnels'
+for managed_network in nats nats-host cloudflared tailscale; do
+	assert_cmd "$managed_network Docker network definition packaged" \
+		assert_file "$packaged_config_root/lite-nas/docker-networks/$managed_network.args"
+	assert_cmd "$managed_network Docker network definition backed up" \
+		assert_file_contains "$packaged_config_root/lite-nas/backup.d/docker-runtime.conf" \
+		"path=/etc/lite-nas/docker-networks/$managed_network.args"
+done
+optional_container_root=usr/libexec/lite-nas/configs/optional-containers
+assert_cmd "PostgreSQL installer packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/postgresql-container.sh
+assert_cmd "PostgreSQL image archive packaged" assert_file usr/libexec/lite-nas/postgresql-image.tar
+assert_cmd "PostgreSQL opt-in unit packaged" assert_file "$optional_container_root/postgresql/systemd/postgresql-docker.service"
+assert_cmd "PostgreSQL resource slice packaged" assert_file "$optional_container_root/postgresql/systemd/system-lite_nas_postgresql.slice"
+for script in update.sh network.sh run-logged.sh cloudflared/wait-online.sh tailscale/wait-daemon.sh; do
+	assert_cmd "optional Docker $script executable" assert_executable "$optional_container_root/$script"
+done
+for service in cloudflared tailscale; do
+	assert_cmd "$service updater unit available for opt-in deployment" assert_file "$optional_container_root/$service/systemd/$service-update.service"
+	assert_cmd "$service updater omitted from default deployment" assert_file_absent "usr/libexec/lite-nas/configs/etc/systemd/system/$service-update.service"
+done
 assert_cmd "service-admin kill helper packaged" assert_executable usr/libexec/lite-nas/scripts/helpers/lite-nas-kill-pid.sh
 assert_cmd "deploy configs installs service-admin kill helper" assert_file_contains usr/libexec/lite-nas/scripts/deploy-configs.sh "kill_helper_target=\"\${LITE_NAS_KILL_HELPER_TARGET:-/usr/libexec/lite-nas/lite-nas-kill-pid}\""
 assert_cmd "package deploy applies configs with NATS preservation option" assert_file_contains usr/libexec/lite-nas/scripts/deploy/lite-nas.sh "\"\$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh\" \"\${config_deploy_args[@]}\""
@@ -712,6 +771,9 @@ assert_cmd "rbac sudo child can write sudo audit records" \
 assert_cmd "rbac container policy source packaged" \
 	assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/rbac-service.json"
 assert_cmd "network-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-network-metrics.service"
+assert_cmd "network metrics mounts host namespace counters read-only" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-network-metrics.service" \
+	'src=/proc/1/net,dst=/mnt/host/proc/net,readonly'
 assert_cmd "disk-metrics unit template packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service"
 assert_cmd "disk metrics container mounts a read-only host root with live mount propagation" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-disk-metrics.service" \
@@ -880,6 +942,12 @@ assert_cmd "nginx container AppArmor profile packaged" assert_file "$packaged_co
 assert_cmd "nginx container unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-nginx.service"
 assert_cmd "nginx image archive packaged" assert_file usr/libexec/lite-nas/nginx-image.tar
 assert_cmd "NATS image archive packaged" assert_file usr/libexec/lite-nas/nats-image.tar
+assert_cmd "Standalone NATS broker template omitted" assert_file_absent "$packaged_config_root/systemd/system/lite-nas-nats@.service"
+assert_cmd "Consolidated NATS unit packaged" assert_file "$packaged_config_root/systemd/system/nats-server.service"
+assert_cmd "NATS bridge setup packaged" assert_file usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
+for nats_role in operational security ai; do
+	assert_cmd "NATS $nats_role configuration packaged" assert_file "$packaged_config_root/nats-server/accounts/$nats_role.conf"
+done
 assert_cmd "Samba image archive packaged" assert_file usr/libexec/lite-nas/samba-image.tar
 assert_cmd "NFS image archive packaged" assert_file usr/libexec/lite-nas/nfs-image.tar
 assert_cmd "Sharing deploy entry point packaged" assert_file usr/libexec/lite-nas/scripts/deploy-share-managers.sh

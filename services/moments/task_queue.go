@@ -51,7 +51,7 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 				}
 			}
 			if task, ok := m.peekQueuedTask(unavailable); ok {
-				if !m.modelAvailable(workerCtx, task.job.Kind) {
+				if !m.scanServiceAvailable(workerCtx, task.job.Kind) {
 					unavailable[task.job.Kind] = true
 					continue
 				}
@@ -116,13 +116,21 @@ func (m *scanManager) popQueuedTask(id string) (queuedTask, bool) {
 	return queuedTask{}, false
 }
 
-// modelAvailable keeps queued inference in Moments until its systemd-managed model service is ready.
-func (m *scanManager) modelAvailable(ctx context.Context, kind string) bool {
+// scanServiceAvailable keeps work queued until its required auxiliary service is ready.
+func (m *scanManager) scanServiceAvailable(ctx context.Context, kind string) bool {
+	if !m.places.permitsModel(kind) || (kind == "MEDIA" && !m.places.permitsMediaProcessor()) {
+		return false
+	}
 	if m.places == nil || m.places.messaging == nil {
 		return true
 	}
 	subject := ""
 	switch kind {
+	case "MEDIA":
+		if m.places.settings == nil {
+			return true
+		}
+		subject = contract.MediaStatusRPCSubject
 	case "CAPTION":
 		subject = "moments.captions.rpc.status"
 	case "VECTOR":
@@ -267,23 +275,6 @@ func (m *scanManager) failQueuedTask(job scanJob, reason string) {
 // registerQueueRPC exposes authenticated queue reads and administrator-only clearing over NATS.
 func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging.Client, verifier authtoken.Verifier) error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
-	decode := func(envelope messaging.Envelope, target any) error {
-		if len(envelope.Payload) > 16*1024 {
-			return errors.New("request too large")
-		}
-		decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(target); err != nil {
-			return err
-		}
-		if err := decoder.Decode(new(any)); err != io.EOF {
-			return errors.New("unexpected trailing JSON")
-		}
-		if err := validate.Struct(target); err != nil {
-			return err
-		}
-		return nil
-	}
 	authorize := func(ctx context.Context, token string) error {
 		claims, err := authtoken.VerifyLive(ctx, client, verifier, token)
 		if err != nil || !roleauth.MatchesRequirement(claims.Roles, roleauth.RequirementAdministrator) {
@@ -293,7 +284,7 @@ func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging
 	}
 	if err := server.RegisterRPC(contract.QueueListRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		var request contract.QueueListRequest
-		if err := decode(envelope, &request); err != nil {
+		if err := decodeMomentsRPC(envelope, &request, validate); err != nil {
 			return nil, err
 		}
 		claims, err := authtoken.VerifyLive(ctx, client, verifier, request.AccessToken)
@@ -306,7 +297,7 @@ func (m *scanManager) registerQueueRPC(server messaging.Server, client messaging
 	}
 	return server.RegisterRPC(contract.QueueClearRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		var request contract.QueueClearRequest
-		if err := decode(envelope, &request); err != nil {
+		if err := decodeMomentsRPC(envelope, &request, validate); err != nil {
 			return nil, err
 		}
 		if err := authorize(ctx, request.AccessToken); err != nil {
@@ -423,4 +414,23 @@ func (m *scanManager) queueEntryForJob(ctx context.Context, id string) (contract
 		}
 	}
 	return entry, errors.New("active task unavailable")
+}
+
+// decodeMomentsRPC validates the complete payload for Moments RPCs.
+func decodeMomentsRPC(envelope messaging.Envelope, target any, validate *validator.Validate) error {
+	if len(envelope.Payload) > 16*1024 {
+		return errors.New("request too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return errors.New("unexpected trailing JSON")
+	}
+	if err := validate.Struct(target); err != nil {
+		return err
+	}
+	return nil
 }

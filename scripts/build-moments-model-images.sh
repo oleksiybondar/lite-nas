@@ -85,11 +85,10 @@ docker build \
 	"$LITE_NAS_REPO_ROOT/docker/lite-nas-base"
 
 for go_service in moments moments-media-processor; do
-	if [ "$go_service" = moments ]; then
-		go_image_tag="$api_image_tag"
-	else
-		go_image_tag="$processor_image_tag"
-	fi
+	case "$go_service" in
+	moments) go_image_tag="$api_image_tag" ;;
+	moments-media-processor) go_image_tag="$processor_image_tag" ;;
+	esac
 	docker build \
 		--force-rm \
 		--file "$LITE_NAS_REPO_ROOT/docker/$go_service/Dockerfile" \

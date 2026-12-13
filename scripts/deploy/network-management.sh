@@ -3,8 +3,9 @@
 # Install the two manager containers and their dedicated host command executors.
 deploy.networkManagement.installServices() {
 	local binary="$1"
+	local archives_dir="${2:-}"
 	local repo="$LITE_NAS_REPO_ROOT"
-	local service user image prefix unit
+	local service user image prefix unit archive
 
 	deploy.containerizedGoService.requireTools || return 1
 	if [[ ! -x /usr/sbin/ufw || ! -x /usr/sbin/ip ]]; then
@@ -13,8 +14,12 @@ deploy.networkManagement.installServices() {
 	fi
 	deploy.installExecutable "$binary" /usr/libexec/lite-nas/network-managers || return 1
 	for service in network-manager firewall-manager; do
+		archive=""
+		if [[ -n "$archives_dir" ]]; then
+			archive="$archives_dir/$service-image.tar"
+		fi
 		user="lite-nas-$service"
-		image="lite-nas/$service:local"
+		image="lite-nas/$service:$(packageVersion.serviceImageTag)"
 		prefix="${service^^}"
 		prefix="${prefix//-/_}"
 		if ! getent group "$user" >/dev/null; then groupadd --system "$user" || return 1; fi
@@ -25,15 +30,18 @@ deploy.networkManagement.installServices() {
 			log.error "Expected a dedicated primary group for $user."
 			return 1
 		fi
-		"$repo/scripts/rotate-nats-certificates.sh" --if-missing --no-restart --user "$user" || return 1
+		if [[ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]]; then
+			"$repo/scripts/rotate-nats-certificates.sh" --if-missing --no-restart --user "$user" || return 1
+		fi
 		deploy.installMergedConfig "$repo/configs/etc/lite-nas/$service.conf" "/etc/lite-nas/$service.conf" "$user" lite-nas || return 1
 		deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "/var/log/lite-nas/$service.log" || return 1
-		deploy.containerizedGoService.installImage "$binary" "$image" "$repo/docker/$service/Dockerfile" network-managers || return 1
+		deploy.containerizedGoService.installImage "$binary" "$image" "$repo/docker/$service/Dockerfile" network-managers "$archive" || return 1
 		deploy.containerizedGoService.installEnvironment "$user" "$user" "/etc/lite-nas/$service.env" "$prefix" "$image" lite-nas || return 1
 		deploy.containerizedGoService.installProfile "usr.libexec.lite-nas.$service-container" || return 1
 		deploy.containerizedGoService.installProfile "$user-command" || return 1
 		deploy.containerizedGoService.installLogAnalysisDropIn "$repo/configs/etc/lite-nas/log-analysis/rules.d/$service-audit.json" || return 1
 		install -D -m 0644 "$repo/configs/etc/lite-nas/backup.d/$service.conf" "/etc/lite-nas/backup.d/$service.conf" || return 1
+		deploy.containerizedGoService.installResourceSlice "$service" /etc/systemd/system || return 1
 		for unit in "$user.service" "$user-command.socket" "$user-command@.service"; do
 			install -D -m 0644 "$repo/configs/etc/systemd/system/$unit" "/etc/systemd/system/$unit" || return 1
 		done

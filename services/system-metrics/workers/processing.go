@@ -128,6 +128,7 @@ func buildSystemSnapshot(
 		CPU:       cpuSample,
 		Mem:       current.Mem,
 		Swap:      current.Swap,
+		Zram:      current.Zram,
 	}, nil
 }
 

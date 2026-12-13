@@ -58,9 +58,10 @@ startup unless its apply, verification, and restore semantics are defined; expli
 
 - **`block_scan_source_ip`**
   - **Operand:** `:requester_ip_address`
-  - **Apply and restore:** After a horizontal scan followed by a vertical port scan from the same source, deny all
-    inbound traffic from that IP on verified physical interfaces for 30 minutes. Restore removes only the recorded
-    service-owned rules. Tunnel and Tailscale interfaces are outside this scope.
+  - **Apply and restore:** After a horizontal scan followed by a vertical port scan from the same source, deny
+    inbound TCP traffic from that IP on verified physical interfaces for 30 minutes. Restore also recognizes owned legacy
+    all-traffic rules until they expire. It removes only the recorded service-owned rules. Tunnel and Tailscale interfaces
+    are outside this scope.
 
 - **`restore_source_ip`**
   - **Operand:** Recorded rule identity
@@ -334,10 +335,18 @@ supply this evidence. Sudo alerts include account and TTY, which are matched aga
 inventory entry before termination.
 
 The UFW helper limits an operator-requested or verified Web/API source block to 30 minutes on inbound TCP 443 on
-verified physical interfaces. The horizontal-then-vertical scan rule uses a separate 30-minute deny for all inbound
+verified physical interfaces. The horizontal-then-vertical scan rule uses a separate 30-minute deny for inbound TCP
 traffic from the matched source on those interfaces. Both insert before existing allows and verify the numbered rule and
-incident comment. Tunnel and Tailscale interfaces are outside these rules. Two distinct USB connection alerts for the
+incident comment. Tunnel and Tailscale bridges are outside these rules. The scan deny also leaves the
+Tailscale UDP transport outside its scope. Two distinct USB connection alerts for the
 same port and vendor/product within ten minutes can permanently block one currently allowed USBGuard device; use
 `security-automation-cli active` and `rollback INCIDENT_ID` for manual restoration. Loginctl termination and web-session
 revocation are separate one-way rules. `integrity_service_disruption` has no host action and remains disabled because
 its input cannot be correlated to a verified unit.
+
+For a host with both optional agents, verify Tailscale SSH from an authorized
+tailnet client before applying a LAN mitigation. During a controlled check,
+confirm the affected LAN source is denied, the Tailscale SSH session still
+works, and the Cloudflare web origin still responds. The Cloudflare bridge
+drops TCP 22 at the host firewall even when Security Automation is in
+permissive mode. See [Network access paths](docker.md#network-access-paths).

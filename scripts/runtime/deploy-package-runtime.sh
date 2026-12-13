@@ -104,6 +104,8 @@ source "$PACKAGE_ROOT/scripts/deploy/users-manager.sh"
 # shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/share-managers.sh"
 # shellcheck disable=SC1091
+source "$PACKAGE_ROOT/scripts/deploy/network-management.sh"
+# shellcheck disable=SC1091
 source "$PACKAGE_ROOT/scripts/deploy/restart-affected-services.sh"
 
 # Package maintainer execution should not inherit pipefail from sourced helpers.
@@ -137,6 +139,7 @@ deploy_runtime_files_without_start() {
 	deploy.systemEmailNotifier.deploy "$PACKAGE_ROOT/system-email-notifier" 0
 	deploy.securityEmailNotifier.deploy "$PACKAGE_ROOT/security-email-notifier" 0
 	deploy.networkMetrics.deploy "$PACKAGE_ROOT/network-metrics" 0
+	deploy.networkManagement.installServices "$PACKAGE_ROOT/network-managers" "$PACKAGE_ROOT"
 	deploy.sensorMonitor.deploy "" 0 "$PACKAGE_ROOT/sensor-monitor-image.tar"
 	deploy.processMetrics.deploy "" 0 "$PACKAGE_ROOT/process-metrics-image.tar"
 	deploy.diskMetrics.deploy "" 0 "$PACKAGE_ROOT/disk-metrics-image.tar"
@@ -294,6 +297,8 @@ systemctl daemon-reload
 LITE_NAS_SYSTEMD_UNITS_RELOADED=1
 export LITE_NAS_SYSTEMD_UNITS_RELOADED
 systemctl enable --now lite-nas-before-startup.service
+deploy.enableAndRefreshService zfs-arc-limits.service
+deploy.enableAndRefreshService lite-nas-zram-manager.service
 deploy.authService.enableAndStart
 deploy.rbacService.enableAndStart
 deploy.systemLoggingManager.enableAndStart
@@ -328,6 +333,7 @@ deploy.enableAndRefreshService "lite-nas-session-manager.service"
 deploy.enableAndRefreshService "lite-nas-journal-manager.service"
 deploy.enableAndRefreshService "lite-nas-usb-manager.service"
 deploy.securityMonitor.refreshLogAnalysis
+deploy.networkManagement.startServices
 deploy.enableAndRefreshService "lite-nas-network-security.service"
 deploy.enableAndRefreshService "lite-nas-security-automation.service"
 deploy.enableAndRefreshService "lite-nas-operational-safety-automation.service"
@@ -343,6 +349,8 @@ elif [ -n "$(deploy.sharing.savedRoot samba)" ] && [ -n "$(deploy.sharing.savedR
 	"$PACKAGE_ROOT/scripts/deploy-share-managers.sh" "${sharing_flags[@]}"
 fi
 
+deploy.liteNAS.deployOptionalTunnels
+"$PACKAGE_ROOT/scripts/deploy/postgresql-container.sh" --package-upgrade
 deploy.enableAndRefreshService "lite-nas-service-watchdog.service"
 log.popTask
 

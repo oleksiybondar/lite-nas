@@ -95,6 +95,24 @@ deploy.liteNAS.installPasswordRotator() {
 	ln -sfn "$script_target" "$command_target"
 }
 
+# Stage both tunnels and preserve the operator's systemd and host settings.
+deploy.liteNAS.deployOptionalTunnels() {
+	local mode="${1:-}" tunnel status=0
+	local installer="$LITE_NAS_REPO_ROOT/scripts/deploy/optional-container.sh"
+	local flags=(--preserve-config)
+	if [ "$mode" = "--no-restart" ]; then flags+=("$mode"); fi
+
+	log.pushTask "Deploying Cloudflare and Tailscale bridges and services"
+	for tunnel in cloudflared tailscale; do
+		if ! "$installer" "${flags[@]}" "$tunnel"; then
+			log.error "Tunnel deployment failed: $tunnel"
+			status=1
+		fi
+	done
+	log.popTask
+	return "$status"
+}
+
 deploy.liteNAS.bootstrap() {
 	local manage_nats_config="$1"
 	local config_deploy_args=(--no-restart)
@@ -121,10 +139,13 @@ deploy.liteNAS.bootstrap() {
 	fi
 
 	deploy.apparmor.deploy 1
-	deploy.infrastructure.nats "${LITE_NAS_NATS_IMAGE_ARCHIVE:-}"
+	deploy.infrastructure.nats "${LITE_NAS_NATS_IMAGE_ARCHIVE:-}" "$manage_nats_config"
 	deploy.infrastructure.postfix "${LITE_NAS_POSTFIX_IMAGE_ARCHIVE:-}"
 	deploy.hostContainerCleanup.run
-	if deploy.hasUsableSystemd; then deploy.enableAndRefreshService nats-server.service; fi
+	if deploy.hasUsableSystemd; then
+		deploy.infrastructure.retireNatsPipes || return 1
+		deploy.enableAndRefreshService nats-server.service || return 1
+	fi
 	deploy.postfix.deploy 1
 	deploy.normalizeEtcPermissions /etc
 

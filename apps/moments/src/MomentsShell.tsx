@@ -50,6 +50,8 @@ const settingsRoutes: Record<string, SettingsView> = {
   "/settings/appearance": "appearance",
   "/settings/gallery": "gallery",
   "/settings/feature-flags": "feature-flags",
+  "/settings/auxiliary-services": "auxiliary-services",
+  "/settings/ai": "ai",
 };
 
 /** Provides the authenticated header, live gallery views, and shared settings. */
@@ -86,6 +88,10 @@ export const MomentsShell = ({
   const avatar = useProfileAvatar();
   const isAdministrator = me.roles.some((role) =>
     ["admin", "sudo"].includes(role.trim().toLowerCase()),
+  );
+
+  const visibleSettings = Object.entries(settingsRoutes).filter(
+    ([, tab]) => isAdministrator || (tab !== "auxiliary-services" && tab !== "ai"),
   );
 
   useEffect(() => {
@@ -233,13 +239,14 @@ export const MomentsShell = ({
           />
           <Route path="/friends" element={<FriendsPage />} />
           <Route path="/settings/friends" element={<Navigate to="/friends" replace />} />
-          {["profile", "security", "appearance", "gallery", "feature-flags"].map((tab) => (
+          {visibleSettings.map(([path, tab]) => (
             <Route
               key={tab}
-              path={`/settings/${tab}`}
+              path={path}
               element={
                 <Settings
                   view={settingsView}
+                  isAdministrator={isAdministrator}
                   onViewChange={(value) => navigate(`/settings/${value}`)}
                   username={me.user.login}
                   avatarUrl={avatar}

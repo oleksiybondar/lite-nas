@@ -93,6 +93,31 @@ if [ ! -f "$kill_helper_source" ]; then
 fi
 install -D -o root -g root -m 0755 "$kill_helper_source" "$kill_helper_target"
 
+for settings in zfs-arc zram; do
+	case "$settings" in
+	zfs-arc) env_target="$target_dir/lite-nas/zfs/arc.env" ;;
+	zram) env_target="$target_dir/lite-nas/zram.env" ;;
+	esac
+	if [ ! -e "$env_target" ] && [ ! -L "$env_target" ]; then
+		install -D -o root -g root -m 0644 "$SCRIPT_DIR/config/$settings.env" "$env_target"
+	fi
+done
+
+# Upgrade the original zram defaults while preserving operator edits.
+zram_env_target="$target_dir/lite-nas/zram.env"
+if [ -f "$zram_env_target" ] && [ ! -L "$zram_env_target" ] && cmp -s "$zram_env_target" - <<'EOF'; then
+# Logical swap capacity in MiB. Changes take effect on reboot.
+ZRAM_SIZE_MIB=3072
+EOF
+	install -D -o root -g root -m 0644 "$SCRIPT_DIR/config/zram.env" "$zram_env_target"
+fi
+
+if [ "$target_dir" = /etc ]; then
+	for helper in set-zfs-arc-limits.sh set-zram-limits.sh; do
+		install -D -o root -g root -m 0755 "$SCRIPT_DIR/helpers/$helper" "/usr/libexec/lite-nas/$helper"
+	done
+fi
+
 validate_sudoers_drop_ins() {
 	local sudoers_dir="$1"
 	local validated_any=0
@@ -317,6 +342,13 @@ for config_entry in "${config_entries[@]}"; do
 	fi
 	cp -a "$config_entry" "$target_dir/"
 done
+for unit in lite-nas-auth.service lite-nas-users-manager.service lite-nas-zfs-manager.service; do
+	if [ -f "$source_dir/systemd/system/$unit" ] &&
+		grep -Fq '@LITE_NAS_IMAGE_TAG@' "$source_dir/systemd/system/$unit"; then
+		image_tag="$(packageVersion.serviceImageTag)"
+		sed -i "s/@LITE_NAS_IMAGE_TAG@/$image_tag/g" "$target_dir/systemd/system/$unit"
+	fi
+done
 for original_config in "$service_configs_saved/"*.conf; do
 	[ -f "$original_config" ] || continue
 	config_name="${original_config##*/}"
@@ -377,7 +409,26 @@ reconcile_backup_selections "$target_dir/lite-nas/backup.d/systemd.conf" \
 	"$source_dir/lite-nas/backup.d/systemd.conf" \
 	/etc/systemd/system/lite-nas-log-analysis.socket \
 	/etc/systemd/system/lite-nas-systemd-unit-file-control.socket \
-	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service
+	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service \
+	/etc/systemd/system/lite-nas-nats@.service
+nats_spec="$target_dir/lite-nas/backup.d/nats-server.conf"
+reconcile_backup_selections "$nats_spec" \
+	"$source_dir/lite-nas/backup.d/nats-server.conf" \
+	/etc/nats-server/pipes
+if [ -f "$nats_spec" ]; then
+	sed -E -i '/^[[:space:]]*restart_units[[:space:]]*=/ {
+		:retire_nats
+		s/(=[[:space:]]*)lite-nas-nats@(operational|security|ai)\.service[[:space:]]*(,[[:space:]]*|$)/\1/
+		s/,[[:space:]]*lite-nas-nats@(operational|security|ai)\.service[[:space:]]*(,|$)/\2/
+		t retire_nats
+	}' "$nats_spec"
+fi
+reconcile_backup_selections "$target_dir/lite-nas/backup.d/docker-runtime.conf" \
+	"$source_dir/lite-nas/backup.d/docker-runtime.conf"
+for tunnel_service in cloudflared-container tailscale-container; do
+	reconcile_backup_selections "$target_dir/lite-nas/backup.d/$tunnel_service.conf" \
+		"$source_dir/lite-nas/backup.d/$tunnel_service.conf"
+done
 reconcile_backup_selections "$target_dir/lite-nas/backup.d/services-manager.conf" \
 	"$source_dir/lite-nas/backup.d/services-manager.conf" \
 	/etc/apparmor.d/lite-nas-systemd-unit-file-control \
