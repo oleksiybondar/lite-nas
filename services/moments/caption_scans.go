@@ -93,7 +93,7 @@ func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user stri
 	_, _ = m.store.db.Exec(`UPDATE media_scan_jobs SET status='RUNNING',error_summary=NULL WHERE id=?`, job.ID)
 	worker := startCaptionWorker(ctx, m.places)
 	if worker == nil {
-		m.finish(job.ID, "FAILED", "BLIP caption worker unavailable")
+		m.finish(job.ID, "FAILED", "caption worker unavailable")
 		return
 	}
 	succeeded, failed, processed := 0, 0, 0
@@ -163,7 +163,7 @@ func (m *scanManager) runCaptionScan(ctx context.Context, job scanJob, user stri
 			return
 		}
 		if worker.failed {
-			finish("PARTIAL", "BLIP caption worker stopped; previous captions retained")
+			finish("PARTIAL", "caption worker stopped; previous captions retained")
 			return
 		}
 	}

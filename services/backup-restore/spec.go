@@ -154,12 +154,12 @@ func packageManagedLink(path, target string) bool {
 			target == "/usr/lib/linux-sound-base/noOSS.modprobe.conf")
 }
 
-// postfixRuntimeEndpoint identifies sockets and FIFOs recreated by the Postfix daemon.
-func postfixRuntimeEndpoint(path string, mode fs.FileMode) bool {
-	if mode&(fs.ModeSocket|fs.ModeNamedPipe) == 0 {
-		return false
+// daemonRuntimeEndpoint identifies endpoints that Samba and Postfix recreate at runtime.
+func daemonRuntimeEndpoint(path string, mode fs.FileMode) bool {
+	if mode&fs.ModeSocket != 0 && strings.HasPrefix(path, "/var/lib/samba/lock/msg.sock/") {
+		return true
 	}
-	return strings.HasPrefix(path, "/var/spool/postfix/")
+	return mode&(fs.ModeSocket|fs.ModeNamedPipe) != 0 && strings.HasPrefix(path, "/var/spool/postfix/")
 }
 
 // validApplication accepts a single safe filename and NATS argument component.

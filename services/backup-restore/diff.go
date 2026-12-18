@@ -89,7 +89,7 @@ func (store Store) Diff(spec Spec, version string) ([]Difference, error) {
 					return err
 				}
 			}
-			if !present[path] && !postfixRuntimeEndpoint(path, entry.Type()) {
+			if !present[path] && !daemonRuntimeEndpoint(path, entry.Type()) {
 				differences = append(differences, Difference{Path: path, Status: "live-only"})
 			}
 			return nil

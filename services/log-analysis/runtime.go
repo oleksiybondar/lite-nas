@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -50,10 +49,6 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	senders, err := resolveSenderUIDs(cfg.SenderUsers)
-	if err != nil {
-		return err
-	}
 	infra, err := modules.NewCoreClientAuthInfra(sharedcontracts.ServiceLogAnalysis, cfg.Logging, cfg.Messaging, cfg.Auth, 5*time.Minute)
 	if err != nil {
 		return err
@@ -81,18 +76,10 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, err := activatedDatagramSocket()
-	if err != nil {
-		return err
-	}
 	// The receiver is the only producer; the runtime closes records after it stops.
 	records := make(chan logRecord, 64)
-	receiver, err := newRsyslogReceiver(conn, spec.Sources, senders, records, infra.Logger)
+	receiver, err := configuredRsyslogReceiver(spec.Sources, cfg.SenderUsers, records, infra.Logger)
 	if err != nil {
-		_ = conn.Close()
-		if socketPath := os.Getenv("LITE_NAS_LOG_ANALYSIS_SOCKET_PATH"); socketPath != "" {
-			_ = os.Remove(socketPath)
-		}
 		return err
 	}
 	firewallAttempts := make(chan networksecuritycontract.FirewallAttempt, 64)

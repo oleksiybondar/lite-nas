@@ -7,12 +7,12 @@ Requires=system-lite_nas_moments_models-captions.slice
 After=system-lite_nas_moments_models-captions.slice
 
 [Service]
-MemorySwapMax=0
+MemorySwapMax=2G
 Type=simple
 User=root
 EnvironmentFile=/etc/lite-nas/moments-captions.env
 ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
-# Config and transport trust/identity are read-only. The BLIP weights are
+# Config and transport trust/identity are read-only. The SmolVLM weights are
 # mounted read-only; media bytes arrive through File Service rather than a
 # host media mount. Only this worker's host log file is writable besides any
 # model state; attached Docker reports process output and exit.
@@ -22,20 +22,21 @@ ExecStart=/usr/bin/docker run \
     --cgroup-parent=system-lite_nas_moments_models-captions.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
-    --network host \
+    --network lite-nas-moments \
     --userns host \
     --read-only \
     --cap-drop=ALL \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-moments-captions \
     --pids-limit=64 \
-    --memory=330m \
+    --memory=128m \
+    --memory-swap=2176m \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
     --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-moments-captions:/etc/lite-nas/certificates/transport/lite-nas-moments-captions:ro \
-    --volume /usr/local/lib/lite-nas/moments/blip-model:/usr/local/lib/lite-nas/moments/blip-model:ro \
+    --volume /usr/local/lib/lite-nas/moments/smolvlm-model:/usr/local/lib/lite-nas/moments/smolvlm-model:ro \
     --volume /var/log/lite-nas/moments-captions.log:/var/log/lite-nas/moments-captions.log:rw \
     ${MODEL_IMAGE} captions
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments-captions

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"lite-nas/shared/browserauth"
+	contract "lite-nas/shared/contracts/moments"
 	"lite-nas/shared/roleauth"
 )
 
@@ -47,7 +49,7 @@ type aiModelsInput struct {
 type aiModelReloadInput struct {
 	Authorization string `header:"Authorization"`
 	AccessToken   string `cookie:"lite-nas-at"`
-	ModelID       string `path:"modelId" minLength:"1" maxLength:"32" pattern:"^(blip|embedding)$"`
+	ModelID       string `path:"modelId" minLength:"1" maxLength:"32" pattern:"^(caption|embedding)$"`
 	Body          struct{}
 }
 
@@ -71,6 +73,61 @@ type aiModelUpgradeInput struct {
 }
 
 type aiModelUpgradeOutput = aiModelReloadOutput
+
+// aiModelUnloadInput restricts administrator unloads to the three model identities.
+type aiModelUnloadInput struct {
+	Authorization string `header:"Authorization"`
+	AccessToken   string `cookie:"lite-nas-at"`
+	ModelID       string `path:"modelId" enum:"caption,embedding,translate"`
+	Body          struct{}
+}
+
+// aiModelUnloadOutput acknowledges memory release without loading the model for status.
+type aiModelUnloadOutput struct {
+	Body contract.ModelUnloadResponse
+}
+
+// unload frees one model without changing its service or automatic eviction policy.
+func (c aiModelsController) unload(ctx context.Context, input *aiModelUnloadInput) (*aiModelUnloadOutput, error) {
+	if err := c.authorize(&aiModelsInput{Authorization: input.Authorization, AccessToken: input.AccessToken}); err != nil {
+		return nil, err
+	}
+	if err := c.places.unloadModel(ctx, input.ModelID); err != nil {
+		return nil, huma.Error503ServiceUnavailable("model offload failed")
+	}
+	return &aiModelUnloadOutput{Body: contract.ModelUnloadResponse{Unloaded: true}}, nil
+}
+
+// unloadModel waits for a worker's serialized inference and requires a release acknowledgment.
+func (places *cityIndex) unloadModel(ctx context.Context, id string) error {
+	worker := ""
+	switch id {
+	case "caption":
+		worker = "captions"
+	case "embedding":
+		worker = "vectors"
+	case "translate":
+		worker = "translate"
+	default:
+		return errors.New("unknown model")
+	}
+	if places == nil || places.messaging == nil {
+		err := errors.New("model offload requires a model service")
+		slog.Error("Moments model offload failed", "worker", worker, "error", err)
+		return err
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
+	defer cancel()
+	var response contract.ModelUnloadResponse
+	err := places.messaging.Request(requestCtx, "moments."+worker+".rpc.unload", struct{}{}, &response)
+	if err == nil && !response.Unloaded {
+		err = errors.New("worker did not acknowledge model unload")
+	}
+	if err != nil {
+		slog.Error("Moments model offload failed", "worker", worker, "error", err)
+	}
+	return err
+}
 
 // authorize requires a verified administrator role for model controls.
 func (c aiModelsController) authorize(input *aiModelsInput) error {
@@ -132,9 +189,9 @@ func (places *cityIndex) modelStatuses(ctx context.Context) []aiModelStatus {
 	defer places.modelMu.Unlock()
 	if places.messaging != nil {
 		return []aiModelStatus{
-			places.remoteModelStatus(ctx, "blip", "BLIP image captions", "moments.captions.rpc.status", places.captionScript != "" && places.permitsModel("CAPTION"), ""),
+			places.remoteModelStatus(ctx, "caption", "SmolVLM image captions", "moments.captions.rpc.status", places.captionScript != "" && places.permitsModel("CAPTION"), ""),
 			places.remoteModelStatus(ctx, "embedding", "Text embeddings", "moments.vectors.rpc.status", places.embeddingScript != "" && places.permitsModel("VECTOR"), places.embeddingModel),
-			places.remoteModelStatus(ctx, "translate", "OPUS translations", "moments.translate.rpc.status", places.permitsModel("TRANSLATION"), "opus-mt"),
+			places.remoteModelStatus(ctx, "translate", "OPUS translations", "moments.translate.rpc.status", places.permitsModel("TRANSLATION"), "opus-mt-onnx"),
 		}
 	}
 	return []aiModelStatus{places.captionStatus(), places.embeddingStatus()}
@@ -212,10 +269,10 @@ func (places *cityIndex) upgradeModel(ctx context.Context, id string) (aiModelSt
 	return status, nil
 }
 
-// captionStatus reports BLIP's process, configured state, and pinned revision.
+// captionStatus reports the caption worker's process, configured state, and pinned revision.
 func (places *cityIndex) captionStatus() aiModelStatus {
-	status := aiModelStatus{ID: "blip", Name: "BLIP image captions", Configured: places.captionScript != "" && places.permitsModel("CAPTION"), ReloadSupported: places.captionScript != "" && places.permitsModel("CAPTION")}
-	status.Version = markerRevision("/usr/local/lib/lite-nas/moments/blip-model/.lite-nas-revision")
+	status := aiModelStatus{ID: "caption", Name: "SmolVLM image captions", Configured: places.captionScript != "" && places.permitsModel("CAPTION"), ReloadSupported: places.captionScript != "" && places.permitsModel("CAPTION")}
+	status.Version = markerRevision("/usr/local/lib/lite-nas/moments/smolvlm-model/.lite-nas-revision")
 	if places.captionWorker != nil && !places.captionWorker.failed && processIsAlive(places.captionWorker.command) {
 		status.Processes = 1
 	}
@@ -290,10 +347,10 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 		var name, variant string
 		var configured bool
 		switch id {
-		case "blip":
+		case "caption":
 			places.captionMu.Lock()
 			defer places.captionMu.Unlock()
-			subject, name, configured = "moments.captions.rpc.reload", "BLIP image captions", places.captionScript != "" && places.permitsModel("CAPTION")
+			subject, name, configured = "moments.captions.rpc.reload", "SmolVLM image captions", places.captionScript != "" && places.permitsModel("CAPTION")
 		case "embedding":
 			places.embeddingMu.Lock()
 			defer places.embeddingMu.Unlock()
@@ -316,12 +373,12 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 			return status, err
 		}
 		statusSubject := "moments.vectors.rpc.status"
-		if id == "blip" {
+		if id == "caption" {
 			statusSubject = "moments.captions.rpc.status"
 		}
 		return places.remoteModelStatus(ctx, id, name, statusSubject, true, variant), nil
 	}
-	if id == "blip" {
+	if id == "caption" {
 		places.captionMu.Lock()
 		defer places.captionMu.Unlock()
 	} else {
@@ -334,9 +391,9 @@ func (places *cityIndex) reloadModel(ctx context.Context, id string) (aiModelSta
 		ctx = places.modelContext
 	}
 	switch id {
-	case "blip":
+	case "caption":
 		if places.captionScript == "" {
-			return aiModelStatus{}, errors.New("BLIP worker is disabled")
+			return aiModelStatus{}, errors.New("caption worker is disabled")
 		}
 		if places.captionWorker != nil {
 			places.captionWorker.close()

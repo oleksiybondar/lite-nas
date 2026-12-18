@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,12 @@ import (
 )
 
 const mediaProcessorUnit = "lite-nas-moments-media-processor.service"
+
+// modelPolicySettings defines the persisted default-on policies independently of service modes.
+var modelPolicySettings = []struct{ name, description string }{
+	{contract.ModelOffloadSetting, "Unload AI models after 30 minutes of inactivity"},
+	{contract.SingleBackgroundModelSetting, "Use a single background model and unload before switching workers"},
+}
 
 var auxiliarySettings = []struct{ name, unit, description, rpcModule string }{
 	{"ai.captions", "lite-nas-moments-captions.service", "Generate image captions", "captions"},
@@ -47,6 +54,12 @@ func createSettings(db *sql.DB) error {
 			return err
 		}
 	}
+	for _, policy := range modelPolicySettings {
+		if _, err := tx.Exec(`INSERT INTO settings (name, value, description) VALUES (?, 'true', ?)
+			ON CONFLICT(name) DO NOTHING`, policy.name, policy.description); err != nil {
+			return err
+		}
+	}
 	// An upgrade leaves previously disabled models disabled and retires remote credentials.
 	_, err = tx.Exec(`UPDATE settings SET value='disabled' WHERE value='remote';
 		DROP TABLE IF EXISTS remote_ai_settings`)
@@ -57,13 +70,15 @@ func createSettings(db *sql.DB) error {
 }
 
 type applicationSettings struct {
-	db       *sql.DB
-	client   messaging.Client
-	verifier authtoken.Verifier
-	log      logger.Logger
-	changes  sync.Mutex
-	modes    sync.Map
-	pending  map[string]string
+	db     *sql.DB
+	client messaging.Client
+	// modelClient reaches the model workers over the auxiliary NATS connection.
+	modelClient messaging.Client
+	verifier    authtoken.Verifier
+	log         logger.Logger
+	changes     sync.Mutex
+	modes       sync.Map
+	pending     map[string]string
 }
 
 func newApplicationSettings(ctx context.Context, db *sql.DB, client messaging.Client, verifier authtoken.Verifier, log logger.Logger) (*applicationSettings, error) {
@@ -76,7 +91,49 @@ func newApplicationSettings(ctx context.Context, db *sql.DB, client messaging.Cl
 		settings.modes.Store(setting.name, value)
 		settings.pending[setting.unit] = auxiliaryServiceAction(value)
 	}
+	for _, policy := range modelPolicySettings {
+		var value string
+		if err := db.QueryRowContext(ctx, `SELECT value FROM settings WHERE name=?`, policy.name).Scan(&value); err != nil {
+			return nil, err
+		}
+		if value != "true" && value != "false" {
+			return nil, fmt.Errorf("invalid saved model policy %s", policy.name)
+		}
+		settings.modes.Store(policy.name, value)
+	}
+	settings.modelClient = client
 	return settings, nil
+}
+
+// offloadPolicy reads the startup-safe saved policy without waiting for service actions.
+func (s *applicationSettings) offloadPolicy() contract.ModelOffloadPolicy {
+	value, _ := s.modes.Load(contract.ModelOffloadSetting)
+	return contract.ModelOffloadPolicy{Enabled: value == "true"}
+}
+
+// syncOffload applies the saved policy to enabled workers and retries failures on reconciliation.
+func (s *applicationSettings) syncOffload(ctx context.Context) error {
+	policy := s.offloadPolicy()
+	var failures []error
+	for _, service := range auxiliarySettings[:3] {
+		if !s.local(service.name) {
+			continue
+		}
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		var reply struct {
+			Enabled *bool `json:"enabled"`
+		}
+		err := s.modelClient.Request(requestCtx, "moments."+service.rpcModule+".rpc.offload", policy, &reply)
+		cancel()
+		if err == nil && (reply.Enabled == nil || *reply.Enabled != policy.Enabled) {
+			err = errors.New("model worker did not acknowledge offload policy")
+		}
+		if err != nil {
+			s.log.Error("Moments model offload policy failed", "model", service.rpcModule, "error", err)
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func auxiliaryServiceAction(value string) string {
@@ -120,6 +177,7 @@ func (s *applicationSettings) reconcile(ctx context.Context) {
 				}
 				_ = s.apply(ctx, unit, action)
 			}
+			_ = s.syncOffload(ctx)
 			s.changes.Unlock()
 			select {
 			case <-ctx.Done():
@@ -174,6 +232,11 @@ func (s *applicationSettings) list(ctx context.Context) ([]contract.Setting, err
 }
 
 func (s *applicationSettings) update(ctx context.Context, request contract.SettingsUpdateRequest) (contract.Setting, error) {
+	for _, policy := range modelPolicySettings {
+		if request.Name == policy.name {
+			return s.updateModelPolicy(ctx, request.Name, request.Value, policy.description)
+		}
+	}
 	if request.Value != "disabled" && request.Value != "local" {
 		return contract.Setting{}, huma.Error422UnprocessableEntity("service setting must be enabled or disabled")
 	}
@@ -199,8 +262,41 @@ func (s *applicationSettings) update(ctx context.Context, request contract.Setti
 	return contract.Setting{}, huma.Error422UnprocessableEntity("unknown auxiliary service setting")
 }
 
+// updateModelPolicy persists an administrator policy before applying runtime changes.
+func (s *applicationSettings) updateModelPolicy(ctx context.Context, name, value, description string) (contract.Setting, error) {
+	if value != "true" && value != "false" {
+		return contract.Setting{}, huma.Error422UnprocessableEntity("model policy must be true or false")
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	item := contract.Setting{
+		Name: name, Value: value, Description: description,
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE settings SET value=? WHERE name=?`, value, item.Name); err != nil {
+		s.log.Error("Moments offload setting update failed", "error", err)
+		return contract.Setting{}, huma.Error500InternalServerError("setting update failed")
+	}
+	s.modes.Store(item.Name, value)
+	if name == contract.ModelOffloadSetting {
+		if err := s.syncOffload(ctx); err != nil {
+			return item, huma.Error503ServiceUnavailable("setting saved; model policy will be retried")
+		}
+	}
+	return item, nil
+}
+
 func (s *applicationSettings) registerRPC(server messaging.Server) error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
+	if err := server.RegisterRPC(contract.ModelOffloadGetRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		var request struct{}
+		if err := decodeMomentsRPC(envelope, &request, validate); err != nil {
+			s.log.Error("Moments offload policy request rejected", "error", err)
+			return nil, err
+		}
+		return s.offloadPolicy(), nil
+	}); err != nil {
+		return err
+	}
 	if err := server.RegisterRPC(contract.SettingsGetRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		var request contract.SettingsGetRequest
 		if err := decodeMomentsRPC(envelope, &request, validate); err != nil {
@@ -227,9 +323,9 @@ func (s *applicationSettings) registerRPC(server messaging.Server) error {
 
 type settingsHTTPUpdateInput struct {
 	GalleryAuth
-	Name string `path:"name" enum:"ai.captions,ai.vectors,ai.translate,media.processor"`
+	Name string `path:"name" enum:"ai.captions,ai.vectors,ai.translate,ai.offload,ai.singleBackgroundModel,media.processor"`
 	Body struct {
-		Value string `json:"value" enum:"disabled,local"`
+		Value string `json:"value" enum:"disabled,local,true,false"`
 	}
 }
 

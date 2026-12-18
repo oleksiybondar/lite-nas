@@ -1,0 +1,13 @@
+[Unit]
+Description=LiteNAS USB Manager host command socket
+AssertSecurity=apparmor
+
+[Socket]
+ListenStream=/run/lite-nas-usb-manager/command.sock
+Accept=yes
+SocketUser=root
+SocketGroup=lite-nas-usb-manager
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+MaxConnections=1

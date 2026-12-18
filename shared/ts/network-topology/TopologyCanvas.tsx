@@ -73,22 +73,23 @@ function Wire({
   link,
   nodes,
   focused,
+  color,
 }: {
   link: GraphLink;
   nodes: Map<string, GraphNode>;
   focused: boolean;
+  color: string;
 }): ReactElement | null {
-  const { palette } = useTheme();
   const shape = wireGeometry(link, nodes);
   if (!shape) return null;
   const { points, a, b } = shape;
   const [labelX, labelY] = link.labelAt ?? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 7];
   return (
-    <g data-source={link.from} data-target={link.to}>
+    <g data-source={link.from} data-target={link.to} data-network={link.network}>
       <polyline
         points={points.map((point) => point.join(",")).join(" ")}
         fill="none"
-        stroke={focused ? palette.primary.main : palette.text.secondary}
+        stroke={color}
         strokeDasharray={link.kind === "host-resource" ? "5 4" : undefined}
         strokeWidth={focused ? 3 : 1.6}
         strokeLinejoin="round"
@@ -199,6 +200,17 @@ function Captions({ captions }: { captions: TopologyGraph["captions"] }): ReactE
   );
 }
 
+/** Assigns distinct theme-appropriate colors in stable network-ID order. */
+function networkColors(links: GraphLink[], mode: "light" | "dark"): Map<string, string> {
+  const ids = [...new Set(links.flatMap(({ network }) => (network ? [network] : [])))].sort();
+  return new Map(
+    ids.map((id, index) => [
+      id,
+      `hsl(${(index * 360) / ids.length}, 75%, ${mode === "dark" ? 70 : 28}%)`,
+    ]),
+  );
+}
+
 /** Draws the same SVG used for export, with a connection highlight on selection. */
 export function TopologyCanvas({
   graph,
@@ -212,6 +224,7 @@ export function TopologyCanvas({
   const { palette, typography } = useTheme();
   const [selected, setSelected] = useState<string>();
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const colors = networkColors(graph.links, palette.mode);
   return (
     <svg
       ref={diagram}
@@ -231,14 +244,21 @@ export function TopologyCanvas({
     >
       <title>{title}</title>
       <rect width="100%" height="100%" fill={palette.background.default} />
-      {graph.links.map((link) => (
-        <Wire
-          key={`${link.from}:${link.to}`}
-          link={link}
-          nodes={nodes}
-          focused={link.from === selected || link.to === selected}
-        />
-      ))}
+      {graph.links.map((link) => {
+        const focused = link.from === selected || link.to === selected;
+        return (
+          <Wire
+            key={`${link.from}:${link.to}`}
+            link={link}
+            nodes={nodes}
+            focused={focused}
+            color={
+              colors.get(link.network ?? "") ??
+              (focused ? palette.primary.main : palette.text.secondary)
+            }
+          />
+        );
+      })}
       <Captions captions={graph.captions} />
       {graph.nodes.map((node) => (
         <Node

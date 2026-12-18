@@ -1,4 +1,4 @@
-// Command file-service serves authenticated file operations on a loopback HTTP port.
+// Command file-service serves authenticated file operations through a private HTTP listener.
 package main
 
 import (

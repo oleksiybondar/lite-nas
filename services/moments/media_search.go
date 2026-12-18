@@ -211,7 +211,7 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 	return nil
 }
 
-// localizedCaption chooses a current model translation or keeps the English BLIP caption.
+// localizedCaption chooses a current model translation or keeps the English caption.
 func (c galleryController) localizedCaption(ctx context.Context, path, original, language string) (string, error) {
 	var value, hash string
 	err := c.store.db.QueryRowContext(ctx, `SELECT caption,source_hash FROM media_caption_translations WHERE path=? AND language=?`, path, language).Scan(&value, &hash)

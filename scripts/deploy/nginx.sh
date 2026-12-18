@@ -136,7 +136,7 @@ deploy.nginx.validateConfig() {
 	deploy.nginx.ensureCertificateAssets
 	deploy.nginx.grantCertificateACLs || return 1
 	log.pushTask "Validating nginx configuration"
-	docker run --rm --network host --userns host --read-only \
+	docker run --rm --network none --sysctl=net.ipv4.ip_nonlocal_bind=1 --userns host --read-only \
 		--cap-drop=ALL --cap-add=NET_BIND_SERVICE --cap-add=SETUID --cap-add=SETGID \
 		--security-opt=no-new-privileges --user=0:0 --entrypoint=/usr/bin/setpriv \
 		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
@@ -159,7 +159,11 @@ deploy.nginx.enableAndStart() {
 		systemctl enable "$LITE_NAS_NGINX_SERVICE_NAME.service"
 
 		if systemctl is-active --quiet "$LITE_NAS_NGINX_SERVICE_NAME.service"; then
-			systemctl reload "$LITE_NAS_NGINX_SERVICE_NAME.service"
+			if [ "$(docker inspect --format '{{if and (index .NetworkSettings.Networks "cloudflared-docker") (index .NetworkSettings.Networks "tailscale-docker")}}direct{{end}}' lite-nas-nginx)" != direct ]; then
+				systemctl restart "$LITE_NAS_NGINX_SERVICE_NAME.service"
+			else
+				systemctl reload "$LITE_NAS_NGINX_SERVICE_NAME.service"
+			fi
 			return 0
 		fi
 

@@ -47,7 +47,8 @@ func runServer(ctx context.Context, protocol string) (result error) {
 	var daemon *exec.Cmd
 	switch protocol {
 	case "samba":
-		daemon = exec.Command("/usr/sbin/smbd", "--foreground", "--no-process-group", "--debug-stdout", "--configfile=/etc/samba/smb.conf")
+		daemon = exec.Command("/usr/sbin/smbd", "--foreground", "--no-process-group", "--debug-stdout", "--configfile=/etc/samba/smb.conf",
+			"--option=interfaces=share0", "--option=bind interfaces only=yes", "--option=smb ports=445")
 	case "nfs":
 		daemon = exec.Command("/usr/bin/ganesha.nfsd", "-F", "-L", "STDERR", "-f", "/etc/ganesha/ganesha.conf")
 		daemon.Env = append(os.Environ(), "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/ganesha/management.sock")

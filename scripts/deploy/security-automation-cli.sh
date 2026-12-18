@@ -36,7 +36,8 @@ deploy.securityAutomationCLI.deploy() {
 	fi
 	ln -sfn "$target" /usr/bin/security-automation-cli
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas
-	deploy.installMergedConfig "$config_source" /etc/lite-nas/security-automation-cli.conf "$user" "$group"
+	deploy.installMergedConfig "$config_source" /etc/lite-nas/security-automation-cli.conf "$user" "$group" || return 1
+	deploy.migrateCLINatsConfig /etc/lite-nas/security-automation-cli.conf || return 1
 	install -d -m 0751 -o root -g lite-nas /var/log/lite-nas
 	if [ ! -f /var/log/lite-nas/security-automation-cli.log ]; then
 		install -m 0660 -o root -g "$group" /dev/null /var/log/lite-nas/security-automation-cli.log

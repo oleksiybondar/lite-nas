@@ -276,6 +276,24 @@ deploy.systemdManagementServices.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
 	deploy.installMergedConfig "$config_source" "/etc/lite-nas/$name.conf" "$user" lite-nas || return 1
+	case "$name" in
+	session-manager)
+		local prior_nats_url=tls://127.0.0.1:4222
+		if grep -Fxq 'url=tls://lite-nas-nats-operational:4222' "/etc/lite-nas/$name.conf"; then
+			prior_nats_url=tls://lite-nas-nats-operational:4222
+		fi
+		deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$name.conf" messaging url \
+			tls://lite-nas-nats-security:4222 "$prior_nats_url" || return 1
+		;;
+	mount-monitor | system-service-monitor | service-watchdog)
+		deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$name.conf" messaging url \
+			tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
+		;;
+	service-metrics | services-manager)
+		deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$name.conf" messaging url \
+			tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
+		;;
+	esac
 	if [ "$name" = "service-watchdog" ] || [ "$name" = "services-manager" ]; then
 		deploy.systemdManagementServices.initializeWatchdogPolicy || return 1
 	fi

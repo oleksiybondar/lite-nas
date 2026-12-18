@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.title="LiteNAS Moments vectors" \
     org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
     org.lite-nas.origin="lite-nas"
 
-COPY embed_text.py install_embedding_model.py install_e5_model.py model_nats_service.py ai_input.py smoke_embedding_model.py upgrade_embedding_model.py /opt/lite-nas/
+COPY embed_text.py install_embedding_model.py install_e5_model.py model_nats_service.py model_runtime.py ai_input.py smoke_embedding_model.py upgrade_embedding_model.py /opt/lite-nas/
 
 USER 0:0
 RUN sed -i 's/^moments-model:/lite-nas-moments-vectors:/' /etc/passwd /etc/group

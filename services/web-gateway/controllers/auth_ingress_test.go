@@ -17,3 +17,24 @@ func TestLoopbackListenerCannotSupplyDirectClientIP(t *testing.T) {
 		t.Fatalf("loopback listener client IP = %q", got)
 	}
 }
+
+// TestPhysicalRelaySuppliesClientIP verifies the trusted Nginx listener's ingress evidence.
+func TestPhysicalRelaySuppliesClientIP(t *testing.T) {
+	if got := verifiedDirectClientIP("physical-https", "192.0.2.100", "172.30.82.2"); got != "192.0.2.100" {
+		t.Fatalf("physical HTTPS client IP = %q", got)
+	}
+}
+
+// TestPhysicalRelayExcludesTailnetClientIP verifies tailnet traffic stays outside LAN mitigation.
+func TestPhysicalRelayExcludesTailnetClientIP(t *testing.T) {
+	if got := verifiedDirectClientIP("physical-https", "100.64.0.10", "172.30.82.2"); got != "" {
+		t.Fatalf("tailnet client IP = %q", got)
+	}
+}
+
+// TestPhysicalRelayRejectsOtherListeners verifies the relay marker is scoped to Nginx's host bridge address.
+func TestPhysicalRelayRejectsOtherListeners(t *testing.T) {
+	if got := verifiedDirectClientIP("physical-https", "192.0.2.100", "172.30.83.2"); got != "" {
+		t.Fatalf("unexpected client IP from another listener = %q", got)
+	}
+}

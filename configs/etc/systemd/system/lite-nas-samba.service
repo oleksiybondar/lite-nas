@@ -1,15 +1,19 @@
 [Unit]
 Description=LiteNAS SAMBA share container
 AssertSecurity=apparmor
-Requires=docker.service lite-nas-share-sources@samba.service system-lite-nas-samba.slice
-After=docker.service lite-nas-share-sources@samba.service network-online.target system-lite-nas-samba.slice
-Wants=network-online.target lite-nas-samba-manager.service
+Requires=docker.service lite-nas-share-sources@samba.service system-lite-nas-samba.slice lite-nas-share-network.service
+After=docker.service nats-server.service lite-nas-share-sources@samba.service network-online.target system-lite-nas-samba.slice lite-nas-share-network.service
+Wants=network-online.target nats-server.service lite-nas-samba-manager.service
 
 [Service]
 MemorySwapMax=0
 Type=simple
 Slice=system-lite-nas-samba.slice
 EnvironmentFile=/etc/lite-nas/samba-manager.env
+RuntimeDirectory=lite-nas-samba-network
+RuntimeDirectoryMode=0700
+EnvironmentFile=-/run/lite-nas-samba-network/listeners.env
+ExecStartPre=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/share-listeners.sh samba
 ExecStartPre=/usr/bin/docker image inspect ${SHARE_MANAGER_IMAGE}
 # The server starts as root for client UID/GID mapping.
 ExecStart=/usr/bin/docker run \
@@ -20,7 +24,9 @@ ExecStart=/usr/bin/docker run \
     --init \
     --user=0:0 \
     --userns host \
-    --network host \
+    --network=name=lite-nas-operational,mac-address=02:4c:4e:53:01:02 \
+    --network=name=lite-nas-share,ip=172.30.81.2,gw-priority=1,driver-opt=com.docker.network.endpoint.ifname=share0 \
+    $SHARE_PUBLISH_ARGS \
     --read-only \
     --cap-drop=ALL \
     --cap-add=SETUID \
@@ -56,6 +62,7 @@ ExecStart=/usr/bin/docker run \
     --tmpfs /var/cache/samba:rw,nosuid,nodev,size=8m \
     --tmpfs /var/log/samba:rw,nosuid,nodev,size=8m \
     ${SHARE_MANAGER_IMAGE}
+ExecStartPost=+/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/share-listeners.sh samba tailnet-route
 ExecStartPost=/usr/bin/timeout 15s /usr/bin/bash -c 'until /usr/bin/docker exec lite-nas-samba /usr/local/bin/share-container samba ready >/dev/null 2>&1; do /usr/bin/sleep 0.2; done'
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-samba
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-samba

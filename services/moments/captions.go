@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	captionModel = "Salesforce/blip-image-captioning-base"
+	captionModel = "HuggingFaceTB/SmolVLM-256M-Instruct"
 	// Match the Python worker's compressed-image limit before base64 encoding.
-	maxCaptionImageBytes = 64 << 20
+	maxCaptionImageBytes = 100 << 20
 )
 
 // captionWorker keeps one optional local model loaded for a scan or upload.
@@ -66,7 +66,7 @@ func startCaptionWorker(ctx context.Context, places *cityIndex) *captionWorker {
 	return worker
 }
 
-// startCaptionWorkerLocked starts BLIP while the model lifecycle lock is held.
+// startCaptionWorkerLocked starts the caption worker while the model lifecycle lock is held.
 func startCaptionWorkerLocked(ctx context.Context, places *cityIndex) *captionWorker {
 	if places == nil || places.captionScript == "" || !places.permitsModel("CAPTION") {
 		return nil
@@ -93,7 +93,7 @@ func startCaptionWorkerLocked(ctx context.Context, places *cityIndex) *captionWo
 	// Model import and AppArmor failures belong in the service journal.
 	command.Stderr = os.Stderr
 	if err := command.Start(); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "moments: BLIP worker could not start: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "moments: caption worker could not start: %v\n", err)
 		_ = input.Close()
 		return nil
 	}
@@ -103,12 +103,12 @@ func startCaptionWorkerLocked(ctx context.Context, places *cityIndex) *captionWo
 	}
 	line, err := worker.readLine(ctx, 180*time.Second)
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "moments: BLIP worker startup failed: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "moments: caption worker startup failed: %v\n", err)
 		worker.close()
 		return nil
 	}
 	if json.Unmarshal(line, &ready) != nil || !ready.Ready {
-		_, _ = fmt.Fprintln(os.Stderr, "moments: BLIP worker did not report ready")
+		_, _ = fmt.Fprintln(os.Stderr, "moments: caption worker did not report ready")
 		worker.close()
 		return nil
 	}
@@ -209,9 +209,9 @@ func (worker *captionWorker) captionWithRequest(ctx context.Context, files fileS
 	line, err := worker.readLine(ctx, 180*time.Second)
 	if err != nil || len(line) > 4096 {
 		if err != nil {
-			_, _ = fmt.Fprintf(os.Stderr, "moments: BLIP image caption failed: %v\n", err)
+			_, _ = fmt.Fprintf(os.Stderr, "moments: image caption failed: %v\n", err)
 		} else {
-			_, _ = fmt.Fprintln(os.Stderr, "moments: BLIP image caption response exceeded limit")
+			_, _ = fmt.Fprintln(os.Stderr, "moments: image caption response exceeded limit")
 		}
 		worker.failed = true
 		return nil

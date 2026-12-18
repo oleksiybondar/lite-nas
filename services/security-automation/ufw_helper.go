@@ -42,6 +42,14 @@ func physicalIngressInterface(name string) error {
 	if err != nil || iface.Flags&net.FlagLoopback != 0 {
 		return errors.New("ingress interface is unavailable or loopback")
 	}
+	return physicalIngressDevice(name)
+}
+
+// physicalIngressDevice checks the sysfs view, which the container mounts from the host.
+func physicalIngressDevice(name string) error {
+	if !ufwInterfaceName.MatchString(name) || name[0] == '-' {
+		return errors.New("invalid ingress interface name")
+	}
 	devicePath, err := filepath.EvalSymlinks(filepath.Join("/sys/class/net", name, "device"))
 	if err != nil || !physicalDevicePath(devicePath) {
 		return errors.New("ingress interface is not a verified physical device")
@@ -68,6 +76,10 @@ func ufwHelperArguments(operation, incidentID, iface, source, actionName string,
 		return nil, errors.New("invalid ingress interface name")
 	}
 	if operation == "apply" {
+		switch iface {
+		case "br-tailscale", "tailscale0", "br-cloudflared":
+			return nil, errors.New("tunnel ingress is outside automated firewall mitigation")
+		}
 		if err := verifyInterface(iface); err != nil {
 			return nil, err
 		}

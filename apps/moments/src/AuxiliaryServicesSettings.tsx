@@ -78,6 +78,7 @@ export const AuxiliaryServicesSettings = ({
   );
 };
 
+/** Renders a global AI policy or service switch using its setting-specific value contract. */
 const ServiceModeField = ({
   setting: { name, value },
   busy,
@@ -88,17 +89,34 @@ const ServiceModeField = ({
   onChange: (name: ApplicationSetting["name"], value: string) => Promise<void>;
 }): ReactElement => {
   const { getLabel } = useLanguage();
+  const offload = name === "ai.offload" || name === "ai.singleBackgroundModel";
+  const hint = `${name.split(".")[1]}Hint`;
   return (
-    <FormControlLabel
-      label={getLabel(`moments.auxiliary.${name.split(".")[1]}`)}
-      control={
-        <Switch
-          checked={value === "local"}
-          slotProps={{ input: { role: "switch" } }}
-          disabled={busy}
-          onChange={(_, enabled) => void onChange(name, enabled ? "local" : "disabled")}
-        />
-      }
-    />
+    <Stack>
+      <FormControlLabel
+        label={getLabel(`moments.auxiliary.${name.split(".")[1]}`)}
+        control={
+          <Switch
+            checked={value === (offload ? "true" : "local")}
+            slotProps={{
+              input: {
+                role: "switch",
+                "aria-describedby": offload ? `moments-${name}-hint` : undefined,
+              },
+            }}
+            disabled={busy}
+            onChange={(_, enabled) => {
+              const serviceMode = enabled ? "local" : "disabled";
+              void onChange(name, offload ? String(enabled) : serviceMode);
+            }}
+          />
+        }
+      />
+      {offload && (
+        <Typography id={`moments-${name}-hint`} variant="body2" color="text.secondary">
+          {getLabel(`moments.auxiliary.${hint}`)}
+        </Typography>
+      )}
+    </Stack>
   );
 };

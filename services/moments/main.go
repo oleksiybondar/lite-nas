@@ -19,6 +19,7 @@ import (
 	"lite-nas/shared/fileaccess"
 	"lite-nas/shared/fileio"
 	"lite-nas/shared/logger"
+	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
 	"lite-nas/shared/servicetoken"
 
@@ -33,6 +34,7 @@ const configPath = "/etc/lite-nas/moments.conf"
 type serviceConfig struct {
 	HTTP                         sharedconfig.HTTPConfig
 	Messaging                    sharedconfig.MessagingConfig
+	AuxiliaryURL                 string
 	AuthTokens                   sharedconfig.AuthTokenConfig
 	Logging                      sharedconfig.LoggingConfig
 	CookieDomain                 string
@@ -70,7 +72,7 @@ func loadConfig(path string) (serviceConfig, error) {
 	if err != nil {
 		return serviceConfig{}, err
 	}
-	if err := validateListener(httpConfig.Address); err != nil {
+	if err := validateListener(httpConfig.Address, "172.30.83.3:9091"); err != nil {
 		return serviceConfig{}, err
 	}
 	domain := iniFile.Section("http").Key("cookie_domain").String()
@@ -94,16 +96,14 @@ func loadConfig(path string) (serviceConfig, error) {
 	if fileaccess.ValidateHostPath(placeDataPath) != nil {
 		return serviceConfig{}, errors.New("place_data_path must be clean and absolute")
 	}
-	geocoderURL := "https://nominatim.openstreetmap.org/reverse"
-	if storage := iniFile.Section("storage"); storage.HasKey("geocoder_url") {
-		geocoderURL = storage.Key("geocoder_url").String()
+	geocoderURL, err := sharedconfig.LoadGeocoderURL(iniFile)
+	if err != nil {
+		return serviceConfig{}, err
 	}
-	if geocoderURL != "" {
-		geocoder, parseErr := url.Parse(geocoderURL)
-		if parseErr != nil || geocoder.Scheme != "https" || geocoder.Host == "" || geocoder.User != nil || geocoder.RawQuery != "" || geocoder.Fragment != "" {
-			return serviceConfig{}, errors.New("geocoder_url must be an HTTPS endpoint without query or credentials")
-		}
+	if geocoderURL != "" && os.Getenv("LITE_NAS_GEOCODER_RELAY") == "1" {
+		geocoderURL = geocoderRelayURL
 	}
+
 	captionScript := "/usr/share/lite-nas/moments/caption_image.py"
 	if storage := iniFile.Section("storage"); storage.HasKey("caption_script") {
 		captionScript = storage.Key("caption_script").String()
@@ -164,27 +164,38 @@ func loadConfig(path string) (serviceConfig, error) {
 	}
 	parsed, err := url.Parse(fileServiceURL)
 	if err != nil || parsed.Scheme != "http" || parsed.Path != "" || parsed.RawQuery != "" || parsed.User != nil || parsed.Fragment != "" {
-		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
+		return serviceConfig{}, errors.New("file_service_url must be a loopback or the dedicated File Service HTTP origin")
 	}
-	if err := validateListener(parsed.Host); err != nil {
-		return serviceConfig{}, errors.New("file_service_url must be a loopback HTTP origin")
+	if err := validateListener(parsed.Host, "172.30.83.5:8082"); err != nil {
+		return serviceConfig{}, errors.New("file_service_url must be a loopback or the dedicated File Service HTTP origin")
 	}
-	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors, AutomaticTranslations: automaticTranslations, AllowParallelBackgroundTasks: allowParallelTasks}, nil
+	auxiliaryURL := iniFile.Section("messaging").Key("auxiliary_url").String()
+	if auxiliaryURL != "" {
+		endpoint, err := url.Parse(auxiliaryURL)
+		if err != nil || endpoint.Scheme != "tls" || endpoint.Hostname() == "" || endpoint.Port() == "" ||
+			endpoint.User != nil || endpoint.Path != "" || endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return serviceConfig{}, errors.New("auxiliary_url must be a TLS NATS endpoint without credentials")
+		}
+	}
+	return serviceConfig{HTTP: httpConfig, Messaging: authConfig.Messaging, AuxiliaryURL: auxiliaryURL, AuthTokens: authConfig.AuthTokens, Logging: authConfig.Logging, CookieDomain: domain, DatabasePath: databasePath, FileServiceURL: fileServiceURL, ThumbnailDir: thumbnailDir, WorkingDir: workingDir, PlaceDataPath: placeDataPath, GeocoderURL: geocoderURL, CaptionScript: captionScript, EmbeddingScript: embeddingScript, EmbeddingModel: embeddingModel, AutomaticCaptions: automaticCaptions, AutomaticMedia: automaticMedia, AutomaticVectors: automaticVectors, AutomaticTranslations: automaticTranslations, AllowParallelBackgroundTasks: allowParallelTasks}, nil
 }
 
 // validateListener keeps the Moments API behind the local Nginx proxy.
-func validateListener(address string) error {
+func validateListener(address, bridgeAddress string) error {
+	if address == bridgeAddress {
+		return nil
+	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
 	}
 	if host != "127.0.0.1" && host != "::1" {
-		return errors.New("Moments HTTP listener must be loopback")
+		return errors.New("HTTP listener must bind to loopback or its dedicated bridge endpoint")
 	}
 	return nil
 }
 
-// main starts the loopback Moments API and exits on startup or listener errors.
+// main starts the Moments API and exits on startup or listener errors.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -233,7 +244,20 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	places.settings = settings
-	places.messaging = auxiliaryMessaging{Client: infra.Client, settings: settings}
+	auxiliaryClient := infra.Client
+	if cfg.AuxiliaryURL != "" && cfg.AuxiliaryURL != cfg.Messaging.URL {
+		auxiliaryConfig := cfg.Messaging
+		auxiliaryConfig.URL = cfg.AuxiliaryURL
+		auxiliaryConfig.UnixSocket = ""
+		auxiliaryClient, err = messaging.NewClient(auxiliaryConfig, infra.Logger, messaging.NewJSONCodec())
+		if err != nil {
+			return fmt.Errorf("connect to the Moments NATS bridge: %w", err)
+		}
+		defer auxiliaryClient.Close()
+		defer func() { _ = auxiliaryClient.Drain() }()
+	}
+	settings.modelClient = auxiliaryClient
+	places.messaging = auxiliaryMessaging{Client: auxiliaryClient, settings: settings}
 	places.captionScript = cfg.CaptionScript
 	places.embeddingScript = cfg.EmbeddingScript
 	places.embeddingModel = cfg.EmbeddingModel
@@ -387,6 +411,7 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 		huma.Get(modelRoutes, "/api/ai-models", models.list)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/reload", models.reload)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/upgrade", models.upgrade)
+		huma.Post(modelRoutes, "/api/ai-models/{modelId}/unload", models.unload)
 	}
 	if scans != nil {
 		mountQueueHTTPRoutes(api, auth, scans)

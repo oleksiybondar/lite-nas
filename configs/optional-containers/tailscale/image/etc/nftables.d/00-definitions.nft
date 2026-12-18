@@ -1,6 +1,7 @@
 # Network interfaces
 define VPN_IF = "tailscale0"
 define WAN_IF = "eth0"
+define SHARE_IF = "share0"
 
 # Tailscale transport port
 define VPN_PORT = 41641
@@ -10,4 +11,4 @@ define CONTAINER_IP = 172.30.77.2
 define HOST_GATEWAY = 172.30.77.1
 
 # Allowed host application ports
-define ALLOWED_TCP_PORTS = { 22, 443, 445, 2049 }
+define NGINX_IP = 172.30.77.3

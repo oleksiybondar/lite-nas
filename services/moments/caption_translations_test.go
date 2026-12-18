@@ -47,7 +47,7 @@ func mustCaptionTranslationStore(t *testing.T) *galleryStore {
 		`INSERT INTO galleries(id,type,name,description,owner_id,visibility,created_at,updated_at) VALUES('gallery','COLLECTION','Cats','','owner','PUBLIC','now','now')`,
 		`INSERT INTO media_files(path,media_type) VALUES('/cats.jpg','IMAGE')`,
 		`INSERT INTO gallery_media(gallery_id,path,media_type) VALUES('gallery','/cats.jpg','IMAGE')`,
-		`INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES('/cats.jpg','A small cat','a small cat','blip','now')`,
+		`INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES('/cats.jpg','A small cat','a small cat','HuggingFaceTB/SmolVLM-256M-Instruct','now')`,
 	} {
 		if _, err := store.db.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestMediaSearchLocalizesGalleryLinks(t *testing.T) {
 	}
 }
 
-// TestCaptionChangeInvalidatesTranslations expects a fresh BLIP caption to remove stale model text.
+// TestCaptionChangeInvalidatesTranslations expects a fresh caption to remove stale model text.
 func TestCaptionChangeInvalidatesTranslations(t *testing.T) {
 	store := mustCaptionTranslationStore(t)
 	if _, err := store.db.Exec(`UPDATE media_captions SET caption='A larger cat' WHERE path='/cats.jpg'`); err != nil {
@@ -162,7 +162,7 @@ func TestAutomaticPassQueuesNewCaptionTranslation(t *testing.T) {
 	}
 }
 
-// TestTranslationWorkerIncludesNewCaption expects one queued pass to process a new BLIP caption.
+// TestTranslationWorkerIncludesNewCaption expects one queued pass to process a new caption.
 func TestTranslationWorkerIncludesNewCaption(t *testing.T) {
 	store := mustCaptionTranslationStore(t)
 	if _, err := store.db.Exec(`UPDATE media_captions SET caption='A new cat' WHERE path='/cats.jpg'`); err != nil {

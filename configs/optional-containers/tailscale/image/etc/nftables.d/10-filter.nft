@@ -50,11 +50,18 @@ table inet ts_container_filter {
         # Allowed incoming Tailscale application traffic
         iifname $VPN_IF oifname $WAN_IF \
             ip saddr 100.64.0.0/10 \
-            ip daddr $HOST_IP \
+            ip daddr . tcp dport { $HOST_IP . 22, $NGINX_IP . 443 } \
             ct status dnat \
-            tcp dport $ALLOWED_TCP_PORTS \
             ct state new,established \
             counter accept
+
+        iifname $VPN_IF oifname $SHARE_IF ip saddr 100.64.0.0/10 \
+            ct status dnat \
+            ip daddr . tcp dport { 172.30.81.2 . 445, 172.30.81.3 . 2049 } \
+            ct state new,established counter accept
+
+        iifname $SHARE_IF oifname $VPN_IF \
+            ct state established,related counter accept
 
         # Return traffic from host services
         iifname $WAN_IF oifname $VPN_IF \

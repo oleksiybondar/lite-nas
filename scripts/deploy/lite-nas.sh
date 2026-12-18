@@ -139,6 +139,7 @@ deploy.liteNAS.bootstrap() {
 	fi
 
 	deploy.apparmor.deploy 1
+	deploy.infrastructure.webIngress || return 1
 	deploy.infrastructure.nats "${LITE_NAS_NATS_IMAGE_ARCHIVE:-}" "$manage_nats_config"
 	deploy.infrastructure.postfix "${LITE_NAS_POSTFIX_IMAGE_ARCHIVE:-}"
 	deploy.hostContainerCleanup.run

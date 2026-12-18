@@ -52,8 +52,7 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh cloudf
     --cap-drop=ALL \
     --security-opt=no-new-privileges=true \
     --security-opt=apparmor=cloudflared-docker \
-    --network=cloudflared-docker \
-    --ip=172.30.78.2 \
+    --network=name=cloudflared-docker,ip=172.30.78.2,mac-address=02:4c:4e:54:00:02 \
     --dns=193.162.153.164 \
     --dns=194.239.134.83 \
     --dns-opt=ndots:0 \

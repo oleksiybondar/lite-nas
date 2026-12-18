@@ -84,6 +84,10 @@ deploy.securityEmailNotifier.installConfig() {
 	fi
 	install -d -m 0711 -o root -g "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_DIR"
 	deploy.installMergedConfig "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_SOURCE" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_RUNTIME_USER" "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" smtp host \
+		172.30.79.1 127.0.0.1 || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SECURITY_EMAIL_NOTIFIER_CONFIG_TARGET" logging file_path \
 		/var/log/security-email-notifier.log /var/log/lite-nas/security-email-notifier.log || return 1
 }

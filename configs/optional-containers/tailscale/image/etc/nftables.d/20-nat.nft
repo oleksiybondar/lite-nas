@@ -4,12 +4,19 @@ table ip ts_container_nat {
         type nat hook prerouting priority -110;
         policy accept;
 
-        # Forward only explicitly approved services
-        # addressed to this Tailscale node.
+        iifname $VPN_IF ip daddr 100.64.0.0/10 fib daddr type local \
+            tcp dport 445 counter dnat to 172.30.81.2
+        iifname $VPN_IF ip daddr 100.64.0.0/10 fib daddr type local \
+            tcp dport 2049 counter dnat to 172.30.81.3
+
+        iifname $VPN_IF ip daddr 100.64.0.0/10 fib daddr type local \
+            tcp dport 443 counter dnat to $NGINX_IP
+
+        # SSH is the only service forwarded into the host network namespace.
 
         iifname $VPN_IF \
             ip daddr 100.64.0.0/10 fib daddr type local \
-            tcp dport $ALLOWED_TCP_PORTS \
+            tcp dport 22 \
             counter dnat to $HOST_IP
     }
 }

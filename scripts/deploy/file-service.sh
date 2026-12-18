@@ -84,6 +84,8 @@ deploy.fileService.ensureUser() {
 deploy.fileService.installConfig() {
 	deploy.installMergedConfig "$LITE_NAS_FILE_SERVICE_CONFIG_SOURCE" /etc/lite-nas/file-service.conf \
 		"$LITE_NAS_FILE_SERVICE_USER" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/file-service.conf http address 172.30.83.5:8082 127.0.0.1:8082 || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/file-service.conf messaging url tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue /etc/lite-nas/file-service.conf \
 		filesystem host_prefix /mnt/host / || return 1
 	deploy.containerizedGoService.setConfigValue /etc/lite-nas/file-service.conf \

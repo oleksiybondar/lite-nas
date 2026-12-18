@@ -61,7 +61,6 @@ fi
 mkdir -p "$output_dir"
 docker_arch="$package_arch"
 base_image_tag="lite-nas/moments-models-base:1.0.0"
-pytorch_image_tag="lite-nas/moments-models-pytorch:1.0.0"
 go_base_image_tag="lite-nas/lite-nas-base:1.0.0"
 api_image_tag="$(moments.imageTag "$package_version" api)"
 processor_image_tag="$(moments.imageTag "$package_version" media-processor)"
@@ -106,14 +105,6 @@ docker build \
 	--tag "$base_image_tag" \
 	"$LITE_NAS_REPO_ROOT/services/moments"
 
-docker build \
-	--force-rm \
-	--file "$LITE_NAS_REPO_ROOT/docker/moments-models-pytorch/Dockerfile" \
-	--platform "linux/$docker_arch" \
-	--build-arg "LITE_NAS_IMAGE_VERSION=$package_version" \
-	--tag "$pytorch_image_tag" \
-	"$LITE_NAS_REPO_ROOT/services/moments"
-
 for model_service in captions vectors translate; do
 	docker build \
 		--force-rm \
@@ -127,11 +118,11 @@ done
 if [ "${LITE_NAS_DOCKER_SECURITY_SCAN:-0}" = "1" ]; then
 	"$LITE_NAS_REPO_ROOT/scripts/ci/docker-analysis.sh" images \
 		"$go_base_image_tag" "$api_image_tag" "$processor_image_tag" \
-		"$base_image_tag" "$pytorch_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
+		"$base_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 fi
 
 # Keep intermediate base tags local only; the child images retain their layers.
-docker image rm "$go_base_image_tag" "$base_image_tag" "$pytorch_image_tag"
+docker image rm "$go_base_image_tag" "$base_image_tag"
 docker image save --output "$temporary_tar" "$api_image_tag" "$processor_image_tag" \
 	"$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 zstd --quiet --threads=0 --ultra -22 --force -o "$archive_path" "$temporary_tar"

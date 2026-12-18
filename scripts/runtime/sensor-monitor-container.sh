@@ -35,7 +35,7 @@ exec /usr/bin/docker run \
 	--memory=11m \
 	--label org.lite-nas.origin=lite-nas \
 	--log-driver=none \
-	--network host \
+	--network lite-nas-monitoring \
 	--userns host \
 	--read-only \
 	--cap-drop=ALL \

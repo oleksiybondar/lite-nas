@@ -1,7 +1,5 @@
-# Included by the distribution rsyslogd profile. Allows the omuxsock action in
-# /etc/rsyslog.d/30-lite-nas-log-analysis.conf to forward records to the
-# LiteNAS Log Analysis ingress socket.
-/run/lite-nas-log-analysis/rsyslog.sock w,
+# Included by rsyslogd to allow forwarding over the private logging bridge.
+network inet stream,
 # imfile opens each directory on the way to its watched log files.
 / r,
 /var/ r,

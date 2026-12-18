@@ -1,11 +1,11 @@
-FROM lite-nas/moments-models-pytorch:1.0.0
+FROM lite-nas/moments-models-base:1.0.0
 
 ARG LITE_NAS_IMAGE_VERSION=unknown
 LABEL org.opencontainers.image.title="LiteNAS Moments captions" \
     org.opencontainers.image.version="$LITE_NAS_IMAGE_VERSION" \
     org.lite-nas.origin="lite-nas"
 
-ENV LITE_NAS_BLIP_MODEL_DIR=/usr/local/lib/lite-nas/moments/blip-model
+ENV LITE_NAS_CAPTION_MODEL_DIR=/usr/local/lib/lite-nas/moments/smolvlm-model
 
 USER 0:0
 # hadolint ignore=DL3008
@@ -13,9 +13,9 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y python3-pil \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
-    && /opt/lite-nas-models/bin/python -c 'import PIL, torch, transformers'
+    && /opt/lite-nas-models/bin/python -c 'import PIL, onnxruntime, transformers'
 
-COPY caption_image.py install_caption_model.py model_nats_service.py ai_input.py /opt/lite-nas/
+COPY caption_image.py install_caption_model.py model_nats_service.py model_runtime.py ai_input.py /opt/lite-nas/
 
 RUN sed -i 's/^moments-model:/lite-nas-moments-captions:/' /etc/passwd /etc/group
 

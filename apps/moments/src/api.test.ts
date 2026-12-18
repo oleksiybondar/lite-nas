@@ -7,12 +7,72 @@ import {
   login,
   logout,
   momentsApiPath,
+  reloadAIModel,
   request,
   saveGallerySettings,
   saveSharedMode,
+  unloadAIModel,
+  updateApplicationSetting,
 } from "./api";
+import { applicationSettingUpdateSchema } from "./schemas";
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each(["true", "false"])("IR-004: offload API submits string policy %s", async (value) => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ name: "ai.offload", value, description: "" }), { status: 200 }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  await updateApplicationSetting("ai.offload", value);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/settings/ai.offload",
+    expect.objectContaining({ method: "PUT", body: JSON.stringify({ value }) }),
+  );
+});
+
+test.each([
+  ["ai.offload", "local"],
+  ["ai.offload", "disabled"],
+  ["ai.singleBackgroundModel", "local"],
+  ["ai.singleBackgroundModel", "disabled"],
+  ["ai.captions", "true"],
+  ["ai.translate", "false"],
+])("IR-004: rejects value %s/%s at the settings boundary", (name, value) => {
+  expect(applicationSettingUpdateSchema.safeParse({ name, value }).success).toBe(false);
+});
+
+test.each(["true", "false"])("IR-005: single background model API accepts %s", async (value) => {
+  const setting = { name: "ai.singleBackgroundModel", value, description: "" };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(setting))));
+  await expect(updateApplicationSetting(setting.name, value)).resolves.toEqual(setting);
+});
+
+test.each(["caption", "embedding", "translate"] as const)(
+  "IR-005: unload routes the %s model",
+  async (id) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"unloaded":true}'));
+    vi.stubGlobal("fetch", fetchMock);
+    await unloadAIModel(id);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/ai-models/${id}/unload`,
+      expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+  },
+);
+
+test("IR-005: unload rejects a false acknowledgement", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"unloaded":false}')));
+  await expect(unloadAIModel("caption")).rejects.toThrow();
+});
+
+test("IR-004: invalid offload policy is rejected before fetching", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await updateApplicationSetting("ai.offload", "local").catch(() => undefined);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 
 test("embedded Moments uses its dedicated API mount", () => {
   vi.stubGlobal("window", { location: { pathname: "/apps/moments/" } });
@@ -28,8 +88,8 @@ test("AI model status accepts empty upstream upgrade status as idle", async () =
           $schema: "https://moments.localhost/schemas/AiModelsOutputBody.json",
           models: [
             {
-              id: "blip",
-              name: "BLIP image captions",
+              id: "caption",
+              name: "SmolVLM image captions",
               status: "running",
               version: "dd2023642d900606c2e56725a1d422485e2a0392",
               processes: 1,
@@ -57,9 +117,32 @@ test("AI model status accepts empty upstream upgrade status as idle", async () =
     ),
   );
   await expect(loadAIModels()).resolves.toMatchObject([
-    { id: "blip", upgradeStatus: "idle" },
+    { id: "caption", upgradeStatus: "idle" },
     { id: "embedding", upgradeStatus: "idle" },
   ]);
+});
+
+test("caption reload uses the current model API identifier", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        model: {
+          id: "caption",
+          name: "SmolVLM image captions",
+          status: "running",
+          processes: 1,
+          configured: true,
+          reloadSupported: true,
+          upgradeSupported: false,
+          upgradeStatus: "",
+        },
+      }),
+      { status: 200 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  await reloadAIModel("caption");
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/ai-models/caption/reload");
 });
 
 test("Moments picker configuration accepts a clean absolute working directory", async () => {

@@ -24,9 +24,11 @@ type QueueEntry struct {
 	GalleryID   string `json:"galleryId"`
 	GalleryName string `json:"galleryName"`
 	Type        string `json:"type"`
-	User        string `json:"user"`
-	Force       bool   `json:"force"`
-	CreatedAt   string `json:"createdAt"`
+	// Worker identifies the owning auxiliary worker: captions, vectors, translate, or media.
+	Worker    string `json:"worker"`
+	User      string `json:"user"`
+	Force     bool   `json:"force"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // QueueListResponse returns pending and running tasks within the caller's gallery access.

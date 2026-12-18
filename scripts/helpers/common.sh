@@ -238,3 +238,21 @@ deploy.enableAndRefreshService() {
 
 	log.warn "No usable service manager is available for $service; skipping enable/start."
 }
+
+# Migrate packaged CLI endpoints while preserving administrator-supplied brokers.
+deploy.migrateCLINatsConfig() {
+	local config_file="$1"
+	local endpoint=tls://lite-nas-nats:4222
+	local socket=/run/lite-nas-cli-nats/broker.sock
+	[ -f "$config_file" ] || return 0
+	if grep -Eq '^url=(tls|nats)://127\.0\.0\.1:4222$' "$config_file"; then
+		sed -E -i "/^\[messaging\]$/,/^\[/ s@^url=(tls|nats)://127\.0\.0\.1:4222\$@url=$endpoint@" "$config_file" || return 1
+	fi
+	if grep -Fxq "url=$endpoint" "$config_file"; then
+		if ! grep -q '^unix_socket=' "$config_file"; then
+			sed -i "/^\[messaging\]$/a unix_socket=$socket" "$config_file"
+		fi
+	else
+		sed -i "/^\[messaging\]$/,/^\[/ { \@^unix_socket=$socket\$@d; }" "$config_file"
+	fi
+}

@@ -5,6 +5,7 @@ import {
   loadAIModels,
   loadMomentsQueue,
   reloadAIModel,
+  unloadAIModel,
   upgradeAIModel,
 } from "./api";
 import type { AIModelStatus, MomentsQueue } from "./schemas";
@@ -18,10 +19,13 @@ interface MomentsOperationsValue {
   reloading: string | null;
   upgrading: string | null;
   upgradeFailed: boolean;
+  unloading: string | null;
+  unloadFailed: boolean;
   cleared: number | null;
   refresh: () => Promise<void>;
-  reload: (id: "blip" | "embedding") => Promise<void>;
+  reload: (id: "caption" | "embedding") => Promise<void>;
   upgrade: () => Promise<void>;
+  unload: (id: AIModelStatus["id"]) => Promise<void>;
   clearQueue: () => Promise<void>;
 }
 
@@ -64,7 +68,10 @@ function useOperationsActions(actions: {
   setUpgrading: Dispatch<SetStateAction<string | null>>;
   setUpgradeFailed: Dispatch<SetStateAction<boolean>>;
   setCleared: Dispatch<SetStateAction<number | null>>;
-}): Pick<MomentsOperationsValue, "reload" | "upgrade" | "clearQueue"> {
+}): Pick<
+  MomentsOperationsValue,
+  "reload" | "upgrade" | "clearQueue" | "unload" | "unloading" | "unloadFailed"
+> {
   const {
     refresh,
     setModels,
@@ -75,7 +82,7 @@ function useOperationsActions(actions: {
     setCleared,
   } = actions;
   const reload = useCallback(
-    async (id: "blip" | "embedding"): Promise<void> => {
+    async (id: "caption" | "embedding"): Promise<void> => {
       setReloading(id);
       setActionFailed(false);
       try {
@@ -113,15 +120,30 @@ function useOperationsActions(actions: {
       setActionFailed(true);
     }
   }, [refresh, setActionFailed, setCleared]);
-  return { reload, upgrade, clearQueue };
+  const modelUnload = useModelUnload(refresh);
+  return { reload, upgrade, clearQueue, ...modelUnload };
 }
 
-/** Combines current operations state with the provider actions. */
-function operationsValue(
-  state: Omit<MomentsOperationsValue, "refresh" | "reload" | "upgrade" | "clearQueue">,
-  actions: Pick<MomentsOperationsValue, "refresh" | "reload" | "upgrade" | "clearQueue">,
-): MomentsOperationsValue {
-  return { ...state, ...actions };
+/** Owns explicit offload progress and feedback independently of reload and upgrade actions. */
+function useModelUnload(refresh: () => Promise<void>) {
+  const [unloading, setUnloading] = useState<string | null>(null);
+  const [unloadFailed, setUnloadFailed] = useState(false);
+  const unload = useCallback(
+    async (id: AIModelStatus["id"]): Promise<void> => {
+      setUnloading(id);
+      setUnloadFailed(false);
+      try {
+        await unloadAIModel(id);
+        await refresh();
+      } catch {
+        setUnloadFailed(true);
+      } finally {
+        setUnloading(null);
+      }
+    },
+    [refresh],
+  );
+  return { unloading, unloadFailed, unload };
 }
 
 /** Refreshes the selected operations panel immediately and on a fixed cadence. */
@@ -171,20 +193,19 @@ export function MomentsOperationsProvider({
 
   useOperationsRefresh(enabled, refresh);
 
-  const value = operationsValue(
-    {
-      models,
-      queue,
-      modelsLoadingFailed,
-      queueLoadingFailed,
-      actionFailed,
-      reloading,
-      upgrading,
-      upgradeFailed,
-      cleared,
-    },
-    { refresh, ...actions },
-  );
+  const value: MomentsOperationsValue = {
+    models,
+    queue,
+    modelsLoadingFailed,
+    queueLoadingFailed,
+    actionFailed,
+    reloading,
+    upgrading,
+    upgradeFailed,
+    cleared,
+    refresh,
+    ...actions,
+  };
   return (
     <MomentsOperationsContext.Provider value={value}>{children}</MomentsOperationsContext.Provider>
   );

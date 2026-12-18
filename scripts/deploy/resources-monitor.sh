@@ -67,7 +67,9 @@ deploy.resourcesMonitor.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_RESOURCES_MONITOR_CONFIG_SOURCE" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET" "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP"
+	deploy.installMergedConfig "$LITE_NAS_RESOURCES_MONITOR_CONFIG_SOURCE" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET" "$LITE_NAS_RESOURCES_MONITOR_RUNTIME_USER" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	# Replace only the former packaged file list; keep custom lists intact.
 	local previous_files='files=/etc/lite-nas/resources-monitor/rules/system-metrics.json,/etc/lite-nas/resources-monitor/rules/network-metrics.json,/etc/lite-nas/resources-monitor/rules/disk-metrics.json,/etc/lite-nas/resources-monitor/rules/zfs-metrics.json,/etc/lite-nas/resources-monitor/rules/sensor-monitor.json'
 	if grep -Fxq "$previous_files" "$LITE_NAS_RESOURCES_MONITOR_CONFIG_TARGET"; then

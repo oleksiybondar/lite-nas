@@ -1,17 +1,15 @@
 [Unit]
 Description=LiteNAS Nginx container
-Requires=docker.service
-After=docker.service network-online.target
-# Tunnel origin listeners bind the gateway address when Cloudflare is enabled.
-After=cloudflared-network.service
-Wants=network-online.target
+Requires=docker.service lite-nas-http-network.service
+After=docker.service network-online.target lite-nas-http-network.service
+Wants=network-online.target lite-nas-http-ingress.service
 Requires=system-lite_nas_nginx.slice
 After=system-lite_nas_nginx.slice
 
 [Service]
 MemorySwapMax=0
 EnvironmentFile=/etc/lite-nas/nginx.env
-# Host networking reaches loopback upstreams. Static assets and configuration are read-only;
+# The HTTP bridge carries upstream traffic. Static assets and configuration are read-only;
 # the two dedicated host log files are the only persistent writable mounts.
 ExecStart=/usr/bin/docker run \
     --rm \
@@ -20,7 +18,10 @@ ExecStart=/usr/bin/docker run \
     --memory=71m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network=name=lite-nas-host,ip=172.30.82.2,gw-priority=1 \
+    --network=name=lite-nas-http,ip=172.30.83.2 \
+    --network=name=cloudflared-docker,ip=172.30.78.3 \
+    --network=name=tailscale-docker,ip=172.30.77.3,driver-opt=com.docker.network.endpoint.ifname=tail0 \
     --userns host \
     --read-only \
     --cap-drop=ALL \
@@ -47,6 +48,7 @@ ExecStart=/usr/bin/docker run \
     --clear-groups \
     -- \
     /usr/sbin/nginx -g "daemon off;"
+ExecStartPost=+/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/http-networks.sh --nginx-tailnet-route
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-nginx
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-nginx
 ExecReload=/usr/bin/docker kill --signal=HUP lite-nas-nginx

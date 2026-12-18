@@ -1084,6 +1084,11 @@ chmod 0644 "$package_root/usr/libexec/lite-nas/moments-image-tag" "$package_root
 install -D -m 0644 -- "$docker_manager_image_archive_path" "$package_root/usr/libexec/lite-nas/docker-manager-image.tar"
 install -D -m 0644 -- "$nginx_image_archive_path" "$package_root/usr/libexec/lite-nas/nginx-image.tar"
 install -D -m 0644 -- "$nats_image_archive_path" "$package_root/usr/libexec/lite-nas/nats-image.tar"
+(
+	cd "$LITE_NAS_REPO_ROOT/shared/go"
+	CGO_ENABLED=0 GOOS=linux GOARCH="$package_arch" go build -o "$package_root/usr/libexec/lite-nas/nats-cli-relay" ./cmd/nats-cli-relay
+	CGO_ENABLED=0 GOOS=linux GOARCH="$package_arch" go build -o "$package_root/usr/libexec/lite-nas/" ./cmd/web-ingress ./cmd/moments-geocoder
+)
 install -D -m 0644 -- "$postgresql_image_archive_path" "$package_root/usr/libexec/lite-nas/postgresql-image.tar"
 for protocol in samba nfs; do
 	install -D -m 0644 -- "$output_dir/${package_name}-${package_arch}/$protocol-image.tar" \
@@ -1093,6 +1098,7 @@ install -D -m 0755 -- "$sharing_build_dir/share-sources" "$package_root/usr/libe
 install -D -m 0755 -- "$LITE_NAS_REPO_ROOT/scripts/deploy-share-managers.sh" \
 	"$package_root/usr/libexec/lite-nas/scripts/deploy-share-managers.sh"
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
+install -D -m 0755 -- "$usb_manager_binary_path" "$package_root/usr/libexec/lite-nas/usb-manager-host"
 install -D -m 0644 -- "$antivirus_image_archive_path" "$package_root/usr/libexec/lite-nas/antivirus-image.tar"
 for containerized_service in litenas-integrity usb-manager journal-manager; do
 	install -D -m 0644 -- \

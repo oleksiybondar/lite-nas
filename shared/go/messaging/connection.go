@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"sync"
 	"time"
@@ -241,6 +242,13 @@ func buildConnectionOptions(
 		nats.ErrorHandler(buildAsyncErrHandler(log, handleAsyncError)),
 	}
 
+	if cfg.UnixSocket != "" {
+		opts = append(opts, nats.SetCustomDialer(unixSocketDialer{
+			path:   cfg.UnixSocket,
+			dialer: net.Dialer{Timeout: cfg.Timeout},
+		}))
+	}
+
 	if cfg.InboxPrefix != "" {
 		opts = append(opts, nats.CustomInboxPrefix(cfg.InboxPrefix))
 	}
@@ -255,6 +263,17 @@ func buildConnectionOptions(
 	}
 
 	return opts, nil
+}
+
+// unixSocketDialer retains the NATS URL for TLS hostname validation while dialing the relay.
+type unixSocketDialer struct {
+	path   string
+	dialer net.Dialer
+}
+
+// Dial connects to the configured relay for every broker connection and reconnect.
+func (dialer unixSocketDialer) Dial(string, string) (net.Conn, error) {
+	return dialer.dialer.Dial("unix", dialer.path)
 }
 
 func logConnectionReady(

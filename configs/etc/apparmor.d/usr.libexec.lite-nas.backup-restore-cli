@@ -8,6 +8,7 @@ profile /usr/libexec/lite-nas/backup-restore-cli flags=(attach_disconnected,medi
 
   /usr/libexec/lite-nas/backup-restore-cli mr,
   /etc/lite-nas/backup-restore-cli.conf r,
+  /run/lite-nas-cli-nats/broker.sock rw,
   /dev/tty rw,
   owner /run/user/[0-9]*/ r,
   owner /run/user/[0-9]*/lite-nas/ rw,

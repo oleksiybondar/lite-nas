@@ -86,7 +86,9 @@ deploy.authService.installConfig() {
 	fi
 
 	install -d -m 0711 -o root -g "$LITE_NAS_AUTH_CONFIG_GROUP" "$LITE_NAS_AUTH_CONFIG_DIR"
-	deploy.installMergedConfig "$LITE_NAS_AUTH_CONFIG_SOURCE" "$LITE_NAS_AUTH_CONFIG_TARGET" root "$LITE_NAS_AUTH_CONFIG_GROUP"
+	deploy.installMergedConfig "$LITE_NAS_AUTH_CONFIG_SOURCE" "$LITE_NAS_AUTH_CONFIG_TARGET" root "$LITE_NAS_AUTH_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_AUTH_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats:4222 tls://127.0.0.1:4222 || return 1
 	if ! grep -Fxq 'output=file' "$LITE_NAS_AUTH_CONFIG_TARGET" ||
 		! grep -Fxq 'file_path=/var/log/lite-nas/auth-service.log' "$LITE_NAS_AUTH_CONFIG_TARGET"; then
 		log.error "Auth Service logging must use its single mounted host log file."

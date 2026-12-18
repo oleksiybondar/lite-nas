@@ -54,8 +54,8 @@ func loadServiceConfig(reader fileio.Reader) (serviceConfig, error) {
 	host, portText, err := net.SplitHostPort(address)
 	port, portErr := strconv.Atoi(portText)
 	if err != nil || portErr != nil || port < 1 || port > 65535 ||
-		net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return serviceConfig{}, errors.New("HTTP address must bind to a loopback IP and port")
+		(address != "172.30.83.5:8082" && (net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback())) {
+		return serviceConfig{}, errors.New("HTTP address must bind to loopback or its dedicated bridge endpoint")
 	}
 	chunkMiB := 1
 	if key, err := file.Section("uploads").GetKey("chunk_size_mib"); err == nil {

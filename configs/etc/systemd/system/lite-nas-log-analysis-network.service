@@ -1,0 +1,17 @@
+[Unit]
+Description=LiteNAS private Log Analysis network
+Requires=docker.service
+After=docker.service
+Before=lite-nas-log-analysis.service
+PartOf=lite-nas-log-analysis.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/log-analysis-network.sh
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

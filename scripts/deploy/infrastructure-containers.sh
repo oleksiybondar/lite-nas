@@ -128,33 +128,98 @@ deploy.infrastructure.nats() {
 	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
 		install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/nats-networks.sh" \
 			/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh || return 1
+		deploy.infrastructure.installNatsCLIRelay || return 1
 	fi
-	local network_args=--network=host listen_args=
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-cli-nats.service" \
+		/etc/systemd/system/lite-nas-cli-nats.service || return 1
+	deploy.containerizedGoService.installProfile lite-nas-cli-nats || return 1
+	local listen_args=
 	if [ "$manage_config" = 1 ]; then
 		listen_args='-a 0.0.0.0'
-		network_args='--network=lite-nas-nats-host --network=name=lite-nas-operational,alias=lite-nas-nats-operational --network=name=lite-nas-security,alias=lite-nas-nats-security --network=name=lite-nas-ai,alias=lite-nas-nats-ai --publish=127.0.0.1:4222:4222 --sysctl=net.ipv4.ip_forward=0'
 	fi
 	deploy.installGeneratedFile /etc/lite-nas/nats-server.env 0600 \
-		printf 'NATS_UID=%s\nNATS_GID=%s\nNATS_IMAGE=%s\nNATS_MANAGE_NETWORKS=%s\nNATS_NETWORK_ARGS=%s\nNATS_LISTEN_ARGS=%s\n' \
-		"$uid" "$gid" "lite-nas/nats:$(packageVersion.serviceImageTag)" "$manage_config" "$network_args" "$listen_args" || return 1
+		printf 'NATS_UID=%s\nNATS_GID=%s\nNATS_IMAGE=%s\nNATS_LISTEN_ARGS=%s\n' \
+		"$uid" "$gid" "lite-nas/nats:$(packageVersion.serviceImageTag)" "$listen_args" || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf container-identity /etc/lite-nas/nats-server.env
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-container /etc/systemd/system/nats-server.service
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/systemd.conf nats-server-slice /etc/systemd/system/system-lite_nas_nats_server.slice || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/apparmor.conf nats-container /etc/apparmor.d/usr.libexec.lite-nas.nats-container
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ]; then
 		deploy.infrastructure.validateNatsConfig "$uid:$gid" || return 1
+		/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh --prepare-only || return 1
 	fi
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf accounts /etc/nats-server/accounts directory || return 1
 	deploy.infrastructure.backupPath /etc/lite-nas/backup.d/nats-server.conf role-certificates /etc/lite-nas/certificates/nats-roles directory || return 1
-	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ "$manage_config" = 1 ]; then
-		NATS_MANAGE_NETWORKS=1 /usr/libexec/lite-nas/scripts/deploy/nats-networks.sh || return 1
+}
+
+# Build the small static relay for source deployments. Packages ship it prebuilt.
+deploy.infrastructure.installNatsCLIRelay() (
+	set -e
+	local build_dir
+	build_dir="$(mktemp -d)"
+	trap 'rm -rf -- "$build_dir"' EXIT
+	cd "$LITE_NAS_REPO_ROOT/shared/go"
+	CGO_ENABLED=0 go build -o "$build_dir/nats-cli-relay" ./cmd/nats-cli-relay
+	deploy.installExecutable "$build_dir/nats-cli-relay" /usr/libexec/lite-nas/nats-cli-relay
+)
+
+# Install the HTTP networks and the host ingress relay used by Nginx.
+deploy.infrastructure.webIngress() {
+	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
+		deploy.installExecutable "$LITE_NAS_REPO_ROOT/configs/optional-containers/network.sh" \
+			/usr/libexec/lite-nas/configs/optional-containers/network.sh || return 1
+		deploy.installExecutable "$LITE_NAS_REPO_ROOT/scripts/deploy/http-networks.sh" \
+			/usr/libexec/lite-nas/scripts/deploy/http-networks.sh || return 1
+		deploy.infrastructure.installWebIngress || return 1
+	fi
+	if ! id lite-nas-web-ingress >/dev/null 2>&1; then
+		useradd --system --user-group --no-create-home --shell /usr/sbin/nologin lite-nas-web-ingress || return 1
+	fi
+	local tunnel
+	for tunnel in cloudflared tailscale; do
+		if [ ! -e "/etc/lite-nas/docker-networks/$tunnel.args" ]; then
+			install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-networks/$tunnel.args" \
+				"/etc/lite-nas/docker-networks/$tunnel.args" || return 1
+		fi
+	done
+	local http_unit
+	for http_unit in lite-nas-http-network.service lite-nas-http-ingress.service; do
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$http_unit" \
+			"/etc/systemd/system/$http_unit" || return 1
+	done
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-networks/http.nft" \
+		/etc/lite-nas/docker-networks/http.nft || return 1
+	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && deploy.hasUsableSystemd &&
+		systemctl is-active --quiet lite-nas-http-network.service; then
+		systemctl daemon-reload || return 1
+		systemctl reload lite-nas-http-network.service || return 1
 	fi
 }
 
+# Build the host HTTP relays for source deployments.
+deploy.infrastructure.installWebIngress() (
+	set -e
+	local build_dir
+	build_dir="$(mktemp -d)"
+	trap 'rm -rf -- "$build_dir"' EXIT
+	cd "$LITE_NAS_REPO_ROOT/shared/go"
+	CGO_ENABLED=0 go build -o "$build_dir/" ./cmd/web-ingress ./cmd/moments-geocoder
+	deploy.installExecutable "$build_dir/web-ingress" /usr/libexec/lite-nas/web-ingress
+	deploy.installExecutable "$build_dir/moments-geocoder" /usr/libexec/lite-nas/moments-geocoder
+)
+
 # Load Postfix with the existing host queue and local mailbox ownership intact.
 deploy.infrastructure.postfix() {
+	local unit
 	deploy.containerizedGoService.installResourceSlice postfix /etc/systemd/system || return 1
 	deploy.infrastructure.prepare postfix postfix.log postfix "lite-nas/postfix:$(packageVersion.serviceImageTag)" usr.libexec.lite-nas.postfix-container "${1:-}" || return 1
+	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
+		install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/smtp-network.sh" \
+			/usr/libexec/lite-nas/scripts/deploy/smtp-network.sh || return 1
+	fi
+	for unit in lite-nas-smtp.socket lite-nas-smtp.service; do
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$unit" "/etc/systemd/system/$unit" || return 1
+	done
 	if ! getent group postdrop >/dev/null; then groupadd --system postdrop; fi
 	if [ "${LITE_NAS_PACKAGE_VALIDATE:-0}" != 1 ] && [ -f /etc/apparmor.d/usr.lib.postfix.sbin ]; then
 		if ! apparmor_parser -R -I /etc/apparmor.d /etc/apparmor.d/usr.lib.postfix.sbin; then

@@ -1,5 +1,6 @@
 import { useLanguage } from "@lite-nas/language";
 import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
+import EjectRoundedIcon from "@mui/icons-material/EjectRounded";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -23,6 +24,9 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
     upgrading,
     reload,
     upgrade,
+    unloading,
+    unloadFailed,
+    unload,
   } = useMomentsOperations();
 
   return (
@@ -45,6 +49,9 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
           reloadFailed={reloadFailed}
           upgradeFailed={upgradeFailed}
         />
+        {isAdministrator && unloadFailed && (
+          <Alert severity="error">{getLabel("moments.aiModels.unloadFailed")}</Alert>
+        )}
         {isAdministrator &&
           models.map((model) => (
             <ModelCard
@@ -54,6 +61,8 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
               upgrading={upgrading}
               reload={reload}
               upgrade={upgrade}
+              unloading={unloading}
+              unload={unload}
             />
           ))}
       </Stack>
@@ -94,24 +103,44 @@ function ModelCard({
   upgrading,
   reload,
   upgrade,
+  unloading,
+  unload,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   reloading: string | null;
   upgrading: string | null;
-  reload: (id: "blip" | "embedding") => Promise<void>;
+  reload: (id: "caption" | "embedding") => Promise<void>;
   upgrade: () => Promise<void>;
+  unloading: string | null;
+  unload: ReturnType<typeof useMomentsOperations>["unload"];
 }): ReactElement {
+  const { getLabel } = useLanguage();
   return (
     <Card key={model.id} data-test-class="ai-model-card" data-test-name={model.id}>
       <CardContent>
         <Stack alignItems={{ sm: "center" }} direction={{ sm: "row", xs: "column" }} gap={2}>
           <ModelDetails model={model} />
-          <Stack direction="row" gap={1}>
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            <Button
+              data-test-class="ai-model-unload-button"
+              data-test-name={model.id}
+              disabled={
+                !model.configured || reloading !== null || upgrading !== null || unloading !== null
+              }
+              onClick={() => void unload(model.id)}
+              startIcon={<EjectRoundedIcon />}
+              variant="outlined"
+            >
+              {getLabel(
+                unloading === model.id ? "moments.aiModels.unloading" : "moments.aiModels.unload",
+              )}
+            </Button>
             <ModelReloadButton
               model={model}
               reloading={reloading}
               upgrading={upgrading}
               reload={reload}
+              unloading={unloading !== null}
             />
             {model.upgradeSupported && (
               <ModelUpgradeButton
@@ -119,6 +148,7 @@ function ModelCard({
                 upgrading={upgrading}
                 reloading={reloading}
                 upgrade={upgrade}
+                unloading={unloading !== null}
               />
             )}
           </Stack>
@@ -187,11 +217,13 @@ function ModelReloadButton({
   reloading,
   upgrading,
   reload,
+  unloading,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   reloading: string | null;
   upgrading: string | null;
-  reload: (id: "blip" | "embedding") => Promise<void>;
+  reload: (id: "caption" | "embedding") => Promise<void>;
+  unloading: boolean;
 }): ReactElement | null {
   const { getLabel } = useLanguage();
   const modelId = model.id;
@@ -201,7 +233,7 @@ function ModelReloadButton({
     <Button
       data-test-class="ai-model-reload-button"
       data-test-name={model.id}
-      disabled={!model.reloadSupported || reloading !== null || upgrading !== null}
+      disabled={!model.reloadSupported || reloading !== null || upgrading !== null || unloading}
       onClick={() => void reload(modelId)}
       startIcon={<AutorenewRoundedIcon />}
       variant="outlined"
@@ -217,11 +249,13 @@ function ModelUpgradeButton({
   upgrading,
   reloading,
   upgrade,
+  unloading,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   upgrading: string | null;
   reloading: string | null;
   upgrade: () => Promise<void>;
+  unloading: boolean;
 }): ReactElement {
   const { getLabel } = useLanguage();
   const isUpgrading = upgrading === model.id || model.upgradeStatus === "upgrading";
@@ -229,7 +263,13 @@ function ModelUpgradeButton({
     <Button
       data-test-class="ai-model-upgrade-button"
       data-test-name={model.id}
-      disabled={!model.upgradeSupported || isUpgrading || upgrading !== null || reloading !== null}
+      disabled={
+        !model.upgradeSupported ||
+        isUpgrading ||
+        upgrading !== null ||
+        reloading !== null ||
+        unloading
+      }
       onClick={() => void upgrade()}
       startIcon={<AutorenewRoundedIcon />}
       variant="contained"

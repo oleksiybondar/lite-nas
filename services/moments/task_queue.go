@@ -33,6 +33,10 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 	if m.queueChanged == nil {
 		m.queueChanged = make(chan struct{}, 1)
 	}
+	if m.backgroundModels == nil && m.places != nil && m.places.messaging != nil {
+		// Workers can outlive an API restart; acknowledge their release before the first switch.
+		m.backgroundModels = map[string]bool{"CAPTION": true, "VECTOR": true, "TRANSLATION": true}
+	}
 	m.mu.Unlock()
 	workers.NewBaseWorker(func(workerCtx context.Context) {
 		probe := time.NewTicker(10 * time.Second)
@@ -55,9 +59,14 @@ func (m *scanManager) startQueueWorker(ctx context.Context) error {
 					unavailable[task.job.Kind] = true
 					continue
 				}
+				if err := m.prepareBackgroundModel(workerCtx, task.job.Kind); err != nil {
+					unavailable[task.job.Kind] = true
+					continue
+				}
 				if _, ok := m.popQueuedTask(task.job.ID); !ok {
 					continue
 				}
+				m.recordBackgroundModel(task.job.Kind)
 				if m.allowParallel {
 					m.seats <- struct{}{}
 					ready := make(chan struct{})
@@ -92,12 +101,100 @@ func (m *scanManager) peekQueuedTask(unavailable map[string]bool) (queuedTask, b
 		if _, running := m.active[task.job.GalleryID]; running {
 			continue
 		}
-		if (task.job.Kind == "CAPTION" || task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION") && m.hasActiveModelJobLocked(task.job.Kind) {
-			continue
+		if isModelTask(task.job.Kind) {
+			if m.hasActiveModelJobLocked(task.job.Kind) || (m.singleBackgroundModel() && m.hasAnyActiveModelLocked()) {
+				continue
+			}
 		}
 		return task, true
 	}
 	return queuedTask{}, false
+}
+
+// taskWorker maps every queue kind to its fixed auxiliary worker identity.
+func taskWorker(kind string) string {
+	switch kind {
+	case "CAPTION":
+		return "captions"
+	case "VECTOR":
+		return "vectors"
+	case "TRANSLATION":
+		return "translate"
+	case "MEDIA":
+		return "media"
+	default:
+		return ""
+	}
+}
+
+// isModelTask distinguishes memory-intensive model tasks from media processing.
+func isModelTask(kind string) bool {
+	return kind == "CAPTION" || kind == "VECTOR" || kind == "TRANSLATION"
+}
+
+// singleBackgroundModel defaults on for legacy settings and reads live policy at dispatch.
+func (m *scanManager) singleBackgroundModel() bool {
+	if m.places == nil || m.places.settings == nil {
+		return true
+	}
+	value, exists := m.places.settings.modes.Load(contract.SingleBackgroundModelSetting)
+	return !exists || value == "true"
+}
+
+// hasAnyActiveModelLocked excludes media work from the single-background-model restriction.
+func (m *scanManager) hasAnyActiveModelLocked() bool {
+	for _, active := range m.active {
+		if isModelTask(active.kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// recordBackgroundModel remembers dispatches even while the policy is disabled.
+func (m *scanManager) recordBackgroundModel(kind string) {
+	if !isModelTask(kind) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.backgroundModels == nil {
+		m.backgroundModels = make(map[string]bool)
+	}
+	m.backgroundModels[kind] = true
+}
+
+// prepareBackgroundModel unloads previous workers before claiming a different model task.
+// The dispatcher owns transitions; RPC failure leaves the next task queued for retry.
+func (m *scanManager) prepareBackgroundModel(ctx context.Context, kind string) error {
+	if !isModelTask(kind) || !m.singleBackgroundModel() || m.places == nil || m.places.messaging == nil {
+		return nil
+	}
+	m.mu.Lock()
+	active := m.hasAnyActiveModelLocked()
+	m.mu.Unlock()
+	if active {
+		return errors.New("background model task is still running")
+	}
+	for _, previous := range []struct{ kind, id string }{
+		{"CAPTION", "caption"}, {"VECTOR", "embedding"}, {"TRANSLATION", "translate"},
+	} {
+		m.mu.Lock()
+		used := m.backgroundModels[previous.kind]
+		m.mu.Unlock()
+		if !used || previous.kind == kind {
+			continue
+		}
+		if m.places.permitsModel(previous.kind) {
+			if err := m.places.unloadModel(ctx, previous.id); err != nil {
+				return err
+			}
+		}
+		m.mu.Lock()
+		delete(m.backgroundModels, previous.kind)
+		m.mu.Unlock()
+	}
+	return nil
 }
 
 // popQueuedTask claims the exact task only after its model has reported readiness.
@@ -323,7 +420,7 @@ func (m *scanManager) listQueue(ctx context.Context, user string) (contract.Queu
 		}
 		response.Items = append(response.Items, contract.QueueEntry{
 			ID: task.job.ID, GalleryID: task.job.GalleryID, GalleryName: name,
-			Type: task.job.Kind, User: task.user, Force: task.job.Force, CreatedAt: task.job.CreatedAt,
+			Type: task.job.Kind, Worker: taskWorker(task.job.Kind), User: task.user, Force: task.job.Force, CreatedAt: task.job.CreatedAt,
 		})
 	}
 	for galleryID, active := range m.active {
@@ -354,6 +451,7 @@ func (m *scanManager) listQueue(ctx context.Context, user string) (contract.Queu
 			continue
 		}
 		entry.ID = fmt.Sprintf("%s:%d", batchID, position)
+		entry.Worker = taskWorker(entry.Type)
 		response.Items = append(response.Items, entry)
 	}
 	err = rows.Err()
@@ -410,6 +508,7 @@ func (m *scanManager) queueEntryForJob(ctx context.Context, id string) (contract
 			CASE WHEN EXISTS(SELECT 1 FROM scan_batches b WHERE b.id=j.triggered_by) THEN j.requested_by ELSE j.triggered_by END,
 			j.force,j.created_at FROM %s j JOIN galleries g ON g.id=j.gallery_id WHERE j.id=?`, table), id).Scan(&entry.ID, &entry.GalleryID, &entry.GalleryName, &entry.Type, &entry.User, &entry.Force, &entry.CreatedAt)
 		if err == nil {
+			entry.Worker = taskWorker(entry.Type)
 			return entry, nil
 		}
 	}

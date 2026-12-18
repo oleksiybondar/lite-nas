@@ -2,7 +2,7 @@
 Description=Tailscale Node Agent (Hardened Docker)
 Documentation=https://tailscale.com/docs/
 
-Requires=docker.service apparmor.service
+Requires=docker.service apparmor.service lite-nas-share-network.service
 Wants=lite-nas-before-startup.service
 Requires=tailscaled.slice
 Requires=tailscale-network.service
@@ -10,7 +10,7 @@ Requires=tailscale-network.service
 After=docker.service apparmor.service
 After=lite-nas-before-startup.service
 After=tailscaled.slice
-After=tailscale-network.service
+After=tailscale-network.service lite-nas-share-network.service
 After=network-online.target
 
 Wants=network-online.target
@@ -52,13 +52,14 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh tailsc
     --security-opt=no-new-privileges:true \
     --security-opt=apparmor=tailscale-docker \
     \
-    --network=tailscale-docker \
-    --ip=172.30.77.2 \
+    --network=name=tailscale-docker,ip=172.30.77.2,mac-address=02:4c:4e:54:00:03,gw-priority=1 \
+    --network=name=lite-nas-share,ip=172.30.81.4,mac-address=02:4c:4e:53:00:04,driver-opt=com.docker.network.endpoint.ifname=share0 \
     --sysctl=net.ipv4.ip_forward=1 \
     --publish=41641:41641/udp \
     \
     --mount=type=bind,source=/var/lib/tailscale,target=/var/lib/tailscale \
     --mount=type=bind,source=/var/cache/lite-nas/tailscale,target=/var/cache/tailscale \
+    --mount=type=bind,source=/usr/libexec/lite-nas/configs/optional-containers/tailscale/image/etc/nftables.d,target=/etc/nftables.d,readonly \
     --tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
     --tmpfs=/var/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
     --user=${SERVICE_UID}:${SERVICE_GID} \

@@ -9,7 +9,6 @@ const operational = [
   "firewall-manager",
   "journal-manager",
   "moments",
-  "moments-media-processor",
   "mount-monitor",
   "network-manager",
   "network-metrics",

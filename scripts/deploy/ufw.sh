@@ -88,13 +88,17 @@ deploy.ufw.applyPolicy() {
 	ufw default deny incoming
 	ufw default deny routed
 	ufw default allow outgoing
-	# UFW's before rules already allow loopback. Trust only Docker's default bridge.
-	ufw allow in on docker0 comment 'LiteNAS Docker bridge ingress'
+	# Preserve Docker's default bridge for internal pipelines.
+	ufw --force delete allow in on docker0
+	ufw insert 1 deny in on docker0 comment 'LiteNAS default bridge host isolation'
 	deploy.ufw.removeAllowRulesForPort 80
 	deploy.ufw.removeAllowRulesForPort 25
 	deploy.ufw.removeAllowRulesForPort 465
 	deploy.ufw.removeAllowRulesForPort 587
 	ufw allow 443/tcp
+	ufw insert 1 allow in on br-ln-smtp from 172.30.79.2 to 172.30.79.1 port 25 proto tcp comment 'LiteNAS system SMTP'
+	ufw insert 1 allow in on br-ln-smtp from 172.30.79.3 to 172.30.79.1 port 25 proto tcp comment 'LiteNAS security SMTP'
+	ufw insert 1 allow in on br-ln-mom-eg from 172.30.84.2 to 172.30.84.1 port 8084 proto tcp comment 'LiteNAS Moments geocoder'
 	ufw deny 25/tcp
 	ufw deny 465/tcp
 	ufw deny 587/tcp

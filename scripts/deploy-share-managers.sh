@@ -186,8 +186,15 @@ fi
 if [ "$initialize" = 1 ]; then deploy.sharing.initialize; fi
 
 install -D -m 0755 -- "$share_sources" /usr/libexec/lite-nas/share-sources
-install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-share-sources@.service" \
-	/etc/systemd/system/lite-nas-share-sources@.service
+for helper in share-network.sh share-listeners.sh; do
+	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
+		install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/$helper" "/usr/libexec/lite-nas/scripts/deploy/$helper"
+	fi
+done
+install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-networks/share.nft" /etc/lite-nas/docker-networks/share.nft
+for template in lite-nas-share-sources@.service lite-nas-share-network.service; do
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$template" "/etc/systemd/system/$template"
+done
 
 for protocol in samba nfs; do
 	manager="$protocol-manager"
@@ -207,6 +214,9 @@ for protocol in samba nfs; do
 	fi
 	setfacl -m "g:$account:r" /etc/lite-nas/certificates/auth/token-signing.crt
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/$manager.conf" "/etc/lite-nas/$manager.conf" root "$account"
+	deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$manager.conf" messaging url \
+		tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222
+	sed -i '\|^unix_socket=/run/lite-nas-nats/broker.sock$|d' "/etc/lite-nas/$manager.conf"
 	deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$manager.conf" sharing roots /shares ""
 	deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$manager.conf" logging file_path "/var/log/$manager.log" "/var/log/lite-nas/$manager.log"
 	deploy.containerizedGoService.prepareLogTarget "$account" "$account" /var/log/lite-nas "/var/log/lite-nas/$manager.log"
@@ -239,6 +249,9 @@ if [ ! -e /var/lib/lite-nas/nfs/exports.conf ]; then
 fi
 install -d -m 0700 /var/lib/lite-nas/nfs-recovery
 systemctl daemon-reload
+if systemctl is-active --quiet lite-nas-share-network.service; then
+	systemctl reload lite-nas-share-network.service
+fi
 
 if [ "$should_start" = 1 ]; then
 	deploy.containerizedGoService.activateLogAnalysisForwarding

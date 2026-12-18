@@ -8,8 +8,9 @@ import (
 	contract "lite-nas/shared/contracts/moments"
 )
 
-// TestQueueListUsesGalleryAccess verifies pending, running, and planned tasks follow gallery visibility.
-func TestQueueListUsesGalleryAccess(t *testing.T) {
+// mustVisibleQueueFixture returns pending, running, and planned jobs across gallery access levels.
+func mustVisibleQueueFixture(t *testing.T) (contract.QueueListResponse, map[string]bool) {
+	t.Helper()
 	store, ownerRouter := mustSearchFixture(t)
 	auth := authStub{session: browserauth.Session{UserID: "bob"}}
 	manager := newScanManager(store, auth, fileServiceClient{})
@@ -61,6 +62,12 @@ func TestQueueListUsesGalleryAccess(t *testing.T) {
 	queue := mustGalleryJSON[struct {
 		Data contract.QueueListResponse `json:"data"`
 	}](t, body).Data
+	return queue, visible
+}
+
+// TestQueueListUsesGalleryAccess verifies pending, running, and planned tasks follow gallery visibility.
+func TestQueueListUsesGalleryAccess(t *testing.T) {
+	queue, visible := mustVisibleQueueFixture(t)
 	if len(queue.Items) != 2*len(visible) || len(queue.Running) != len(visible) {
 		t.Fatalf("unexpected queue counts: pending and planned=%d running=%d", len(queue.Items), len(queue.Running))
 	}
@@ -68,6 +75,22 @@ func TestQueueListUsesGalleryAccess(t *testing.T) {
 		for _, entry := range entries {
 			if !visible[entry.GalleryID] {
 				t.Fatalf("queue exposed a task for an unreadable gallery: %+v", entry)
+			}
+		}
+	}
+}
+
+func TestQueueEntriesIncludeWorker(t *testing.T) {
+	// moments-backend/IR-005: worker identity is present for every queue state.
+	queue, _ := mustVisibleQueueFixture(t)
+	for _, entries := range [][]contract.QueueEntry{queue.Items, queue.Running} {
+		for _, entry := range entries {
+			want := "vectors"
+			if entry.Type == "TRANSLATION" {
+				want = "translate"
+			}
+			if entry.Worker != want {
+				t.Fatalf("entry %s worker = %q, want %q", entry.ID, entry.Worker, want)
 			}
 		}
 	}

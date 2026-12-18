@@ -9,7 +9,6 @@ source "$DEPLOY_HELPER_DIR/containerized-go-service.sh"
 readonly USB_MANAGER_RUNTIME_USER="${USB_MANAGER_RUNTIME_USER:-lite-nas-usb-manager}"
 readonly USB_MANAGER_RUNTIME_GROUP="${USB_MANAGER_RUNTIME_GROUP:-$USB_MANAGER_RUNTIME_USER}"
 readonly USB_MANAGER_ACCESS_GROUP="${LITE_NAS_GROUP:-lite-nas}"
-readonly USB_MANAGER_BINARY_TARGET="${USB_MANAGER_BINARY_TARGET:-/usr/libexec/lite-nas/usb-manager}"
 readonly USB_MANAGER_IMAGE="${USB_MANAGER_IMAGE:-lite-nas/usb-manager:$(packageVersion.serviceImageTag)}"
 readonly USB_MANAGER_IMAGE_ARCHIVE="${USB_MANAGER_IMAGE_ARCHIVE:-}"
 readonly USB_MANAGER_PROFILE="${USB_MANAGER_PROFILE:-lite-nas-usb-manager-container}"
@@ -56,6 +55,8 @@ deploy.usbManager.installConfig() {
 	install -d -m 0711 -o root -g "$USB_MANAGER_ACCESS_GROUP" /etc/lite-nas || return 1
 	deploy.installMergedConfig "$USB_MANAGER_CONFIG_SOURCE" "$USB_MANAGER_CONFIG_TARGET" \
 		"$USB_MANAGER_RUNTIME_USER" "$USB_MANAGER_ACCESS_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$USB_MANAGER_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$USB_MANAGER_CONFIG_TARGET" logging file_path \
 		/var/log/usb-manager.log /var/log/lite-nas/usb-manager.log
 }
@@ -65,6 +66,7 @@ deploy.usbManager.deploy() {
 	local source_binary="$1"
 	local should_start="${2:-1}"
 	local image_archive="${3:-$USB_MANAGER_IMAGE_ARCHIVE}"
+	local unit
 
 	deploy.usbManager.requireTools || return 1
 	deploy.usbManager.ensureRuntimeUser || return 1
@@ -88,7 +90,17 @@ deploy.usbManager.deploy() {
 		usr.libexec.lite-nas.usb-manager || return 1
 	deploy.containerizedGoService.removeHostFile /etc/sudoers.d/lite-nas-usb-manager || return 1
 	deploy.containerizedGoService.installProfile "$USB_MANAGER_PROFILE" || return 1
-	deploy.containerizedGoService.removeHostBinary "$USB_MANAGER_BINARY_TARGET" || return 1
+	if [ -n "$source_binary" ]; then
+		deploy.installExecutable "$source_binary" /usr/libexec/lite-nas/usb-manager-host || return 1
+	fi
+	if [ ! -x /usr/libexec/lite-nas/usb-manager-host ]; then
+		log.error "USB Manager host command helper is missing."
+		return 1
+	fi
+	deploy.containerizedGoService.installProfile lite-nas-usb-manager-command || return 1
+	for unit in lite-nas-usb-manager-command.socket lite-nas-usb-manager-command@.service; do
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/$unit" "${USB_MANAGER_UNIT_TARGET%/*}/$unit" || return 1
+	done
 	deploy.containerizedGoService.installResourceSlice usb-manager "${USB_MANAGER_UNIT_TARGET%/*}" || return 1
 	install -D -m 0644 "$USB_MANAGER_UNIT_TEMPLATE" "$USB_MANAGER_UNIT_TARGET" || return 1
 	deploy.containerizedGoService.installLogAnalysisDropIn \

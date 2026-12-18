@@ -9,6 +9,7 @@ After=system-lite_nas_postfix.slice
 [Service]
 MemorySwapMax=0
 EnvironmentFile=/etc/lite-nas/postfix.env
+ExecStartPre=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/smtp-network.sh
 # Postfix master requires root to create its queue sockets and drop privileges for workers.
 ExecStart=/usr/bin/docker run \
     --rm \

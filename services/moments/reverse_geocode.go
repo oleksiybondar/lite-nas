@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const geocoderRelayURL = "http://172.30.84.1:8084/reverse"
+
 // reverseGeocoder uses a persisted cache and a single low-rate public API client.
 type reverseGeocoder struct {
 	store    *galleryStore
@@ -24,10 +26,14 @@ type reverseGeocoder struct {
 
 // newReverseGeocoder keeps network failures bounded during a media scan.
 func newReverseGeocoder(store *galleryStore, endpoint string) *reverseGeocoder {
-	return &reverseGeocoder{store: store, endpoint: endpoint, client: &http.Client{
+	client := &http.Client{
 		Timeout:       3 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	}
+	if endpoint == geocoderRelayURL {
+		client.Transport = &http.Transport{}
+	}
+	return &reverseGeocoder{store: store, endpoint: endpoint, client: client}
 }
 
 // onlinePlace returns a cached place or makes at most one public reverse lookup per 15 seconds.

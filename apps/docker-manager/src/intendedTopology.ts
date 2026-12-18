@@ -52,76 +52,87 @@ function coreNodes(label: Label): GraphNode[] {
     { id: "log-analysis", name: "lite-nas-log-analysis", kind: "machine", at: [1340, 302] },
     { id: "nats", name: "NATS", detail: "lite-nas-nats", kind: "machine", at: [780, 410] },
     { id: "http", name: label("docker.topologyHttpBridge"), kind: "router", at: [615, 467] },
-    { id: "models", name: label("docker.topologyModelsBridge"), kind: "router", at: [780, 1390] },
+    { id: "models", name: "lite-nas-moments", kind: "router", at: [780, 1390] },
+    {
+      id: "lite-nas-moments-media-processor",
+      name: "lite-nas-moments-media-processor",
+      detail: "moments.media.rpc.*",
+      kind: "machine",
+      at: [780, 1575],
+    },
+    { id: "host-bridge", name: "lite-nas-host", kind: "router", at: [565, 166] },
+    { id: "web-ingress", name: "lite-nas-http-ingress", kind: "machine", at: [580, 95] },
+    { id: "share-bridge", name: "lite-nas-share", kind: "router", at: [1100, 325] },
     { id: "monitors", name: label("docker.topologyMonitors"), kind: "interface", at: [195, 460] },
     ...hostServices,
-    {
-      id: "security-email",
-      name: "security-email-notifier",
-      detail: "lite-nas-security-email-notifier",
-      kind: "machine",
-      at: [1205, 470],
-    },
-    {
-      id: "system-email",
-      name: "system-email-notifier",
-      detail: "lite-nas-system-email-notifier",
-      kind: "machine",
-      at: [1510, 480],
-    },
-    {
-      id: "email-egress",
-      name: label("docker.topologyEmailEgress"),
-      kind: "router",
-      at: [1590, 555],
-    },
-    {
-      id: "lite-nas-postfix",
-      name: "Postfix",
-      detail: "lite-nas-postfix",
-      kind: "machine",
-      at: [1390, 548],
-    },
+    ...mailNodes,
     { id: "internet", name: label("docker.topologyInternet"), kind: "internet", at: [1650, 1710] },
   ];
 }
 
+/** Notifiers and SMTP relay nodes on the planned mail path. */
+const mailNodes: GraphNode[] = [
+  {
+    id: "security-email",
+    name: "security-email-notifier",
+    detail: "lite-nas-security-email-notifier",
+    kind: "machine",
+    at: [1205, 470],
+  },
+  {
+    id: "system-email",
+    name: "system-email-notifier",
+    detail: "lite-nas-system-email-notifier",
+    kind: "machine",
+    at: [1510, 480],
+  },
+  {
+    id: "smtp",
+    name: "lite-nas-smtp",
+    kind: "router",
+    at: [1590, 555],
+  },
+  {
+    id: "smtp-relay",
+    name: "lite-nas-smtp.service",
+    kind: "machine",
+    at: [1590, 635],
+  },
+  {
+    id: "lite-nas-postfix",
+    name: "Postfix",
+    detail: "lite-nas-postfix",
+    kind: "machine",
+    at: [1390, 548],
+  },
+];
+
 /** Planned links between the host, ingress, core services and egress bridges. */
 const intendedLinks: GraphLink[] = [
   { from: "cloudflare", to: "cloud-bridge" },
-  { from: "cloud-bridge", to: "nginx", via: [[350, 235]] },
+  { from: "cloud-bridge", to: "nginx", label: "HTTP" },
   { from: "tailscale", to: "tail-bridge" },
   { from: "tail-bridge", to: "host", via: [[1170, 95]], label: "SSH" },
   {
     from: "tail-bridge",
     to: "nginx",
     via: [
-      [1170, 325],
-      [565, 325],
+      [1170, 205],
+      [565, 205],
     ],
+    label: "HTTPS",
   },
-  {
-    from: "tail-bridge",
-    to: "samba",
-    via: [
-      [1170, 325],
-      [780, 325],
-    ],
-  },
-  {
-    from: "tail-bridge",
-    to: "nfs",
-    via: [
-      [1170, 325],
-      [995, 325],
-    ],
-  },
-  ...["nginx", "samba", "nfs", "postgresql18"].map((to) => ({
-    from: "host",
-    to,
-  })),
+  { from: "host", to: "web-ingress", label: "HTTP · HTTPS" },
+  { from: "web-ingress", to: "host-bridge" },
+  { from: "host-bridge", to: "nginx" },
+  { from: "tailscale", to: "share-bridge" },
+  { from: "share-bridge", to: "samba", label: "SMB" },
+  { from: "share-bridge", to: "nfs", label: "NFSv4" },
+  ...["samba", "nfs", "postgresql18"].map((to) => ({ from: "host", to })),
   ...["operational", "security", "models"].map((to) => ({ from: "nats", to })),
   { from: "nginx", to: "http", label: "HTTP" },
+  { from: "models", to: "lite-nas-moments" },
+  { from: "models", to: "lite-nas-moments-media-processor" },
   ...["web-gateway", "moments", "file-service", "stream-service"].map((service) => ({
     from: "http",
     to: `lite-nas-${service}`,
@@ -157,26 +168,11 @@ const intendedLinks: GraphLink[] = [
       [1620, 480],
     ],
   },
-  {
-    from: "security-email",
-    to: "lite-nas-postfix",
-    label: "SMTP",
-    via: [
-      [1250, 515],
-      [1390, 515],
-    ],
-  },
-  {
-    from: "system-email",
-    to: "lite-nas-postfix",
-    label: "SMTP",
-    via: [
-      [1510, 515],
-      [1440, 515],
-    ],
-  },
-  { from: "lite-nas-postfix", to: "email-egress", label: "SMTP" },
-  { from: "email-egress", to: "internet", via: [[1650, 555]] },
+  { from: "security-email", to: "smtp", label: "SMTP" },
+  { from: "system-email", to: "smtp", label: "SMTP" },
+  { from: "smtp", to: "smtp-relay" },
+  { from: "smtp-relay", to: "lite-nas-postfix", label: "127.0.0.1:25" },
+  { from: "lite-nas-postfix", to: "host" },
 ];
 
 /** Routes host egress and local resource access around the core service links. */

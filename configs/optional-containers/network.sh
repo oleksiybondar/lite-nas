@@ -12,7 +12,7 @@ tailscale)
 	container_ip=172.30.77.2
 	table=tailscale_docker_host
 	peer=100.64.0.0/10
-	ports=22,443,445,2049
+	ports=22
 	;;
 cloudflared)
 	network=cloudflared-docker
@@ -50,7 +50,8 @@ prepare_bridge() {
 			printf 'Incomplete or duplicate Docker network options in %s.\n' "$options_file" >&2
 			exit 1
 		fi
-		docker network create "${network_options[@]}" --label org.lite-nas.origin=lite-nas -- "$network" >/dev/null
+		docker network create "${network_options[@]}" --label org.lite-nas.origin=lite-nas -- "$network" >/dev/null ||
+			docker network inspect "$network" >/dev/null
 	fi
 	expected="bridge $subnet $gateway $bridge false true false"
 	actual="$(docker network inspect --format \
@@ -95,32 +96,21 @@ start)
 		printf 'define UPLINK = "%s"\ndefine HOST_IPV4 = %s\n' "$HOST_UPLINK" "$destination"
 		cat "$bundle/$service/host.nft"
 	} | nft -f -
-	if [[ "$service" == cloudflared ]]; then
-		# Remove the previous bundled origin rule. The nft policy above already
-		# limits the bridge to TCP 80, even if a stale UFW rule remains.
-		LC_ALL=C ufw --force delete allow in on "$bridge" from "$peer" to "$destination" port 80,8081 proto tcp
-	fi
-	ufw insert 1 allow "${rule[@]}" comment "LiteNAS $1"
 	if [[ "$service" == tailscale ]]; then
+		ufw --force delete allow in on "$bridge" from "$peer" to "$destination" port 22,443 proto tcp
+		ufw insert 1 allow "${rule[@]}" comment "LiteNAS $1"
 		ip -4 route add "$peer" via "$container_ip" dev "$bridge" proto 186
-	elif [[ -d /etc/nginx/snippets ]]; then
-		# Nginx can bind the origin only after the bridge gateway exists.
-		for listener in "$bundle/cloudflared/"*-cloudflared-bridge.conf; do
-			install -m 0644 "$listener" "/etc/nginx/snippets/${listener##*/}"
-		done
-		if systemctl is-active --quiet lite-nas-nginx.service; then
-			docker exec lite-nas-nginx /usr/sbin/nginx -t
-			systemctl --no-block reload lite-nas-nginx.service
-		fi
+	else
+		# Cloudflare reaches Nginx directly. Retire both historical host origin rules.
+		ufw --force delete allow "${rule[@]}"
+		ufw --force delete allow in on "$bridge" from "$peer" to "$destination" port 80,8081 proto tcp
 	fi
 	;;
 stop)
 	if [[ "$service" == tailscale ]]; then
 		ip -4 route del "$peer" via "$container_ip" dev "$bridge" proto 186 2>/dev/null || true
+		ufw --force delete allow "${rule[@]}"
 	fi
-	# Keep the dedicated firewall in place if its corresponding UFW rule
-	# cannot be removed.
-	ufw --force delete allow "${rule[@]}"
 	nft destroy table inet "$table"
 	;;
 *) exit 2 ;;

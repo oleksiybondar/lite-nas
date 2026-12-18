@@ -278,7 +278,7 @@ func (m *scanManager) currentTranslationSource(ctx context.Context, id, field st
 	return value, err
 }
 
-// runTranslationScan translates gallery text, user tags, and English BLIP captions.
+// runTranslationScan translates gallery text, user tags, and English captions.
 func (m *scanManager) runTranslationScan(ctx context.Context, job scanJob, user string) {
 	defer m.release(job)
 	finish := func(status, summary string) {

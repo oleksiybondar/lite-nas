@@ -17,7 +17,7 @@ import (
 	"lite-nas/shared/fileaccess"
 )
 
-// fileServiceClient calls only the configured loopback File Service origin.
+// fileServiceClient calls only the configured private File Service origin.
 type fileServiceClient struct {
 	origin string
 	client *http.Client

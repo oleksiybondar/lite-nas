@@ -19,7 +19,7 @@ ExecStart=/usr/bin/docker run \
     --memory=27m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network lite-nas-security \
     --userns host \
     --read-only \
     --cap-drop=ALL \
@@ -36,6 +36,8 @@ ExecStart=/usr/bin/docker run \
     --mount type=bind,src=/var/log/lite-nas/security-automation.log,dst=/var/log/security-automation.log \
     --mount type=bind,src=/etc/lite-nas/security-automation,dst=/etc/lite-nas/security-automation,readonly \
     --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/sys/class/net,dst=/sys/class/net,readonly \
+    --mount type=bind,src=/sys/devices,dst=/sys/devices,readonly \
     --mount type=bind,src=/run/lite-nas-security-automation-effect,dst=/run/lite-nas-security-automation-effect,readonly \
     --mount type=bind,src=/var/lib/lite-nas/security-automation,dst=/var/lib/lite-nas/security-automation \
     ${SECURITY_AUTOMATION_IMAGE}

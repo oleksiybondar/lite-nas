@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -242,14 +242,14 @@ func (runtime *automationRuntime) applyOneWayIncident(ctx context.Context, id st
 // including currently down devices so their UFW rules remain effective if up.
 // The privileged helper independently rechecks every interface before UFW.
 func discoverPhysicalIngressInterfaces() ([]string, error) {
-	interfaces, err := net.Interfaces()
+	interfaces, err := os.ReadDir("/sys/class/net")
 	if err != nil {
 		return nil, err
 	}
 	var names []string
 	for _, iface := range interfaces {
-		if physicalIngressInterface(iface.Name) == nil {
-			names = append(names, iface.Name)
+		if physicalIngressDevice(iface.Name()) == nil {
+			names = append(names, iface.Name())
 		}
 	}
 	if len(names) == 0 || len(names) > 16 {
@@ -261,7 +261,7 @@ func discoverPhysicalIngressInterfaces() ([]string, error) {
 
 // invokePrivilegedUFW requests a fixed operation from the confined host helper.
 func invokePrivilegedUFW(ctx context.Context, operation, incidentID, iface, source, actionName string) error {
-	if _, err := ufwHelperArguments(operation, incidentID, iface, source, actionName, physicalIngressInterface); err != nil {
+	if _, err := ufwHelperArguments(operation, incidentID, iface, source, actionName, physicalIngressDevice); err != nil {
 		return err
 	}
 	return automationhost.Call(ctx, ufwSocket, 45*time.Second, ufwRequest{

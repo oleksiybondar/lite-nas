@@ -1,4 +1,4 @@
-// Command stream-service serves authorized original media over loopback HTTP.
+// Command stream-service serves authorized original media over private HTTP.
 package main
 
 import (
@@ -49,7 +49,7 @@ func main() {
 	}
 }
 
-// run sets up TLS-backed NATS clients and the loopback media server.
+// run sets up TLS-backed NATS clients and the private media server.
 func run(ctx context.Context, configPath string) error {
 	if os.Geteuid() == 0 {
 		return errors.New("stream-service must run as a non-root user")

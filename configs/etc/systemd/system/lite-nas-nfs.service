@@ -1,15 +1,19 @@
 [Unit]
 Description=LiteNAS NFS share container
 AssertSecurity=apparmor
-Requires=docker.service lite-nas-share-sources@nfs.service system-lite-nas-nfs.slice
-After=docker.service lite-nas-share-sources@nfs.service network-online.target system-lite-nas-nfs.slice
-Wants=network-online.target lite-nas-nfs-manager.service
+Requires=docker.service lite-nas-share-sources@nfs.service system-lite-nas-nfs.slice lite-nas-share-network.service
+After=docker.service nats-server.service lite-nas-share-sources@nfs.service network-online.target system-lite-nas-nfs.slice lite-nas-share-network.service
+Wants=network-online.target nats-server.service lite-nas-nfs-manager.service
 
 [Service]
 MemorySwapMax=0
 Type=simple
 Slice=system-lite-nas-nfs.slice
 EnvironmentFile=/etc/lite-nas/nfs-manager.env
+RuntimeDirectory=lite-nas-nfs-network
+RuntimeDirectoryMode=0700
+EnvironmentFile=-/run/lite-nas-nfs-network/listeners.env
+ExecStartPre=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/share-listeners.sh nfs
 ExecStartPre=/usr/bin/docker image inspect ${SHARE_MANAGER_IMAGE}
 # The server starts as root for client UID/GID mapping.
 ExecStart=/usr/bin/docker run \
@@ -20,7 +24,9 @@ ExecStart=/usr/bin/docker run \
     --init \
     --user=0:0 \
     --userns host \
-    --network host \
+    --network=name=lite-nas-operational,mac-address=02:4c:4e:53:01:03 \
+    --network=name=lite-nas-share,ip=172.30.81.3,gw-priority=1,driver-opt=com.docker.network.endpoint.ifname=share0 \
+    $SHARE_PUBLISH_ARGS \
     --read-only \
     --cap-drop=ALL \
     --cap-add=SETUID \
@@ -51,10 +57,12 @@ ExecStart=/usr/bin/docker run \
     --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
     --mount type=bind,src=/var/log/lite-nas/nfs-manager.log,dst=/var/log/nfs-manager.log \
     --mount type=bind,src=/etc/ganesha,dst=/etc/ganesha,readonly \
+    --mount type=bind,src=/run/lite-nas-nfs-network/ganesha.conf,dst=/etc/ganesha/ganesha.conf,readonly \
     --mount type=bind,src=/var/lib/lite-nas/nfs,dst=/var/lib/lite-nas/nfs \
     --mount type=bind,src=/var/lib/lite-nas/nfs-recovery,dst=/var/lib/nfs \
     --tmpfs /run/ganesha:rw,nosuid,nodev,size=4m \
     ${SHARE_MANAGER_IMAGE}
+ExecStartPost=+/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/share-listeners.sh nfs tailnet-route
 ExecStartPost=/usr/bin/timeout 15s /usr/bin/bash -c 'until /usr/bin/docker exec lite-nas-nfs /usr/local/bin/share-container nfs ready >/dev/null 2>&1; do /usr/bin/sleep 0.2; done'
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-nfs
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-nfs

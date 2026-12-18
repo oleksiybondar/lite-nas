@@ -18,7 +18,7 @@ export type GraphNode = {
   detail?: string;
 };
 
-/** A connection with optional waypoints and interface addresses. */
+/** A connection with optional waypoints, interface addresses, and network identity. */
 export type GraphLink = {
   from: string;
   to: string;
@@ -26,6 +26,7 @@ export type GraphLink = {
   label?: string;
   labelAt?: Point;
   kind?: "host-resource";
+  network?: string;
 };
 
 /** A complete topology drawing shared by the browser and both exports. */
@@ -272,6 +273,15 @@ function physicalLinks(networks: TopologyNetwork[], ports: TopologyHostInterface
   }));
 }
 
+/** Associates each observed link with the network at either end, or the host namespace. */
+function assignNetworks(links: GraphLink[], routers: Segment[]): GraphLink[] {
+  const networkIds = new Set(routers.map(({ id }) => id));
+  return links.map((link) => ({
+    ...link,
+    network: [link.from, link.to].find((id) => networkIds.has(id)) ?? "docker-host",
+  }));
+}
+
 /** Builds the observed topology using Docker memberships and reported Linux links. */
 export function buildTopologyGraph(
   { containers, networks, host_interfaces: interfaces = [], host_name }: TopologySnapshot,
@@ -310,10 +320,13 @@ export function buildTopologyGraph(
     width: (last ? last.left + last.width : 0) + 32,
     height: Math.max(routerY + 100, ...nodes.map(({ at }) => at[1] + 98)),
     nodes,
-    links: [
-      ...uplinks.map((edge, index) => routeUplink(edge, byId, index)),
-      ...shared.links,
-      ...placements.flatMap((lane) => lane.links),
-    ],
+    links: assignNetworks(
+      [
+        ...uplinks.map((edge, index) => routeUplink(edge, byId, index)),
+        ...shared.links,
+        ...placements.flatMap((lane) => lane.links),
+      ],
+      routers,
+    ),
   };
 }

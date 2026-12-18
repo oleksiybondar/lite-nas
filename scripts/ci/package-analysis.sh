@@ -176,7 +176,27 @@ done
 	grep -Fq '["start", "stop", "restart"]' "$polkit_policy"
 	grep -Fq 'subject.user === "lite-nas-services-manager"' "$polkit_policy"
 	grep -Fq 'org.freedesktop.systemd1.manage-unit-files' "$polkit_policy"
-	python3 scripts/deploy/test_systemd_polkit_rules.py
+	manager_file_rule=$(
+		cat <<'RULE'
+    if (subject.user === "lite-nas-services-manager" &&
+        action.id === "org.freedesktop.systemd1.manage-unit-files") {
+        return polkit.Result.YES;
+    }
+RULE
+	)
+	if [[ "$(<"$polkit_policy")" != *"$manager_file_rule"* ]]; then
+		log.error "Systemd unit-file management must be restricted to the services manager"
+		exit 1
+	fi
+	watchdog_rule="$(sed -n '/subject.user === "lite-nas-service-watchdog"/,$p' "$polkit_policy")"
+	if [[ "$watchdog_rule" == *manage-unit-files* ]] ||
+		grep -Fq 'recoverableUnits' "$polkit_policy"; then
+		log.error "Watchdog policy must not grant unit-file management or hard-code recoverable units"
+		exit 1
+	fi
+	grep -Fq '@:\\-]*\.service$/' "$polkit_policy"
+	grep -Fq '["start", "stop"].indexOf(action.lookup("verb")) !== -1' <<<"$watchdog_rule"
+	grep -Fq 'serviceUnitPattern.test(watchdogUnit)' <<<"$watchdog_rule"
 )
 if grep -q 'sudo' docker/services-manager/Dockerfile docker/service-watchdog/Dockerfile; then
 	log.error "System management images must not retain sudo policy"

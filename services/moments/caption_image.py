@@ -1,9 +1,4 @@
-"""Optional local BLIP caption worker for Moments image scans.
-
-Deployment installs Pillow, PyTorch, transformers 4.x, and a pinned BLIP base
-model under the protected Moments model directory. No model download is attempted while the service
-runs.
-"""
+"""Bounded offline SmolVLM caption inference using ONNX Runtime."""
 
 import base64
 import binascii
@@ -17,13 +12,20 @@ from ai_input import decode_model_input
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 import warnings
 
-# BLIP sees a 1024-pixel thumbnail; bound the original decode for 4 GB hosts.
 MAX_IMAGE_PIXELS = 100_000_000
-MAX_IMAGE_BYTES = 64 * 1024 * 1024
-MAX_REQUEST_BYTES = 96 * 1024 * 1024
+MAX_IMAGE_BYTES = 100 * 1024 * 1024
+MAX_REQUEST_BYTES = 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 1024
 SUPPORTED_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")
-# A short caption prefix encourages BLIP to name the visible subject.
-CAPTION_PREFIX = "A picture of"
+MODEL_DIR = "/usr/local/lib/lite-nas/moments/smolvlm-model"
+IMAGE_TOKEN_ID = 49190
+IMAGE_TOKEN_COUNT = 64
+EOS_TOKENS = {2, 49279}
+PROMPT = (
+    "<|im_start|>User:<fake_token_around_image><global-img>"
+    + "<image>" * IMAGE_TOKEN_COUNT
+    + "<fake_token_around_image>Describe this image in one short sentence."
+    + "<end_of_utterance>\nAssistant:"
+)
 
 
 def decode_image(encoded: str):
@@ -53,24 +55,86 @@ def decode_image_bytes(data: bytes):
         return source.convert("RGB")
 
 
+def load_model(model_dir: str = MODEL_DIR):
+    """Load the tokenizer and pinned CPU-compatible ONNX graphs once."""
+    from transformers import AutoTokenizer
+    import onnxruntime as ort
+
+    tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    options.inter_op_num_threads = 1
+    sessions = tuple(
+        ort.InferenceSession(
+            os.path.join(model_dir, "onnx", filename),
+            providers=["CPUExecutionProvider"],
+            sess_options=options,
+        )
+        for filename in (
+            "embed_tokens_int8.onnx",
+            "vision_encoder_quantized.onnx",
+            "decoder_model_merged_int8.onnx",
+        )
+    )
+    return tokenizer, sessions
+
+
+def caption(image, loaded) -> str:
+    """Generate an English caption for one image using one global image patch."""
+    import numpy as np
+    from PIL import Image
+
+    tokenizer, (embedding, vision, decoder) = loaded
+    resized = image.resize((512, 512), Image.Resampling.BILINEAR)
+    pixels = (np.asarray(resized, dtype=np.float32) / 127.5 - 1).transpose(2, 0, 1)
+    features = vision.run(None, {
+        "pixel_values": pixels[None, None],
+        "pixel_attention_mask": np.ones((1, 1, 512, 512), dtype=np.bool_),
+    })[0]
+    ids = np.asarray([tokenizer.encode(PROMPT, add_special_tokens=False)], dtype=np.int64)
+    embedded = embedding.run(None, {"input_ids": ids})[0]
+    if np.count_nonzero(ids == IMAGE_TOKEN_ID) != IMAGE_TOKEN_COUNT or features.shape != (1, 64, 576):
+        raise ValueError("invalid caption model image features")
+    embedded[ids == IMAGE_TOKEN_ID] = features.reshape(-1, 576)
+    cache = {
+        f"past_key_values.{layer}.{kind}": np.empty((1, 3, 0, 64), dtype=np.float32)
+        for layer in range(30)
+        for kind in ("key", "value")
+    }
+    generated = []
+    for _ in range(40):
+        length = cache["past_key_values.0.key"].shape[2]
+        count = embedded.shape[1]
+        outputs = decoder.run(None, {
+            "inputs_embeds": embedded,
+            "attention_mask": np.ones((1, length + count), dtype=np.int64),
+            "position_ids": np.arange(length, length + count, dtype=np.int64)[None, :],
+            **cache,
+        })
+        token = int(np.argmax(outputs[0][0, -1]))
+        if token in EOS_TOKENS:
+            break
+        generated.append(token)
+        cache = {
+            item.name.replace("present.", "past_key_values.", 1): value
+            for item, value in zip(decoder.get_outputs()[1:], outputs[1:])
+        }
+        embedded = embedding.run(None, {"input_ids": np.array([[token]], dtype=np.int64)})[0]
+    result = tokenizer.decode(generated, skip_special_tokens=True).strip()
+    if not result:
+        raise ValueError("caption model returned empty text")
+    return result
+
+
 def main() -> None:
     """Load local model weights once and caption newline-delimited image requests."""
     try:
         from PIL import Image
-        from transformers import BlipForConditionalGeneration, BlipProcessor
-
-        model_dir = os.environ.get(
-            "LITE_NAS_BLIP_MODEL_DIR", "/usr/local/lib/lite-nas/moments/blip-model"
-        )
-        processor = BlipProcessor.from_pretrained(model_dir, local_files_only=True)
-        model = BlipForConditionalGeneration.from_pretrained(
-            model_dir, local_files_only=True, use_safetensors=True
-        )
-        model.eval()
-    except (ImportError, OSError) as error:
-        print(f"BLIP startup failed: {type(error).__name__}: {error}", file=sys.stderr)
+        loaded = load_model(os.environ.get("LITE_NAS_CAPTION_MODEL_DIR", MODEL_DIR))
+    except Exception as error:
+        print(f"caption startup failed: {type(error).__name__}: {error}", file=sys.stderr)
         print('{"ready":false}', flush=True)
-        return
+        raise SystemExit(1) from error
 
     print('{"ready":true}', flush=True)
     while line := sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1):
@@ -82,10 +146,8 @@ def main() -> None:
             if set(request) != {"image"}:
                 raise ValueError("invalid caption request fields")
             image = decode_image(request["image"])
-            inputs = processor(images=image, text=CAPTION_PREFIX, return_tensors="pt")
-            output = model.generate(**inputs, max_new_tokens=40)
-            caption = processor.decode(output[0], skip_special_tokens=True).strip()
-            print(json.dumps({"caption": caption}), flush=True)
+            result = caption(image, loaded)
+            print(json.dumps({"caption": result}), flush=True)
         except (
             KeyError,
             ValueError,
@@ -94,7 +156,8 @@ def main() -> None:
             binascii.Error,
             Image.DecompressionBombWarning,
             Image.DecompressionBombError,
-        ):
+        ) as error:
+            print(f"caption request failed: {type(error).__name__}", file=sys.stderr)
             print('{"caption":""}', flush=True)
 
 

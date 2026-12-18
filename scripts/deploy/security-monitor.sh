@@ -103,6 +103,8 @@ deploy.securityMonitor.deployAntivirus() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
 	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue "$config_target" messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$config_target" scan host_prefix \
 		/mnt/host / || return 1
 	deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
@@ -202,6 +204,8 @@ deploy.securityMonitor.deployNetworkSecurity() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas || return 1
 	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue "$config_target" messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
 		/var/log/network-security.log /var/log/lite-nas/network-security.log || return 1
 	deploy.containerizedGoService.prepareLogTarget \
@@ -322,6 +326,12 @@ deploy.securityMonitor.deploy() {
 	fi
 	install -d -m 0711 -o root -g lite-nas /etc/lite-nas
 	deploy.installMergedConfig "$config_source" "$config_target" "$user" lite-nas || return 1
+	case "$name" in
+	log-analysis | security-automation)
+		deploy.containerizedGoService.setConfigValue "$config_target" messaging url \
+			tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
+		;;
+	esac
 	if [ "$name" = "log-analysis" ]; then
 		deploy.containerizedGoService.setConfigValue "$config_target" logging file_path \
 			/var/log/log-analysis.log /var/log/lite-nas/log-analysis.log || return 1
@@ -332,6 +342,8 @@ deploy.securityMonitor.deploy() {
 		sed -i "s@^rules_file=/etc/lite-nas/$name/rules.json\$@rules_file=/etc/lite-nas/$name/rules.d@" "$config_target"
 	fi
 	if [ "$name" = "operational-safety-automation" ]; then
+		deploy.containerizedGoService.setConfigValue "$config_target" messaging url \
+			tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 		# Earlier installs used the service name for transport cert paths, while
 		# the NATS account and certificate belong to lite-nas-ops-automation.
 		sed -i \
@@ -340,6 +352,12 @@ deploy.securityMonitor.deploy() {
 			"$config_target"
 	fi
 	if [ "$name" = "log-analysis" ]; then
+		if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
+			install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/log-analysis-network.sh" \
+				/usr/libexec/lite-nas/scripts/deploy/log-analysis-network.sh || return 1
+		fi
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-log-analysis-network.service" \
+			/etc/systemd/system/lite-nas-log-analysis-network.service || return 1
 		install -d -m 0750 -o "$user" -g lite-nas /etc/lite-nas/log-analysis
 		local legacy_rules=/etc/lite-nas/log-analysis/rules.json
 		if [ -f "$legacy_rules" ] && [ ! -d "$rules_target" ]; then
@@ -421,7 +439,7 @@ deploy.securityMonitor.deploy() {
 			/var/log/container-logs/lite-nas-log-analysis/log-analysis.log || return 1
 		deploy.containerizedGoService.installEnvironment \
 			"$user" "$user" /etc/lite-nas/log-analysis.env LOG_ANALYSIS "$image" \
-			lite-nas adm || return 1
+			lite-nas || return 1
 	else
 		local prefix="${name^^}" effect="lite-nas-$name-effect"
 		prefix="${prefix//-/_}"
@@ -496,7 +514,7 @@ deploy.securityMonitor.installRuleDropins() {
 	python3 "$DEPLOY_HELPER_DIR/migrate-rule-dropins.py" --repair-rule-drift "$source" "$target"
 }
 
-# Log Analysis binds its datagram socket in the container. Start it before
+# Log Analysis binds its private TCP listener in the container. Start it before
 # reloading rsyslog; its disk-assisted action queue holds records while the
 # container restarts.
 deploy.securityMonitor.refreshLogAnalysis() {

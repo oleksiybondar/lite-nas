@@ -89,6 +89,48 @@ test("topology redraws its SVG colors after the parent theme changes", () => {
   expect(label).toHaveAttribute("fill", "#f9fafb");
 });
 
+/** Renders a network connection for theme-sensitive wire color checks. */
+function NetworkCanvas() {
+  const diagram = useRef<SVGSVGElement>(null);
+  return (
+    <TopologyCanvas
+      diagram={diagram}
+      title="Network"
+      graph={{
+        width: 300,
+        height: 200,
+        nodes: [
+          { id: "bridge", name: "bridge", kind: "router", at: [100, 45] },
+          { id: "client", name: "client", kind: "machine", at: [100, 150] },
+        ],
+        links: [{ from: "bridge", to: "client", network: "bridge" }],
+      }}
+    />
+  );
+}
+
+test("topology adjusts network wire colors when the theme changes", () => {
+  localStorage.setItem(
+    themeSettingsStorageKey,
+    JSON.stringify({ source: "user", mode: "light", templateName: "default" }),
+  );
+  render(
+    <SharedThemeProvider>
+      <NetworkCanvas />
+    </SharedThemeProvider>,
+  );
+  const wire = screen.getByTestId("docker-topology-canvas").querySelector("polyline");
+  expect(wire).toHaveAttribute("stroke", "hsl(0, 75%, 28%)");
+  act(() => {
+    localStorage.setItem(
+      themeSettingsStorageKey,
+      JSON.stringify({ source: "user", mode: "dark", templateName: "default" }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: themeSettingsStorageKey }));
+  });
+  expect(wire).toHaveAttribute("stroke", "hsl(0, 75%, 70%)");
+});
+
 test("the canvas follows the resolved iframe theme even when browser storage disagrees", async () => {
   localStorage.setItem(
     themeSettingsStorageKey,

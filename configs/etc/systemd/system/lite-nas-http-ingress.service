@@ -1,0 +1,21 @@
+[Unit]
+Description=LiteNAS host HTTP and HTTPS ingress relay
+Requires=lite-nas-http-network.service
+After=lite-nas-http-network.service lite-nas-nginx.service
+PartOf=lite-nas-nginx.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/lite-nas/web-ingress
+User=lite-nas-web-ingress
+Group=lite-nas-web-ingress
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+Restart=on-failure
+RestartSec=3s

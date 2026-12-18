@@ -85,6 +85,8 @@ deploy.systemLoggingManager.installConfig() {
 	fi
 	install -d -m 0711 -o root -g "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_GROUP" "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_DIR"
 	deploy.installMergedConfig "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_SOURCE" "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_TARGET" "$LITE_NAS_SYSTEM_LOGGING_MANAGER_RUNTIME_USER" "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SYSTEM_LOGGING_MANAGER_CONFIG_TARGET" logging file_path \
 		/var/log/system-logging-manager.log /var/log/lite-nas/system-logging-manager.log || return 1
 }

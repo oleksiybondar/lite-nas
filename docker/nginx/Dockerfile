@@ -2,8 +2,9 @@ FROM lite-nas/lite-nas-base:1.0.0 AS nginx-package
 
 ARG DEBIAN_FRONTEND=noninteractive
 USER 0:0
+# Let APT select matching Ubuntu updates within the supported release series.
 RUN timeout -k 10s 900s apt-get update \
-    && timeout -k 10s 900s apt-get install --no-install-recommends -y nginx=1.28.3-2ubuntu1.14 util-linux=2.41.3-3ubuntu2.2 \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y 'nginx=1.28.*' 'util-linux=2.41.*' \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && printf 'lite-nas-nginx:x:10002:\n' >> /etc/group \

@@ -1,0 +1,19 @@
+[Unit]
+Description=LiteNAS reverse-proxy and host ingress Docker bridges
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=+/usr/bin/systemd-tmpfiles --create --prefix=/run/xtables.lock
+ExecStart=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/http-networks.sh
+ExecReload=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/http-networks.sh
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/xtables.lock
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET

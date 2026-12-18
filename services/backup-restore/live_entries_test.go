@@ -39,16 +39,53 @@ func TestRestoreDistributionModprobeLink(t *testing.T) {
 	}
 }
 
-// TestPostfixArchiveSkipsLiveSocket checks that the snapshot contains queue directories only.
-func TestPostfixArchiveSkipsLiveSocket(t *testing.T) {
-	store, spec := mustPostfixQueue(t)
-	listener, err := net.Listen("unix", store.hostPath("/var/spool/postfix/private/anvil"))
+// TestArchiveSkipsDaemonRuntimeSocket checks that each runtime socket is omitted from its snapshot.
+func TestArchiveSkipsDaemonRuntimeSocket(t *testing.T) {
+	for _, test := range []struct {
+		application string
+		root        string
+		socket      string
+		want        []string
+	}{
+		{
+			"postfix", "/var/spool/postfix", "/var/spool/postfix/private/anvil",
+			[]string{"metadata.json", "var/spool/postfix", "var/spool/postfix/private"},
+		},
+		{
+			"samba-manager", "/var/lib/samba", "/var/lib/samba/lock/msg.sock/28",
+			[]string{"metadata.json", "var/lib/samba", "var/lib/samba/lock", "var/lib/samba/lock/msg.sock"},
+		},
+	} {
+		t.Run(test.application, func(t *testing.T) {
+			store := mustShortHostStore(t)
+			if err := os.MkdirAll(filepath.Dir(store.hostPath(test.socket)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			spec := Spec{Application: test.application, Selections: []Selection{{Path: test.root, Directory: true}}}
+			mustListenUnix(t, store.hostPath(test.socket))
+			version := mustPrefixedBackup(t, store, spec)
+			paths := mustVersionArchivePaths(t, store, spec.Application, version)
+			if !reflect.DeepEqual(paths, test.want) {
+				t.Fatalf("snapshot paths = %v, want %v", paths, test.want)
+			}
+		})
+	}
+}
+
+// mustListenUnix creates a live socket for the duration of a test.
+func mustListenUnix(t *testing.T, path string) {
+	t.Helper()
+	listener, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	version := mustPrefixedBackup(t, store, spec)
-	archive, err := store.OpenVersion(spec.Application, version)
+	t.Cleanup(func() { _ = listener.Close() })
+}
+
+// mustVersionArchivePaths reads the members of a snapshot created by a test.
+func mustVersionArchivePaths(t *testing.T, store Store, application, version string) []string {
+	t.Helper()
+	archive, err := store.OpenVersion(application, version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,10 +94,7 @@ func TestPostfixArchiveSkipsLiveSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"metadata.json", "var/spool/postfix", "var/spool/postfix/private"}
-	if !reflect.DeepEqual(paths, want) {
-		t.Fatalf("snapshot paths = %v", paths)
-	}
+	return paths
 }
 
 // TestPostfixReplaceKeepsLiveFIFO checks that an endpoint created after backup survives replacement.
@@ -86,15 +120,21 @@ func TestPostfixReplaceKeepsLiveFIFO(t *testing.T) {
 	}
 }
 
-// mustPostfixQueue creates an isolated queue with a short path suitable for Unix sockets.
-func mustPostfixQueue(t *testing.T) (Store, Spec) {
+// mustShortHostStore creates an isolated host prefix short enough for Unix sockets.
+func mustShortHostStore(t *testing.T) Store {
 	t.Helper()
 	root, err := os.MkdirTemp("", "br-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	store := Store{Root: filepath.Join(root, "store"), HostPrefix: filepath.Join(root, "host")}
+	return Store{Root: filepath.Join(root, "store"), HostPrefix: filepath.Join(root, "host")}
+}
+
+// mustPostfixQueue creates isolated Postfix state for restore tests.
+func mustPostfixQueue(t *testing.T) (Store, Spec) {
+	t.Helper()
+	store := mustShortHostStore(t)
 	const queue = "/var/spool/postfix"
 	if err := os.MkdirAll(store.hostPath(queue+"/private"), 0o700); err != nil {
 		t.Fatal(err)

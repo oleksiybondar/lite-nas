@@ -1265,11 +1265,15 @@
       "captions": "Image captions",
       "vectors": "Semantic search",
       "translate": "Translation",
+      "offload": "Enable model offloading",
+      "singleBackgroundModel": "Single background model",
+      "singleBackgroundModelHint": "Run only one background model task at a time. Offload the previous model before switching workers; consecutive tasks on the same worker reuse it. Media processing is unaffected.",
+      "offloadHint": "Unload models after 30 minutes of inactivity. Disabling affects only idle offloading; manual offloading and the single-background-model policy still apply. Re-enabling starts a fresh 30-minute idle timer.",
       "disabled": "Disabled",
       "loading": "Loading service settings…",
       "loadFailed": "Could not load service settings.",
       "saveFailed": "Could not update the service setting.",
-      "retrying": "The setting was saved. Moments will retry the service action."
+      "retrying": "The setting was saved. Moments will retry applying it."
     },
     "signIn": "Sign in to Moments",
     "myCollections": "My collections",
@@ -1282,6 +1286,9 @@
       "reloadFailed": "Could not reload the model.",
       "upgradeFailed": "Could not upgrade the model from upstream. The active model was kept.",
       "reload": "Reload model",
+      "unload": "Offload model",
+      "unloading": "Offloading…",
+      "unloadFailed": "Could not offload the model from memory.",
       "upgrade": "Upgrade from upstream",
       "start": "Start model",
       "reloading": "Reloading…",
@@ -1293,7 +1300,7 @@
       "variant": "Model",
       "processes": "Processes",
       "lastError": "Last error",
-      "blip": "BLIP image captions",
+      "caption": "SmolVLM image captions",
       "embedding": "Text embeddings",
       "adminOnly": "This page is available to administrators only.",
       "translate": "OPUS translations"
@@ -1667,6 +1674,13 @@
       "confirmRemove": "Remove {username} from friends?"
     },
     "backgroundTasks": {
+      "worker": "Worker",
+      "workers": {
+        "captions": "Captions",
+        "vectors": "Vectors",
+        "translate": "Translation",
+        "media": "Media processor"
+      },
       "preferencesTitle": "Background workers",
       "preferencesDescription": "Inspect local AI models and the Moments background task queue.",
       "tabs": "Background worker preferences",

@@ -91,6 +91,8 @@ deploy.liteNASIntegrity.installConfig() {
 
 	install -d -m 0711 -o root -g "$LITE_NAS_INTEGRITY_CONFIG_GROUP" "$LITE_NAS_INTEGRITY_CONFIG_DIR"
 	deploy.installMergedConfig "$LITE_NAS_INTEGRITY_CONFIG_SOURCE" "$LITE_NAS_INTEGRITY_CONFIG_TARGET" "$LITE_NAS_INTEGRITY_RUNTIME_USER" "$LITE_NAS_INTEGRITY_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_INTEGRITY_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_INTEGRITY_CONFIG_TARGET" AIDE host_prefix \
 		/mnt/host / || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_INTEGRITY_CONFIG_TARGET" logging file_path \

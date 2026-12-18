@@ -402,6 +402,7 @@ test("a signed-in non-administrator can open the read-only background queue", as
         galleryId: "gallery",
         galleryName: "Shared trip",
         type: "VECTOR",
+        worker: "vectors",
         user: "bob",
         force: false,
         createdAt: "2026-11-30T10:00:00Z",

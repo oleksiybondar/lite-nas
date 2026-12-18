@@ -1,8 +1,8 @@
 [Unit]
 Description=LiteNAS system email notifier service
 AssertSecurity=apparmor
-Requires=docker.service nats-server.service lite-nas-before-startup.service
-After=docker.service network-online.target nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-smtp.socket
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-smtp.socket
 Wants=network-online.target
 Requires=system-lite_nas_system_email_notifier.slice
 After=system-lite_nas_system_email_notifier.slice
@@ -20,7 +20,8 @@ ExecStart=/usr/bin/docker run \
     --cpus=0.35 \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network lite-nas-operational \
+    --network=name=lite-nas-smtp,ip=172.30.79.2 \
     --userns host \
     --read-only \
     --cap-drop=ALL \

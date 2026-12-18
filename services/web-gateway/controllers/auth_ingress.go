@@ -13,7 +13,7 @@ var tailscaleIPv4 = netip.MustParsePrefix("100.64.0.0/10")
 // HTTPS reached an address assigned to one physical host interface. The
 // Cloudflare ingress and peers forwarded from the Tailscale IPv4 range are excluded.
 func verifiedDirectClientIP(ingress, realIP, localIP string) string {
-	if ingress != "direct-https" {
+	if ingress != "direct-https" && ingress != "physical-https" {
 		return ""
 	}
 	peer, peerErr := netip.ParseAddr(realIP)
@@ -23,6 +23,13 @@ func verifiedDirectClientIP(ingress, realIP, localIP string) string {
 	}
 	// A Tailscale peer can reach the same local listener as a LAN client.
 	if tailscaleIPv4.Contains(peer) {
+		return ""
+	}
+	// The host relay selects Nginx's dedicated listener for physical host ingress.
+	if ingress == "physical-https" {
+		if local.String() == "172.30.82.2" {
+			return realIP
+		}
 		return ""
 	}
 	interfaces, err := net.Interfaces()

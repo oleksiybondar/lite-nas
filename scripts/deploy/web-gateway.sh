@@ -164,6 +164,8 @@ deploy.webGateway.deploy() {
 		systemctl stop "$unit" || return 1
 	fi
 	deploy.webGateway.installConfig || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_WEB_GATEWAY_CONFIG_TARGET" http address 172.30.83.4:9090 127.0.0.1:9090 || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_WEB_GATEWAY_CONFIG_TARGET" messaging url tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	deploy.webGateway.installSharedAssets || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_WEB_GATEWAY_CONFIG_TARGET" \
 		logging file_path /var/log/web-gateway.log /var/log/lite-nas/web-gateway.log || return 1

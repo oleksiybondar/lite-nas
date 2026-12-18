@@ -1,52 +1,100 @@
-"""Detect the source language and translate short Moments metadata with local OPUS models."""
+"""Translate Moments metadata using pinned local OPUS ONNX graphs."""
 
+import json
 from pathlib import Path
-from functools import lru_cache
 
 LANGUAGES = {"en", "uk", "da"}
-MODEL_ROOT = Path("/usr/local/lib/lite-nas/moments/opus-model")
+MODEL_ROOT = Path("/usr/local/lib/lite-nas/moments/opus-onnx-model")
 MODEL_ID = "Helsinki-NLP/opus-mt"
 
 
-@lru_cache(maxsize=2)
-def load_pair(source: str, target: str):
-    """Reuse bounded in-memory OPUS weights for repeated metadata requests."""
-    from transformers import MarianMTModel, MarianTokenizer
-
-    directory = MODEL_ROOT / f"{source}-{target}"
-    tokenizer = MarianTokenizer.from_pretrained(directory, local_files_only=True)
-    model = MarianMTModel.from_pretrained(directory, local_files_only=True)
-    model.eval()
-    return tokenizer, model
+def load_model() -> dict:
+    """Create an empty cache; direction sessions and the detector load on first use."""
+    return {}
 
 
-def detect_language(text: str) -> str:
-    """Return one supported language for a bounded nonempty text."""
-    import langid
+def detect_language(text: str, loaded: dict | None = None) -> str:
+    """Detect supported text, caching the classifier only in its owning runtime."""
 
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         raise ValueError("text must contain 1 to 4000 characters")
-    langid.set_languages(["en", "uk", "da"])
-    language, _ = langid.classify(text)
+    from langid.langid import LanguageIdentifier, model
+
+    cache = loaded if loaded is not None else load_model()
+    if "identifier" not in cache:
+        identifier = LanguageIdentifier.from_modelstring(model)
+        identifier.set_languages(["en", "uk", "da"])
+        cache["identifier"] = identifier
+    language, _ = cache["identifier"].classify(text)
     if language not in LANGUAGES:
         raise ValueError("language is not supported")
     return language
 
 
-def translate(text: str, source: str, target: str) -> str:
-    """Translate through locally installed pair weights without network access."""
+def translate(text: str, source: str, target: str, loaded: dict | None = None) -> str:
+    """Reuse lazily loaded local direction sessions, pivoting through English."""
     if source not in LANGUAGES or target not in LANGUAGES:
         raise ValueError("unsupported language")
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         raise ValueError("text must contain 1 to 4000 characters")
     if source == target:
         return text
+    cache = loaded if loaded is not None else load_model()
     if source != "en" and target != "en":
-        return translate(translate(text, source, "en"), "en", target)
-    import torch
+        return translate(translate(text, source, "en", cache), "en", target, cache)
+    import numpy as np
 
-    tokenizer, model = load_pair(source, target)
-    encoded = tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
-    with torch.inference_mode():
-        generated = model.generate(**encoded, max_new_tokens=512)
-    return tokenizer.batch_decode(generated, skip_special_tokens=True)[0].strip()
+    pair = f"{source}-{target}"
+    if pair not in cache:
+        cache[pair] = load_direction(pair)
+    tokenizer, config, encoder, decoder = cache[pair]
+    encoded = tokenizer(text, return_tensors="np", truncation=True, max_length=512)
+    hidden = encoder.run(None, dict(encoded))[0]
+    tokens = [config["decoder_start_token_id"]]
+    for _ in range(512):
+        logits = decoder.run(["logits"], {
+            "encoder_attention_mask": encoded["attention_mask"],
+            "input_ids": np.asarray([tokens], dtype=np.int64),
+            "encoder_hidden_states": hidden,
+        })[0]
+        logits[0, -1, config["pad_token_id"]] = -np.inf
+        token = int(np.argmax(logits[0, -1]))
+        if token == config["eos_token_id"]:
+            break
+        tokens.append(token)
+    else:
+        raise RuntimeError("translation exceeded model output limit")
+    result = tokenizer.decode(tokens[1:], skip_special_tokens=True).strip()
+    if not result:
+        raise RuntimeError("translation model returned empty text")
+    return result
+
+
+def load_direction(pair: str):
+    """Load one validated OPUS direction's tokenizer and both CPU ONNX sessions."""
+    if pair not in {"en-uk", "uk-en", "en-da", "da-en"}:
+        raise ValueError("unsupported translation direction")
+    from transformers import MarianTokenizer
+    import onnxruntime as ort
+
+    directory = MODEL_ROOT / pair
+    tokenizer = MarianTokenizer.from_pretrained(directory, local_files_only=True)
+    with (directory / "config.json").open(encoding="utf-8") as config_file:
+        config = json.load(config_file)
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    options.enable_cpu_mem_arena = False
+    options.enable_mem_pattern = False
+    encoder = ort.InferenceSession(
+        str(directory / "onnx/encoder_model_quantized.onnx"),
+        sess_options=options,
+        providers=["CPUExecutionProvider"],
+    )
+    decoder = ort.InferenceSession(
+        str(directory / "onnx/decoder_model_quantized.onnx"),
+        sess_options=options,
+        providers=["CPUExecutionProvider"],
+    )
+    return tokenizer, config, encoder, decoder

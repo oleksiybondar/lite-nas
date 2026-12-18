@@ -205,7 +205,7 @@ func TestLoginEchoesValidatedReturnPath(t *testing.T) {
 
 // Requirements: moments/IR-002
 func TestListenerRejectsExternalBind(t *testing.T) {
-	if err := validateListener("0.0.0.0:9091"); err == nil {
+	if err := validateListener("0.0.0.0:9091", "172.30.83.3:9091"); err == nil {
 		t.Fatal("expected external listener to be rejected")
 	}
 }
@@ -350,8 +350,31 @@ func TestPackagedMomentsConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.HTTP.Address != "127.0.0.1:9091" {
+	if config.HTTP.Address != "172.30.83.3:9091" {
 		t.Fatalf("HTTP address = %q", config.HTTP.Address)
+	}
+}
+
+// TestPackagedMomentsUsesDedicatedAuxiliaryEndpoint verifies worker RPCs get their own broker address.
+func TestPackagedMomentsUsesDedicatedAuxiliaryEndpoint(t *testing.T) {
+	config, err := loadConfig("../../configs/etc/lite-nas/moments.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.AuxiliaryURL != "tls://lite-nas-nats-moments:4222" {
+		t.Fatalf("auxiliary URL = %q", config.AuxiliaryURL)
+	}
+}
+
+// TestPackagedMomentsUsesGeocoderRelay verifies the deployed API uses its private relay.
+func TestPackagedMomentsUsesGeocoderRelay(t *testing.T) {
+	t.Setenv("LITE_NAS_GEOCODER_RELAY", "1")
+	config, err := loadConfig("../../configs/etc/lite-nas/moments.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.GeocoderURL != geocoderRelayURL {
+		t.Fatalf("geocoder endpoint = %q, want %q", config.GeocoderURL, geocoderRelayURL)
 	}
 }
 
@@ -438,12 +461,12 @@ func TestMomentsConfigRejectsUnsafeSettings(t *testing.T) {
 	for _, test := range []struct {
 		name, old, replacement string
 	}{
-		{"external listener", "address=127.0.0.1:9091", "address=0.0.0.0:9091"},
-		{"malformed listener", "address=127.0.0.1:9091", "address=invalid"},
+		{"external listener", "address=172.30.83.3:9091", "address=0.0.0.0:9091"},
+		{"malformed listener", "address=172.30.83.3:9091", "address=invalid"},
 		{"invalid cookie domain", "cookie_domain=", "cookie_domain=/invalid"},
 		{"missing token issuer", "issuer=lite-nas-auth", "issuer="},
-		{"missing HTTP address", "address=127.0.0.1:9091", "address="},
-		{"external file service", "file_service_url=http://127.0.0.1:8082", "file_service_url=http://example.com:8082"},
+		{"missing HTTP address", "address=172.30.83.3:9091", "address="},
+		{"external file service", "file_service_url=http://172.30.83.5:8082", "file_service_url=http://example.com:8082"},
 		{"relative database path", "database_path=/var/lib/lite-nas/moments/moments.db", "database_path=relative.db"},
 		{"relative thumbnail path", "thumbnail_dir=/var/lib/lite-nas/moments/thumbnails", "thumbnail_dir=thumbnails"},
 		{"relative working directory", "working_dir=/home", "working_dir=Photos"},

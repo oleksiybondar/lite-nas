@@ -31,6 +31,10 @@ deploy.backupRestore.deploy() {
 	install -d -o root -g root -m 0700 /var/lib/lite-nas/backup || return 1
 	# Backup Restore uses the configured broker and its own client identity.
 	"$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh" --no-restart --no-nats-config || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/backup-restore.conf messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/backup-restore.conf messaging unix_socket \
+		/run/lite-nas-backup-nats/broker.sock "" || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --no-restart --user lite-nas-backup-restore || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	install -D -o root -g root -m 0644 "$source_etc/tmpfiles.d/lite-nas-backup-restore.conf" \
@@ -50,11 +54,14 @@ deploy.backupRestore.deploy() {
 	deploy.containerizedGoService.installLogAnalysisDropIn \
 		"$source_etc/lite-nas/log-analysis/rules.d/$name.json" || return 1
 	deploy.containerizedGoService.installProfile "$profile" || return 1
+	deploy.containerizedGoService.installProfile lite-nas-backup-nats || return 1
 	deploy.containerizedGoService.removeLegacyProfile \
 		/etc/apparmor.d/usr.libexec.lite-nas.backup-restore "$legacy_profile" || return 1
 	deploy.containerizedGoService.removeHostBinary "$legacy_profile" || return 1
 	deploy.containerizedGoService.installResourceSlice "$name" /etc/systemd/system || return 1
 	install -D -o root -g root -m 0644 "$source_etc/systemd/system/$unit" "/etc/systemd/system/$unit" || return 1
+	install -D -o root -g root -m 0644 "$source_etc/systemd/system/lite-nas-backup-nats.service" \
+		/etc/systemd/system/lite-nas-backup-nats.service || return 1
 	if [ "$should_start" = 1 ]; then
 		deploy.containerizedGoService.activateLogAnalysisForwarding || return 1
 		deploy.enableAndRefreshService "$unit" || return 1

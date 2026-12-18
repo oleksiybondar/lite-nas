@@ -29,7 +29,7 @@ func TestPackagedStreamConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Address != "127.0.0.1:8083" {
+	if config.Address != "172.30.83.6:8083" {
 		t.Fatalf("HTTP address = %q", config.Address)
 	}
 }
@@ -58,11 +58,11 @@ func TestStreamConfigRejectsUnsafeOverrides(t *testing.T) {
 		old  string
 		new  string
 	}{
-		{"plain NATS", "url=tls://127.0.0.1:4222", "url=nats://127.0.0.1:4222"},
+		{"plain NATS", "url=tls://lite-nas-nats-operational:4222", "url=nats://lite-nas-nats-operational:4222"},
 		{"wrong client", "client_name=stream-service", "client_name=other-service"},
 		{"relative CA", "ca=/etc/lite-nas/certificates/transport/root-ca.crt", "ca=relative.crt"},
-		{"external HTTP", "address=127.0.0.1:8083", "address=0.0.0.0:8083"},
-		{"invalid port", "address=127.0.0.1:8083", "address=127.0.0.1:70000"},
+		{"external HTTP", "address=172.30.83.6:8083", "address=0.0.0.0:8083"},
+		{"invalid port", "address=172.30.83.6:8083", "address=127.0.0.1:70000"},
 		{"root read scope", "read_roots=/home", "read_roots=/"},
 		{"relative read scope", "read_roots=/home", "read_roots=relative"},
 		{

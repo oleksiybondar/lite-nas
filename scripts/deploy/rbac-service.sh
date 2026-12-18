@@ -113,6 +113,8 @@ deploy.rbacService.installConfig() {
 		"$LITE_NAS_RBAC_CONFIG_TARGET" \
 		"$LITE_NAS_RBAC_RUNTIME_USER" \
 		"$LITE_NAS_RBAC_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_RBAC_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_RBAC_CONFIG_TARGET" \
 		rbac host_prefix /mnt/host / || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_RBAC_CONFIG_TARGET" \

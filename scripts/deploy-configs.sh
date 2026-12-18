@@ -355,6 +355,12 @@ for original_config in "$service_configs_saved/"*.conf; do
 	cp -p "$original_config" "$target_dir/lite-nas/$config_name"
 	cat "$service_configs_saved/$config_name.merged" >"$target_dir/lite-nas/$config_name"
 done
+for cli in backup-restore-cli security-automation-cli system-logging-manager-cli security-logging-manager-cli \
+	system-metrics-cli network-metrics-cli zfs-metrics-cli; do
+	if [ -f "$source_dir/lite-nas/$cli.conf" ]; then
+		deploy.migrateCLINatsConfig "$target_dir/lite-nas/$cli.conf"
+	fi
+done
 if [ -d "$security_monitor_saved/log-analysis" ]; then
 	cp -a "$security_monitor_saved/log-analysis" "$target_dir/lite-nas/"
 fi
@@ -410,7 +416,8 @@ reconcile_backup_selections "$target_dir/lite-nas/backup.d/systemd.conf" \
 	/etc/systemd/system/lite-nas-log-analysis.socket \
 	/etc/systemd/system/lite-nas-systemd-unit-file-control.socket \
 	/etc/systemd/system/lite-nas-systemd-unit-file-control@.service \
-	/etc/systemd/system/lite-nas-nats@.service
+	/etc/systemd/system/lite-nas-nats@.service \
+	/etc/systemd/system/lite-nas-share-nats@.service
 nats_spec="$target_dir/lite-nas/backup.d/nats-server.conf"
 reconcile_backup_selections "$nats_spec" \
 	"$source_dir/lite-nas/backup.d/nats-server.conf" \
@@ -424,7 +431,8 @@ if [ -f "$nats_spec" ]; then
 	}' "$nats_spec"
 fi
 reconcile_backup_selections "$target_dir/lite-nas/backup.d/docker-runtime.conf" \
-	"$source_dir/lite-nas/backup.d/docker-runtime.conf"
+	"$source_dir/lite-nas/backup.d/docker-runtime.conf" \
+	/etc/lite-nas/docker-networks/nats-host.args
 for tunnel_service in cloudflared-container tailscale-container; do
 	reconcile_backup_selections "$target_dir/lite-nas/backup.d/$tunnel_service.conf" \
 		"$source_dir/lite-nas/backup.d/$tunnel_service.conf"

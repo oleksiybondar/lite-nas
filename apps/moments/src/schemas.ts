@@ -60,7 +60,7 @@ export const momentsConfigSchema = z.object({ workingDir: hostPathSchema });
 
 /** Runtime model worker facts returned by the administrator model API. */
 export const aiModelStatusSchema = z.object({
-  id: z.enum(["blip", "embedding", "translate"]),
+  id: z.enum(["caption", "embedding", "translate"]),
   name: z.string(),
   status: z.enum(["running", "failed", "disabled"]),
   version: z.string().optional(),
@@ -88,6 +88,7 @@ export const momentsQueueSchema = z.object({
       galleryId: z.string(),
       galleryName: z.string(),
       type: z.string(),
+      worker: z.enum(["captions", "vectors", "translate", "media"]),
       user: z.string(),
       force: z.boolean().default(false),
       createdAt: z.string(),
@@ -100,6 +101,7 @@ export const momentsQueueSchema = z.object({
         galleryId: z.string(),
         galleryName: z.string(),
         type: z.string(),
+        worker: z.enum(["captions", "vectors", "translate", "media"]),
         user: z.string(),
         force: z.boolean().default(false),
         createdAt: z.string(),
@@ -470,13 +472,21 @@ export const momentsSettingsSchema = z.object({
 export type MomentsSettings = z.infer<typeof momentsSettingsSchema>;
 
 export const modelModeSchema = z.enum(["disabled", "local"]);
-export const applicationSettingSchema = z.object({
-  name: z.enum(["ai.captions", "ai.vectors", "ai.translate", "media.processor"]),
-  value: modelModeSchema,
-  description: z.string(),
-});
-export const applicationSettingUpdateSchema = applicationSettingSchema.pick({
-  name: true,
-  value: true,
-});
+export const applicationSettingSchema = z.union([
+  z.object({
+    name: z.enum(["ai.captions", "ai.vectors", "ai.translate", "media.processor"]),
+    value: modelModeSchema,
+    description: z.string(),
+  }),
+  z.object({
+    name: z.enum(["ai.offload", "ai.singleBackgroundModel"]),
+    value: z.enum(["true", "false"]),
+    description: z.string(),
+  }),
+]);
+/** Validate values against their owning setting before making an API request. */
+export const applicationSettingUpdateSchema = z.union([
+  applicationSettingSchema.options[0].omit({ description: true }),
+  applicationSettingSchema.options[1].omit({ description: true }),
+]);
 export type ApplicationSetting = z.infer<typeof applicationSettingSchema>;

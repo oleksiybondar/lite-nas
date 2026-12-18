@@ -1,7 +1,10 @@
 [Unit]
+Requires=lite-nas-http-network.service
+After=lite-nas-http-network.service
 Description=LiteNAS Moments service
 After=network-online.target docker.service nats-server.service lite-nas-before-startup.service
-Wants=network-online.target
+Wants=network-online.target lite-nas-moments-geocoder.service
+After=lite-nas-moments-geocoder.service
 Requires=docker.service nats-server.service lite-nas-before-startup.service
 Requires=system-lite_nas_user_facing-moments.slice
 After=system-lite_nas_user_facing-moments.slice
@@ -26,7 +29,12 @@ ExecStart=/usr/bin/docker run \
     --memory=247m \
     --label org.lite-nas.origin=lite-nas \
     --init \
-    --network host \
+    --network lite-nas-operational \
+    --network=name=lite-nas-http,ip=172.30.83.3 \
+    --network lite-nas-moments \
+    --network=name=lite-nas-moments-egress,ip=172.30.84.2 \
+    --dns=127.0.0.1 \
+    --env=LITE_NAS_GEOCODER_RELAY=1 \
     --userns host \
     --read-only \
     --cap-drop=ALL \

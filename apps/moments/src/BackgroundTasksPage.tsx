@@ -161,6 +161,15 @@ function QueueRow({
         {entry.user}
         {entry.force ? ` · ${getLabel("moments.backgroundTasks.force")}` : ""}
       </Typography>
+      <Typography
+        data-test-class="background-task-worker"
+        color="text.secondary"
+        variant="body2"
+        sx={{ minWidth: { sm: 160 } }}
+      >
+        {getLabel("moments.backgroundTasks.worker")}:{" "}
+        {getLabel(`moments.backgroundTasks.workers.${entry.worker}`)}
+      </Typography>
       <Chip
         color={entry.running ? "primary" : "default"}
         label={getLabel(

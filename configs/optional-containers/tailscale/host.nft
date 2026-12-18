@@ -10,14 +10,13 @@ table inet tailscale_docker_host {
 
         iifname "br-tailscale" ct state invalid counter drop
 
-        iifname "br-tailscale" \
-            ct state established,related counter accept
 
         iifname "br-tailscale" \
+            ether saddr 02:4c:4e:54:00:03 \
             ip saddr 100.64.0.0/10 \
             ip daddr $HOST_IPV4 \
-            tcp dport { 22, 443, 445, 2049 } \
-            ct state new counter accept
+            tcp dport 22 \
+            ct state { new, established } counter accept
 
         iifname "br-tailscale" counter drop
     }
@@ -27,6 +26,13 @@ table inet tailscale_docker_host {
         policy accept;
 
         iifname "br-tailscale" ct state invalid counter drop
+
+        iifname "br-tailscale" oifname "br-tailscale" \
+            ip saddr 100.64.0.0/10 ip daddr 172.30.77.3 tcp dport 443 \
+            ct state { new, established } counter accept
+        iifname "br-tailscale" oifname "br-tailscale" \
+            ip saddr 172.30.77.3 ip daddr 100.64.0.0/10 tcp sport 443 \
+            ct state established counter accept
 
         # Prevent decrypted VPN traffic from reaching
         # other LAN devices or external destinations.

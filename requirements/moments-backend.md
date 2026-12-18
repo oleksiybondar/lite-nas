@@ -77,6 +77,39 @@ existing browser-session requirements remain in
   same-origin OpenAPI documents and browser API references. Moments uses the
   same Scalar reference as web-gateway; File Service and Stream
   Service continue to bundle Swagger UI assets.
+- **moments-backend/IR-004:** Caption, vector, and translation workers share
+  lazy model lifecycle handling. Starting a worker connects its NATS API without
+  loading inference weights; status uses installed-model metadata without
+  warming or extending the model cache. The first validated inference loads the
+  required model resources. Subsequent tasks reuse them, and 30 minutes of
+  inactivity after the last task completes releases sessions and tokenizers
+  without stopping the service. In-flight inference must never be evicted.
+  The next task loads the resources again. Translation directions and language
+  detection load independently on demand and share the worker's idle deadline.
+  Explicit administrator reload and verified embedding upgrades remain supported.
+  Administrators can set the global `ai.offload` setting to string `"true"` or
+  `"false"` through the settings HTTP and NATS APIs. It defaults to `"true"` for
+  new installations and upgrades. A persisted false retains models after first
+  use without making startup eager. Live updates apply to all enabled workers
+  without restart and are retried on failure. Re-enabling starts a fresh
+  30-minute idle interval; repeated unchanged policy updates do not reset it.
+  Workers fetch the saved policy through a restricted policy-only NATS RPC
+  before accepting inference. The AI settings UI exposes the switch and its
+  behavior in English, Ukrainian, and Danish.
+- **moments-backend/IR-005:** The default-on `ai.singleBackgroundModel` setting
+  permits at most one background model task at a time, independently of idle
+  offloading. Media processing is exempt and can run alongside model tasks when
+  parallel background processing is enabled. Before dispatching work to a
+  different model worker, Moments must receive an unload acknowledgment from
+  previously used model workers. Consecutive tasks using the same worker retain
+  its cache. Failed unloads leave the next task queued for retry. Enabling this
+  policy while model tasks are running lets them finish before further model
+  dispatch; disabling it restores existing bounded model concurrency. Queue
+  HTTP/NATS entries include their worker for pending, planned, and running tasks.
+  Administrators can explicitly unload any model from its AI-page icon-and-label
+  button or HTTP API. The worker unload RPC waits for active inference, releases
+  cached resources, and leaves the worker available for lazy loading. Explicit
+  and queue-driven unloads work even when idle offloading is disabled.
 - **moments-backend/IR-003:** Run the Moments API, media processor, caption,
   vector, and translation services from application files installed in their
   images under dedicated host UID/GID mappings and container AppArmor profiles.

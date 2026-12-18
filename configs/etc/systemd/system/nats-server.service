@@ -2,13 +2,12 @@
 Description=LiteNAS NATS container
 Requires=docker.service
 After=docker.service network-online.target
-Wants=network-online.target
+Wants=network-online.target lite-nas-cli-nats.service
 Requires=system-lite_nas_nats_server.slice
 After=system-lite_nas_nats_server.slice
 
 [Service]
 MemorySwapMax=0
-Environment=NATS_NETWORK_ARGS=--network=host NATS_MANAGE_NETWORKS=0
 EnvironmentFile=/etc/lite-nas/nats-server.env
 ExecStartPre=/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
 ExecStart=/usr/bin/docker run \
@@ -18,7 +17,14 @@ ExecStart=/usr/bin/docker run \
     --memory=141m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    $NATS_NETWORK_ARGS \
+    --network=name=lite-nas-operational,alias=lite-nas-nats-operational,mac-address=02:4c:4e:4d:00:05 \
+    --network=name=lite-nas-security,alias=lite-nas-nats-security,mac-address=02:4c:4e:4d:00:06 \
+    --network=name=lite-nas-ai,alias=lite-nas-nats-ai,mac-address=02:4c:4e:4d:00:07 \
+    --network=name=lite-nas-monitoring,mac-address=02:4c:4e:4d:00:01 \
+    --network=name=lite-nas-auth,mac-address=02:4c:4e:4d:00:02 \
+    --network=name=lite-nas-moments,alias=lite-nas-nats-moments,mac-address=02:4c:4e:4d:00:03 \
+    --network=name=lite-nas-cli,mac-address=02:4c:4e:4d:00:04 \
+    --sysctl=net.ipv4.ip_forward=0 \
     --userns host \
     --read-only \
     --cap-drop=ALL \

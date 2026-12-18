@@ -31,6 +31,37 @@ test("the live graph shows the real host namespace and leaves isolated container
   ]);
 });
 
+test("live graph assigns bridge and host connections to their network", () => {
+  const graph = buildTopologyGraph(
+    {
+      containers: [
+        { id: "host", names: ["host"], network_mode: "host" },
+        {
+          id: "client",
+          names: ["client"],
+          networks: [{ network_id: "bridge", name: "bridge" }],
+        },
+      ],
+      networks: [{ id: "bridge", name: "bridge", driver: "bridge", host_interface: "br0" }],
+      host_interfaces: [
+        { name: "br0", addresses: ["172.18.0.1/16"] },
+        { name: "eth0", master: "br0" },
+        { name: "eth1" },
+      ],
+    },
+    "Host",
+  );
+  expect(graph.links.map(({ from, to, network }) => ({ from, to, network }))).toEqual(
+    expect.arrayContaining([
+      { from: "docker-host", to: "bridge", network: "bridge" },
+      { from: "interface:eth0", to: "bridge", network: "bridge" },
+      { from: "interface:eth1", to: "docker-host", network: "docker-host" },
+      { from: "bridge", to: "container:client", network: "bridge" },
+      { from: "docker-host", to: "container:host", network: "docker-host" },
+    ]),
+  );
+});
+
 test("intended operational and security services have individual segment connections", () => {
   const graph = intendedTopology((key) => key);
   expect(graph.links).toEqual(

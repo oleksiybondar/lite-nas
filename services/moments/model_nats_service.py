@@ -18,8 +18,9 @@ import sys
 import nats
 
 from ai_input import decode_model_input, safe_ai_encoding
+from model_runtime import ModelRuntime
 
-MAX_IMAGE_BYTES = 64 * 1024 * 1024
+MAX_IMAGE_BYTES = 100 * 1024 * 1024
 MAX_TEXT_REQUEST_BYTES = 4 * 1024 * 1024
 FILE_CHUNK_BYTES = 8 * 1024 * 1024
 CAPTION_SUBJECT = "moments.captions.rpc"
@@ -99,6 +100,28 @@ def read_messaging_config(service: str) -> tuple[str, ssl.SSLContext]:
     return section["url"], context
 
 
+async def apply_offload_policy(runtime: ModelRuntime, request: dict) -> dict:
+    """Validate a policy boundary and apply it without warming the model cache."""
+    if set(request) != {"enabled"} or not isinstance(request["enabled"], bool):
+        raise ValueError("invalid model offload policy")
+    await asyncio.to_thread(runtime.set_offload, request["enabled"])
+    return {"enabled": request["enabled"]}
+
+
+async def initialize_offload_policy(server, runtime: ModelRuntime) -> None:
+    """Fetch persisted policy before accepting inference; never silently default on errors."""
+    reply = await server.request("moments.rpc.settings.offload", b"{}", timeout=10)
+    await apply_offload_policy(runtime, decode_model_input(reply.data, 1024))
+
+
+async def unload_model(runtime: ModelRuntime, request: dict) -> dict:
+    """Validate an explicit unload and acknowledge only after resources are released."""
+    if request:
+        raise ValueError("invalid model unload request")
+    await asyncio.to_thread(runtime.unload)
+    return {"unloaded": True}
+
+
 async def read_caption_source(server, request: dict) -> bytes:
     """Consume one grant-scoped source in bounded chunks without retaining it across requests."""
     if set(request) != {"path", "grant"}:
@@ -156,24 +179,12 @@ async def read_caption_source(server, request: dict) -> bytes:
 
 
 async def caption_service() -> None:
-    """Load BLIP once and fetch each authorized source only for its inference."""
+    """Keep caption RPC available while owning SmolVLM only on demand."""
     import caption_image
 
-    model_dir = os.environ.get("LITE_NAS_BLIP_MODEL_DIR", "/models/blip-model")
+    model_dir = os.environ.get("LITE_NAS_CAPTION_MODEL_DIR", caption_image.MODEL_DIR)
     configured = bool(read_config()["storage"].get("caption_script", ""))
-
-    def load_model():
-        """Load the pinned local caption weights without network access."""
-        from transformers import BlipForConditionalGeneration, BlipProcessor
-
-        loaded_processor = BlipProcessor.from_pretrained(model_dir, local_files_only=True)
-        loaded_model = BlipForConditionalGeneration.from_pretrained(
-            model_dir, local_files_only=True, use_safetensors=True
-        )
-        loaded_model.eval()
-        return loaded_processor, loaded_model
-
-    processor, model = load_model() if configured else (None, None)
+    runtime = ModelRuntime("caption", lambda: caption_image.load_model(model_dir))
 
     url, tls_context = read_messaging_config("captions")
     server = await nats.connect(servers=[url.replace("tls://", "nats://")], tls=tls_context)
@@ -181,29 +192,25 @@ async def caption_service() -> None:
 
     async def handle(message) -> None:
         """Validate one RPC operation and answer its NATS reply inbox."""
-        nonlocal processor, model
         fatal = False
         operation = ""
         inference_started = False
         try:
             operation = message.subject.rsplit(".", 1)[-1]
             request = decode_model_input(message.data, 32 * 1024)
-            if operation == "caption":
-                if not configured or processor is None or model is None:
+            if operation == "offload":
+                response = await apply_offload_policy(runtime, request)
+            elif operation == "unload":
+                response = await unload_model(runtime, request)
+            elif operation == "caption":
+                if not configured:
                     raise RuntimeError("caption model is disabled")
                 image = caption_image.decode_image_bytes(await read_caption_source(server, request))
-
-                def infer_caption():
-                    """Run synchronous CPU inference away from NATS's asyncio loop."""
-                    inputs = processor(
-                        images=image, text=caption_image.CAPTION_PREFIX, return_tensors="pt"
-                    )
-                    output = model.generate(**inputs, max_new_tokens=40)
-                    return processor.decode(output[0], skip_special_tokens=True).strip()
-
                 inference_started = True
-                caption = await asyncio.to_thread(infer_caption)
-                response = {"caption": caption}
+                result = await asyncio.to_thread(
+                    runtime.run, lambda loaded: caption_image.caption(image, loaded)
+                )
+                response = {"caption": result}
             elif operation == "status" and not request:
                 marker = os.path.join(model_dir, ".lite-nas-revision")
                 version = (
@@ -212,15 +219,16 @@ async def caption_service() -> None:
                     else ""
                 )
                 response = {
-                    "ready": True,
+                    "ready": configured and bool(version),
                     "configured": configured,
                     "version": version,
+                    "variant": "SmolVLM-256M-Instruct",
                     "processes": 1,
                 }
             elif operation == "reload" and not request:
                 if not configured:
                     raise RuntimeError("caption model is disabled")
-                processor, model = await asyncio.to_thread(load_model)
+                await asyncio.to_thread(runtime.reload)
                 response = {
                     "ready": True,
                     "configured": True,
@@ -242,20 +250,26 @@ async def caption_service() -> None:
                     logging.warning("security_audit event=invalid_caption_request")
         except Exception:
             response = {"error": "model request failed", "_rpc_error": True}
-            fatal = operation == "caption" and configured
-            logging.error("caption RPC failed")
-        if message.reply:
-            await message.respond(json.dumps(response, separators=(",", ":")).encode())
-        if fatal:
-            failed.set()
+            fatal = inference_started or (operation == "reload" and configured)
+            logging.exception("caption RPC failed")
+        try:
+            if message.reply:
+                await message.respond(json.dumps(response, separators=(",", ":")).encode())
+        finally:
+            if fatal:
+                failed.set()
 
-    await server.subscribe(f"{CAPTION_SUBJECT}.>", cb=handle)
-    await server.flush()
-    await run_until_signal(server, failed)
+    try:
+        await initialize_offload_policy(server, runtime)
+        await server.subscribe(f"{CAPTION_SUBJECT}.>", cb=handle)
+        await server.flush()
+        await run_until_signal(server, failed)
+    finally:
+        await asyncio.to_thread(runtime.close)
 
 
 async def vector_service() -> None:
-    """Load the configured embedding model once and serve bounded vector RPC."""
+    """Serve vector RPC with a lazy, idle-expiring embedding model cache."""
     import embed_text
 
     config = read_config()
@@ -263,8 +277,7 @@ async def vector_service() -> None:
     if model_name not in ("e5", "embeddinggemma"):
         raise ValueError("invalid configured embedding model")
     configured = bool(config["storage"].get("embedding_script", ""))
-    loaded = embed_text.load_model(model_name) if configured else None
-    model_lock = asyncio.Lock()
+    runtime = ModelRuntime("vector", lambda: embed_text.load_model(model_name))
     upgrade_lock = asyncio.Lock()
     upgrade_task: asyncio.Task | None = None
     upgrade_status = "idle"
@@ -275,16 +288,18 @@ async def vector_service() -> None:
 
     async def run_upgrade() -> None:
         """Fetch and validate outside the inference lock, then atomically activate."""
-        nonlocal loaded, upgrade_status, upgrade_error
+        nonlocal upgrade_status, upgrade_error
         try:
             async with upgrade_lock:
                 from upgrade_embedding_model import activate_upgrade, prepare_upgrade
 
                 candidate, version = await asyncio.to_thread(prepare_upgrade, model_name)
                 if candidate is not None:
-                    async with model_lock:
-                        await asyncio.to_thread(activate_upgrade, model_name, version)
-                        loaded = candidate
+                    await asyncio.to_thread(
+                        runtime.replace, candidate,
+                        lambda: activate_upgrade(model_name, version),
+                    )
+                    del candidate
             upgrade_status = "idle"
         except Exception as error:
             upgrade_status = "failed"
@@ -293,7 +308,7 @@ async def vector_service() -> None:
 
     async def handle(message) -> None:
         """Validate and answer a bounded text embedding request."""
-        nonlocal loaded, upgrade_task, upgrade_status, upgrade_error
+        nonlocal upgrade_task, upgrade_status, upgrade_error
         fatal = False
         operation = ""
         inference_started = False
@@ -302,17 +317,20 @@ async def vector_service() -> None:
             request = decode_model_input(
                 message.data, MAX_TEXT_REQUEST_BYTES if operation == "embed" else 1024
             )
-            if operation == "embed":
-                if not configured or loaded is None:
+            if operation == "offload":
+                response = await apply_offload_policy(runtime, request)
+            elif operation == "unload":
+                response = await unload_model(runtime, request)
+            elif operation == "embed":
+                if not configured:
                     raise RuntimeError("vector model is disabled")
                 texts = embed_text.validate_request(request, model_name)
-                async with model_lock:
-                    inference_started = True
-                    response = {
-                        "vectors": await asyncio.to_thread(
-                            embed_text.embed, texts, model_name, loaded
-                        )
-                    }
+                inference_started = True
+                response = {
+                    "vectors": await asyncio.to_thread(
+                        runtime.run, lambda loaded: embed_text.embed(texts, model_name, loaded)
+                    )
+                }
             elif operation == "status" and not request:
                 model_root = pathlib.Path("/usr/local/lib/lite-nas/moments") / (
                     "embeddinggemma-model" if model_name == "embeddinggemma" else "e5-model"
@@ -323,7 +341,7 @@ async def vector_service() -> None:
                     marker.read_text(encoding="utf-8")[:64].strip() if marker.is_file() else ""
                 )
                 response = {
-                    "ready": True,
+                    "ready": configured and bool(version),
                     "configured": configured,
                     "variant": model_name,
                     "version": version,
@@ -335,13 +353,12 @@ async def vector_service() -> None:
             elif operation == "reload" and not request:
                 if not configured:
                     raise RuntimeError("vector model is disabled")
-                async with model_lock:
-                    loaded = await asyncio.to_thread(embed_text.load_model, model_name)
-                    active = embed_text.model_directory(model_name)
-                    marker = active / ".lite-nas-revision"
-                    version = (
-                        marker.read_text(encoding="utf-8")[:64].strip() if marker.is_file() else ""
-                    )
+                await asyncio.to_thread(runtime.reload)
+                active = embed_text.model_directory(model_name)
+                marker = active / ".lite-nas-revision"
+                version = (
+                    marker.read_text(encoding="utf-8")[:64].strip() if marker.is_file() else ""
+                )
                 response = {
                     "ready": True,
                     "configured": True,
@@ -350,7 +367,7 @@ async def vector_service() -> None:
                     "processes": 1,
                 }
             elif operation == "upgrade" and not request:
-                if not configured or loaded is None:
+                if not configured:
                     raise RuntimeError("vector model is disabled")
                 if upgrade_status != "upgrading":
                     upgrade_status = "upgrading"
@@ -390,9 +407,17 @@ async def vector_service() -> None:
         if fatal:
             failed.set()
 
-    await server.subscribe(f"{VECTOR_SUBJECT}.*", cb=handle)
-    await server.flush()
-    await run_until_signal(server, failed)
+    try:
+        await initialize_offload_policy(server, runtime)
+        await server.subscribe(f"{VECTOR_SUBJECT}.*", cb=handle)
+        await server.flush()
+        await run_until_signal(server, failed)
+    finally:
+        try:
+            if upgrade_task is not None:
+                await upgrade_task
+        finally:
+            await asyncio.to_thread(runtime.close)
 
 
 async def run_until_signal(server, failed=None) -> None:

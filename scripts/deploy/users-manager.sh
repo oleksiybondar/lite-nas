@@ -51,6 +51,8 @@ deploy.usersManager.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user" || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/users-manager.conf" /etc/lite-nas/users-manager.conf "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/users-manager.conf messaging url \
+		tls://lite-nas-nats-security:4222 tls://127.0.0.1:4222 || return 1
 	if ! grep -Fxq 'output=file' /etc/lite-nas/users-manager.conf ||
 		! grep -Fxq 'file_path=/var/log/lite-nas/users-manager.log' /etc/lite-nas/users-manager.conf; then
 		log.error "Users Manager logging must use its single host log file."

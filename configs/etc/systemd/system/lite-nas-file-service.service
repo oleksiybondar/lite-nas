@@ -1,4 +1,6 @@
 [Unit]
+Requires=lite-nas-http-network.service
+After=lite-nas-http-network.service
 Description=LiteNAS File Service
 AssertSecurity=apparmor
 Requires=docker.service nats-server.service lite-nas-before-startup.service
@@ -19,7 +21,8 @@ ExecStart=/usr/bin/docker run \
     --memory=282m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network lite-nas-operational \
+    --network=name=lite-nas-http,ip=172.30.83.5 \
     --userns host \
     --read-only \
     --cap-drop=ALL \

@@ -74,6 +74,8 @@ deploy.sensorMonitor.installConfig() {
 	deploy.installMergedConfig "$LITE_NAS_SENSOR_MONITOR_CONFIG_SOURCE" \
 		"$LITE_NAS_SENSOR_MONITOR_CONFIG_TARGET" "$LITE_NAS_SENSOR_MONITOR_RUNTIME_USER" \
 		"$LITE_NAS_SENSOR_MONITOR_CONFIG_GROUP" || return 1
+	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SENSOR_MONITOR_CONFIG_TARGET" messaging url \
+		tls://lite-nas-nats:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SENSOR_MONITOR_CONFIG_TARGET" sensors host_prefix \
 		/mnt/host / || return 1
 	deploy.containerizedGoService.setConfigValue "$LITE_NAS_SENSOR_MONITOR_CONFIG_TARGET" logging file_path \

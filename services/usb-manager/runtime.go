@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -32,23 +30,13 @@ import (
 
 const (
 	packagedConfigPath = "/etc/lite-nas/usb-manager.conf"
-	usbguardBinary     = "/usr/bin/usbguard"
-	maxCommandErrorLen = 4096
 )
 
 var deviceIDPattern = regexp.MustCompile(`^[0-9]{1,10}$`)
 
 // commandRunner is the injected host command boundary.
 type commandRunner interface {
-	Output(context.Context, string, ...string) ([]byte, error)
-}
-
-// execRunner executes a command without a shell.
-type execRunner struct{}
-
-// Output runs a validated fixed executable and argument vector.
-func (execRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).Output()
+	Run(context.Context, usbguardRequest) ([]byte, error)
 }
 
 // commandJob represents one validated operation queued for the USBGuard worker.
@@ -80,7 +68,7 @@ type manager struct {
 
 // run loads the packaged service configuration and starts the NATS service.
 func run(ctx context.Context) error {
-	return runWithDependencies(ctx, packagedConfigPath, modules.NewCoreClientServerInfra, execRunner{})
+	return runWithDependencies(ctx, packagedConfigPath, modules.NewCoreClientServerInfra, usbguardSocketRunner{})
 }
 
 // runWithDependencies keeps host integration explicit for lifecycle tests.
@@ -264,41 +252,15 @@ func (m *manager) work(ctx context.Context) {
 	}
 }
 
-// execute constructs only supported usbguard command forms.
+// execute sends one authorized job to the host command helper.
 func (m *manager) execute(job commandJob) commandResult {
 	if err := job.ctx.Err(); err != nil {
 		return commandResult{err: err}
 	}
-	ctx, cancel := context.WithTimeout(job.ctx, 20*time.Second)
-	defer cancel()
-	var output []byte
-	var err error
-	if job.action == "list-devices" {
-		output, err = m.runner.Output(ctx, "/usr/bin/sudo", "-n", usbguardBinary, "list-devices")
-	} else {
-		args := []string{job.action}
-		if job.permanent {
-			args = append(args, "--permanent")
-		}
-		args = append(args, job.deviceID)
-		output, err = m.runner.Output(ctx, "/usr/bin/sudo", append([]string{"-n", usbguardBinary}, args...)...)
-	}
-	if err != nil {
-		detail := ""
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			detail = strings.TrimSpace(string(exitErr.Stderr))
-			if len(detail) > maxCommandErrorLen {
-				detail = detail[:maxCommandErrorLen]
-			}
-		}
-		if detail != "" {
-			return commandResult{err: fmt.Errorf("usbguard %s failed: %w: %s", job.action, err, detail)}
-		}
-		return commandResult{err: fmt.Errorf("usbguard %s failed: %w", job.action, err)}
-	}
-	if len(output) > 1024*1024 {
-		return commandResult{err: fmt.Errorf("usbguard output too large")}
-	}
-	return commandResult{output: output}
+	output, err := m.runner.Run(job.ctx, usbguardRequest{
+		Action:    job.action,
+		DeviceID:  job.deviceID,
+		Permanent: job.permanent,
+	})
+	return commandResult{output: output, err: err}
 }

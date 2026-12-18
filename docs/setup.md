@@ -320,7 +320,7 @@ command contract remains documented in `apps/file-writer/README.md` and
 `services/stream-service/` and its image includes the FFmpeg and HEIC decoding
 tools required for media responses.
 
-File Service listens on `127.0.0.1:8082`. Nginx includes its separate
+File Service listens on TCP 8082 on the private `lite-nas-http` bridge. Nginx includes its separate
 `lite-nas-file-service.conf` snippet in the LiteNAS server blocks and exposes
 `/f/` for content/file operations, `/d/` for explicit downloads, and `/ls/`
 for directory listings. Stream Service is exposed at `/s/`. Internal service

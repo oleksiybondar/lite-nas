@@ -1265,11 +1265,15 @@
       "captions": "Billedbeskrivelser",
       "vectors": "Semantisk søgning",
       "translate": "Oversættelse",
+      "offload": "Aktivér frigivelse af modeller",
+      "singleBackgroundModel": "Én baggrundsmodel",
+      "singleBackgroundModelHint": "Kør kun én baggrundsopgave med en model ad gangen. Frigiv den forrige model før skift af tjeneste; efterfølgende opgaver i samme tjeneste genbruger den. Mediebehandling påvirkes ikke.",
+      "offloadHint": "Frigiv modeller efter 30 minutters inaktivitet. Deaktivering gælder kun automatisk frigivelse ved inaktivitet; manuel frigivelse og reglen om én baggrundsmodel gælder stadig. Genaktivering starter en ny inaktivitetstimer på 30 minutter.",
       "disabled": "Deaktiveret",
       "loading": "Indlæser tjenesteindstillinger…",
       "loadFailed": "Tjenesteindstillingerne kunne ikke indlæses.",
       "saveFailed": "Tjenesteindstillingen kunne ikke opdateres.",
-      "retrying": "Indstillingen er gemt. Moments forsøger tjenestehandlingen igen."
+      "retrying": "Indstillingen er gemt. Moments forsøger at anvende den igen."
     },
     "signIn": "Log ind på Moments",
     "myCollections": "Mine samlinger",
@@ -1282,6 +1286,9 @@
       "reloadFailed": "Modellen kunne ikke genstartes.",
       "upgradeFailed": "Modellen kunne ikke opgraderes fra upstream. Den aktive model blev bevaret.",
       "reload": "Genstart model",
+      "unload": "Frigiv model",
+      "unloading": "Frigiver…",
+      "unloadFailed": "Modellen kunne ikke frigives fra hukommelsen.",
       "upgrade": "Opgrader fra upstream",
       "start": "Start model",
       "reloading": "Genstarter…",
@@ -1293,7 +1300,7 @@
       "variant": "Model",
       "processes": "Processer",
       "lastError": "Seneste fejl",
-      "blip": "BLIP-billedtekster",
+      "caption": "SmolVLM-billedtekster",
       "embedding": "Tekstindlejringer",
       "adminOnly": "Denne side er kun tilgængelig for administratorer.",
       "translate": "OPUS-oversættelser"
@@ -1667,6 +1674,13 @@
       "confirmRemove": "Fjern {username} fra venner?"
     },
     "backgroundTasks": {
+      "worker": "Tjeneste",
+      "workers": {
+        "captions": "Billedbeskrivelser",
+        "vectors": "Vektorer",
+        "translate": "Oversættelse",
+        "media": "Mediebehandling"
+      },
       "preferencesTitle": "Baggrundsarbejdere",
       "preferencesDescription": "Se lokale AI-modeller og Moments-køen for baggrundsopgaver.",
       "tabs": "Indstillinger for baggrundsarbejdere",

@@ -1,6 +1,6 @@
 # Moments metadata service
 
-Moments is the loopback Go API for gallery metadata. It reuses the existing
+Moments is the private Go API for gallery metadata. It reuses the existing
 LiteNAS login, refresh, logout, and current-user routes. Original media and
 filesystem permissions remain with File Service; Stream Service serves browser
 playback and previews. The Moments database contains paths, derived metadata,
@@ -140,12 +140,12 @@ bytes through File Service's grant-scoped NATS route before returning this same
 metadata response. Moments enriches location and publishes the result. File
 Service still provides the existing HTTP metadata route for other callers.
 
-Optional image captions use the local BLIP base model. The caption service prompts BLIP
-to describe the main visible subject, including an animal when it can recognize
-one. Identification is best effort; a forced caption scan is needed to
-regenerate captions already stored for a file. Debian and local deployment use
-the versioned captions image to download and checksum the pinned BLIP model at
-`/usr/local/lib/lite-nas/moments/blip-model`. The model remains root-owned and
+Optional image captions use Hugging Face's local SmolVLM-256M-Instruct ONNX
+model. It describes the image in English; identification is best effort, and
+a forced caption scan is needed to regenerate existing BLIP captions. Debian
+and local deployment use the versioned captions image to download and
+checksum the pinned model at
+`/usr/local/lib/lite-nas/moments/smolvlm-model`. The model remains root-owned and
 read-only to the caption container. Caption and vector images extend a shared
 Ubuntu 26.04 Python/ONNX base. One architecture-specific compressed archive
 contains the Go API, media processor, and model service images. Each model
@@ -155,19 +155,17 @@ media processor runs as the internal `lite-nas` user (UID 10001). Both have
 dedicated AppArmor profiles, read-only root filesystems, dropped capabilities,
 and separate NATS identities. The model containers retain their own resource
 limits and profiles.
-A setup failure does not stop
-Moments deployment. Repeated deploys reuse a completed download; only caption
-scans load the model offline without writing model files. On upgrade, a model already in
-`/var/lib/lite-nas/moments/blip-model` is moved into the protected path when
-the pinned revision and every model-file checksum match. The move reuses the
-existing 1 GB weights without downloading or copying them on the same filesystem;
-cross-filesystem storage requires one local copy. A missing, altered, or newer
-model needs network access and sufficient free space. When dependencies
-or weights are unavailable, new files have no caption; existing captions are
+Repeated deployments reuse the verified download; setup failure stops the
+deployment and is reported. Old BLIP weights are left untouched. Inference
+is offline and does not write model files. The model API now identifies the
+caption worker as `caption`; clients using the old `blip` ID must update.
+The caption container is limited to
+128 MiB RAM and up to 2 GiB swap; sufficient host swap must be available or the
+worker may be terminated. When weights are unavailable, existing captions are
 retained. Set
 `caption_script=` to disable the service. Captions are stored once per file path,
-shared across linked galleries, and searchable through `q`. Image bytes pass
-from File Service through Moments memory and NATS in ordered 8 MiB chunks; the
+shared across linked galleries, and searchable through `q`. The caption service
+reads image bytes from File Service over NATS in ordered 8 MiB chunks; the
 16 MiB NATS message ceiling stays unchanged. The caption service accepts one
 upload at a time and discards incomplete uploads after five minutes. Images
 are not stored in the Moments database or staged on disk.
@@ -194,7 +192,25 @@ inside its own model directories to download and validate the latest upstream
 ONNX revision after an administrator request. Each candidate is loaded and
 smoke-tested before an atomic active-revision switch. Vector requests use NATS
 RPC in bounded batches; the vector service has no database or original-media
-mount. Each model service keeps its selected weights resident. An initial semantic query embeds visible files whose
+mount. All three model services share a lazy model runtime: NATS and metadata
+status remain available without loaded weights. The first inference loads the
+needed sessions; they are reused until 30 minutes after the last task completes,
+then released without stopping the service. Status polling does not extend this
+deadline. Translation retains only direction pairs already requested, along with
+its on-demand language detector. The administrator's default-on `ai.offload`
+setting controls eviction for all three workers. Setting it to `"false"` keeps
+resources resident after first use; re-enabling starts a fresh idle interval.
+The setting is persisted, fetched by workers at startup, and applied live over
+their `rpc.offload` subjects. See [the offload contract](../../docs/moments-models.md#offload-api-and-nats-contract).
+The default-on `ai.singleBackgroundModel` policy serializes background model
+jobs and requires `rpc.unload` acknowledgment before switching model workers,
+while consecutive same-worker tasks reuse their model. Media processing is
+exempt. Both queue HTTP and NATS entries expose `worker`, shown in the queue UI.
+The AI models page also offers an administrator-only **Offload model** action
+for every worker, independent of automatic policies.
+Its translation container permits 512 MiB RAM and 3584 MiB
+swap; the shared model slice permits 1280 MiB RAM and 6 GiB swap.
+An initial semantic query embeds visible files whose
 caption or tags have changed and visible galleries whose name, description, or
 manual tags have changed. Later queries reuse their model-specific vectors
 (384 dimensions for E5, 768 for EmbeddingGemma). Switching models refreshes
@@ -223,9 +239,10 @@ the still as `LIVE_PHOTO` and records its motion path; it never rewrites either
 original. Full scans remain on demand. A completed upload made in Moments starts
 a single-file metadata update; refreshing `/ls/` does not start one.
 
-By default, queued scans run sequentially. With `allow_parallel_background_tasks=true`,
+By default, queued scans run sequentially. With `allow_parallel_background_tasks=true`
+and `ai.singleBackgroundModel=false`,
 up to two jobs can run at once, limited to one per gallery and one active job per
-model: one BLIP caption job and one embedding vector job. Different model jobs
+model: one caption job and one embedding vector job. Different model jobs
 can run together. Semantic search remains available during vector scans; each
 embedding request takes a turn between vector batches. A scan accepts at most
 10,000 files. Media scans have a 20-minute deadline and caption scans have a
@@ -272,7 +289,7 @@ album source must differ from this starting directory.
 The `[storage] allow_parallel_background_tasks` setting defaults to `false`,
 so queued media, caption, and vector jobs execute sequentially. When enabled, up to two
 jobs may run at once, with at most one caption job and one vector job active; jobs
-for the same gallery remain serialized. BLIP and embedding inference use separate
+for the same gallery remain serialized. Caption and embedding inference use separate
 model locks. Semantic search can run during vectorization and takes the embedding
 model between vector batches. Media and caption jobs verify their source list
 with the initiating user or service token before queueing, then use a durable

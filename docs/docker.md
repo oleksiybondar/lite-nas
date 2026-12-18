@@ -179,12 +179,11 @@ host's network namespace. It mounts host `/proc/softirqs` and `/sys` read-only.
 Both use
 `host_prefix=/mnt/host` in deployed container configuration; their source
 host configuration uses `/` for native execution. Neither collector reads
-`/dev`, so no host device tree is mounted. Log Analysis creates its Unix
-datagram ingress at `/run/lite-nas-log-analysis/rsyslog.sock` inside its
-container on a dedicated host directory; the previous systemd socket is
-disabled. The socket remains group-writable to `adm`, and read-only host
-account files preserve kernel-sender UID validation. Host rsyslog continues
-to queue and retry forwarded messages while the container restarts. The new
+`/dev`, so no host device tree is mounted. Host rsyslog sends newline-framed
+JSON to Log Analysis at `172.30.80.2:1514` over `lite-nas-logs`. The container
+binds only that address and publishes no port. The host firewall limits
+forwarding to the root and syslog socket UIDs and blocks routing through the
+logging bridge. The rsyslog action retains its disk-assisted retry queue. The new
 per-service Log Analysis rule drop-ins match explicit structured security
 audit events, not ordinary application errors. Process Metrics currently emits
 no security-audit events, so its drop-in registers the log source without
@@ -294,15 +293,11 @@ version change. For a local installation, run
 `sudo ./scripts/install-infrastructure-containers.sh`. It removes the host
 packages without purging their configuration or queue, then builds the images,
 validates NATS configuration, and starts the container services. NATS keeps its
-existing `nats-server.service` name, loopback listener, TLS files, and `nats`
-host account during migration. Installation also provisions the three
-[internal NATS bridges](#internal-nats-bridges). All broker instances use
-the existing NATS AppArmor profile. The per-role configuration and certificate
-mounts use the same in-container paths as the loopback broker. The NATS backup
-recipe includes the role configurations, server and transport certificates,
-and the broker restart list. The systemd and AppArmor recipes include the
-broker template and profile respectively. Broker startup recreates the Docker
-bridges from the installed configuration.
+existing `nats-server.service` name, TLS files, and `nats` host account during
+migration. Startup provisions the [internal NATS bridges](#internal-nats-bridges)
+and loads the monitoring bridge firewall. The NATS backup recipe includes the
+role configurations, server and transport certificates, and the broker restart
+list. The systemd and AppArmor recipes include the broker unit and profile.
 
 Postfix keeps its `postfix.service` name, local SMTP listener,
 relay settings, aliases, queue, and local mailboxes. Its container reads the
@@ -344,44 +339,42 @@ application files daily and retains seven days of archives.
 | Service | Host resources | Purpose and privilege |
 | --- | --- | --- |
 | Docker Manager | `/var/run/docker.sock`, read-only host cgroup tree, `docker-manager.log` | Calls the local Docker Engine. Socket access can control the host daemon; the service alone receives the `docker` GID and its AppArmor socket rule. AppArmor permits reads of Docker cgroup CPU, RAM, and swap counters. Its application log is a single writable host file. |
-| Nginx | `/etc/nginx`, Nginx TLS certificates, LiteNAS static assets, `nginx-access.log`, `nginx-error.log`; host network and user namespaces; `NET_BIND_SERVICE` | Serves ports 80 and 443 and reaches loopback upstreams. The dedicated host account reads only its mounted configuration, certificates, and assets; its two logs are the only persistent writable mounts. Host networking and the bind capability are required by the existing listener and proxy configuration. |
+| Nginx | `/etc/nginx`, TLS certificates, static assets, and dedicated logs. Uses `lite-nas-host`, `lite-nas-http`, both tunnel bridges, and the host user namespace. | The host relay carries LAN HTTPS and loopback HTTP. Tunnel traffic reaches the Nginx listeners on the tunnel bridges directly. The isolated HTTP bridge carries upstream requests. Its two logs are its only persistent writable mounts. |
 | NATS | Read-only NATS configuration, account policies, and serving certificates, plus its individual log file | One non-root container attaches to the NATS bridges and publishes TCP 4222 on host loopback. The server CA private key stays on the host. |
 | Backup and Restore | Host `/etc`, `/var/lib` (non-recursive), `/var/lib/lite-nas`, `/var/spool`, and `/var/mail` at corresponding paths under `/mnt/host`. Read-only service configuration, recipes, and service TLS inputs at their usual paths. Separate log, UFW lock, and xtables lock mounts. Host network and user namespace. | Restore needs writable configuration directories for atomic sibling renames and writable state for snapshots, selected application state, AIDE, and mail. Root with CHOWN, DAC_OVERRIDE, and FOWNER preserves host ownership and modes. NET_ADMIN and NET_RAW apply UFW to the live firewall. Docker's default system-path filtering is relaxed for UFW network sysctls. The container profile limits sysctl writes to `/proc/sys/net` and confines access to selected host paths. Deployment regenerates `backup-restore.env` from the host root UID and primary GID. Docker receives no supplementary groups. |
 | Postfix | Host account database, `/etc/aliases*`, `/etc/postfix`, `/var/spool/postfix`, `/var/lib/postfix`, `/var/mail`, `/var/log/lite-nas/postfix.log`; host network and user namespaces; listed root capabilities; 100% CPU ceiling | Preserves local delivery, relay configuration, and queued mail. Master starts as root and drops worker identities; the queue, data, aliases, mailboxes, and individual log file are writable host mounts. |
 | Antivirus | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; `/etc/clamav`, `/var/lib/clamav`, host account files, `/run/dbus/system_bus_socket`, `antivirus.log`; host network and user namespace; `CAP_DAC_READ_SEARCH` | ClamAV is preinstalled in the image. The host ClamAV package supplies the mapped account, configuration, and database directory; its daemon is disabled. Scans host mount paths through `host_prefix=/mnt/host`; read-only slave propagation exposes subsequently mounted filesystems. The mapped non-root service can invoke only fixed ClamAV scans and updater D-Bus calls through sudo. AppArmor restricts system-bus access to the systemd peer. The scanner uses the one DAC-read capability because ClamAV's access checks otherwise reject protected host files. The updater uses the same image, writes only the host signature directory, and sends output to the systemd journal. Its systemd timer checks for signature updates hourly; signature data is regenerated rather than backed up. |
-| Auth Service | Host `/etc`, `/var/lib/faillock`, `/var/lib/lite-nas-auth`, read-only CrackLib dictionary, `auth-service.log`; host user namespace and root runtime | Authenticates through host PAM, issues tokens, and owns sessions. Its existing password change RPC uses host PAM; it never creates or removes accounts. Writable `/etc` permits PAM to replace shadow atomically. |
-| RBAC Service | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; read-only host passwd/group/NSS and sudo policy files; service config, transport identity, and `rbac-service.log`; host network and user namespace | Maps absolute request paths through `host_prefix`, then reads host metadata and ACLs with `stat`, `getfacl`, and `id`. Its `lite-nas-fs-rd` group preserves read/traverse access on provisioned storage; the bind is read-only and AppArmor denies writes under `/mnt/host`. A separate AppArmor profile confines the setuid `sudo -n -ll -U ...` policy query; its image-local locked shadow entry supports account validation without mounting host password hashes. Sudo does not execute the requested command or access `/mnt/host`. `SETUID`, `SETGID`, and `AUDIT_WRITE` are added for that child profile so sudo can transition and write its audit record; the main profile denies use of all three. |
-| File Service | Host `/` mounted at `/mnt/host`; config, read-only host account/sudo files, transport identity, upload state, `file-service.log`; host network and user namespace | Runs as the mapped non-root File Service account with the `lite-nas` and storage read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The host-root bind is writable for operations that pass RBAC, Unix identity, service path policy, sudoers, and AppArmor checks. Its image contains the service and writer helper; neither is installed as a host executable. |
-| Stream Service | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; config, read-only host account/sudo files, transport identity, `stream-service.log`; host network and user namespace; bounded CPU/memory and private temporary filesystems | Runs as the mapped non-root Stream Service account with required read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The image contains FFmpeg/libx264 and HEIC/libde265 support. Host media paths remain host-absolute for authorization and are mapped only for reads; AppArmor denies writes under `/mnt/host`. |
-| File Service | Host `/` mounted at `/mnt/host`; config, read-only host account/sudo files, transport identity, upload state, `file-service.log`; host network and user namespace | Runs as the mapped non-root File Service account with the `lite-nas` and storage read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The host-root bind is writable for operations that pass RBAC, Unix identity, service path policy, sudoers, and AppArmor checks. Its image contains the service and writer helper; neither is installed as a host executable. |
-| Stream Service | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; config, read-only host account/sudo files, transport identity, `stream-service.log`; host network and user namespace; bounded CPU/memory and private temporary filesystems | Runs as the mapped non-root Stream Service account with required read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The image contains FFmpeg/libx264 and HEIC/libde265 support. Host media paths remain host-absolute for authorization and are mapped only for reads; AppArmor denies writes under `/mnt/host`. |
+| Auth Service | Host `/etc`, `/var/lib/faillock`, `/var/lib/lite-nas-auth`, read-only CrackLib dictionary, `auth-service.log`; authentication bridge, host user namespace, root runtime | Authenticates through host PAM, issues tokens, and owns sessions. Its existing password change RPC uses host PAM; it never creates or removes accounts. Writable `/etc` permits PAM to replace shadow atomically. |
+| RBAC Service | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; read-only host passwd/group/NSS and sudo policy files; service config, transport identity, and `rbac-service.log`; authentication bridge and host user namespace | Maps absolute request paths through `host_prefix`, then reads host metadata and ACLs with `stat`, `getfacl`, and `id`. Its `lite-nas-fs-rd` group preserves read/traverse access on provisioned storage; the bind is read-only and AppArmor denies writes under `/mnt/host`. A separate AppArmor profile confines the setuid `sudo -n -ll -U ...` policy query; its image-local locked shadow entry supports account validation without mounting host password hashes. Sudo does not execute the requested command or access `/mnt/host`. `SETUID`, `SETGID`, and `AUDIT_WRITE` are added for that child profile so sudo can transition and write its audit record; the main profile denies use of all three. |
+| File Service | Host `/` mounted at `/mnt/host`; config, read-only host account/sudo files, transport identity, upload state, `file-service.log`; HTTP and operational bridges and host user namespace | Runs as the mapped non-root File Service account with the `lite-nas` and storage read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The host-root bind is writable for operations that pass RBAC, Unix identity, service path policy, sudoers, and AppArmor checks. Its image contains the service and writer helper; neither is installed as a host executable. |
+| Stream Service | Host `/` mounted read-only at `/mnt/host` with `rslave` propagation; config, read-only host account/sudo files, transport identity, `stream-service.log`; HTTP and operational bridges and host user namespace; bounded CPU/memory and private temporary filesystems | Runs as the mapped non-root Stream Service account with required read groups. An image-local locked shadow entry lets sudo validate the service account without mounting host password hashes. The image contains FFmpeg/libx264 and HEIC/libde265 support. Host media paths remain host-absolute for authorization and are mapped only for reads; AppArmor denies writes under `/mnt/host`. |
 | ZFS Manager | `/dev/zfs`, host `/dev`, `/proc`, `/sys`; host PID and user namespaces; `SYS_ADMIN` and `SYS_CHROOT`; `zfs-manager.log` | Reaches the host ZFS module and enters the host mount namespace/root to execute host ZFS tools. This is intentional host-level privilege. Its application log is a single writable host file. |
 | Users Manager | Host `/etc`, `/home`, `/var/lib/faillock`, read-only CrackLib dictionary, `users-manager.log`; host user namespace and root runtime | Creates and removes local host accounts and changes passwords through the host PAM policy. `/etc` must be a directory mount so account tools can atomically replace passwd, group, shadow, and gshadow files. AppArmor allows the corresponding fixed lock-file link and cleanup operations without wildcard file-write access under `/etc`. Root with narrow capabilities and AppArmor has direct host account authority; `/home` is writable to create account homes. This is intentional host-level privilege. |
 | Moments API | Config, signing certificate, transport identity/trust, city data, SQLite state, `moments.log` | Reads configuration and trust material; writes only its state and single log-file mounts. |
 | Moments media processor | Config, transport identity/trust, `moments-media-processor.log` | Fetches source media through File Service; no host media directory is mounted. Its application log is a single writable host file. |
 | Moments model workers | Config, transport identity/trust, dedicated model directories, one log file per worker | Reads model weights and File Service data; the vector worker's model directories are mounted writable for managed model updates. Caption, vector, and translation errors go to their respective host log files; uncaught output remains in the journal. |
 | System/security email notifiers | Config, service transport identity, read-only templates, individual container log directories; host network | Run as mapped non-root identities; send to local SMTP and NATS without a host binary or writable config. |
-| System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories; host network | Run as mapped non-root identities; only their own state and log directory mounts are writable. |
+| System/security logging managers | Config, transport identity/trust, signing verification certificate, individual SQLite and container log directories | Run as mapped non-root identities. The system manager uses the operational bridge. Only their own state and log directory mounts are writable. |
 | Samba | Approved share tree at /shares, read-only host Samba configuration and account mappings, writable Samba database directory, manager transport identity and log; host network and user namespace | SMB uses the host network for client connections and preserves host UID/GID ownership and ACLs. The launcher and smbd start as root so they can assume client credentials. The manager runs with its dedicated host UID and GID and an empty supplementary group list. |
 | NFS | Approved share tree at /shares, read-only Ganesha configuration and host account mappings, export state, client recovery state, manager transport identity and log; host network and user namespace | Ganesha uses host UID/GID ownership and NFS client source addresses. The VFS backend uses DAC_READ_SEARCH for file handles and DAC_OVERRIDE to reopen client-owned files for NFSv4 locks. AppArmor limits the paths Ganesha can access. The non-root manager can activate exports through a private, method-restricted D-Bus socket. |
-| Web Gateway | Config, transport identity and trust, token verification certificate, packaged frontend assets, and a dedicated log file | Uses host networking for loopback HTTP and NATS. Runs as its mapped service account with the LiteNAS group so it can read the verification certificate. Only its application log is writable. |
-| Resources Monitor | Config, rule directory, transport identity and trust, and a dedicated log file | Uses host networking for loopback NATS subscriptions and service-token requests. Runs as its mapped service account with the LiteNAS group for rule and configuration access. Only its application log is writable. |
-| System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; host network | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
-| Journal Manager | Config, transport trust and service identity, auth verification certificate, host machine ID, generated passwd mapping, persistent and runtime journal trees, journald control directory, dedicated log file | Runs as the host journal account with only the LiteNAS configuration and systemd journal supplementary groups. Uses host user namespaces to preserve journal ACLs and host networking for loopback NATS. Query confinement permits read access only. The already authorized vacuum request can invoke a separate sudo AppArmor profile with SETUID and SETGID and journal write access, including the host journald rotation socket. Both journal mounts are writable for vacuum and the container root stays read-only. |
-| Process Metrics | Config, transport identity/trust, host `/proc` mounted read-only at `/mnt/host/proc`, host `/etc/passwd` read-only, dedicated container log file; host network | Collects host process metadata through `host_prefix`; its numeric host identity and `lite-nas` supplementary GID preserve procfs and config access. It receives no extra capabilities, host PID namespace, or host devices. |
-| Network Metrics | Config, transport identity/trust, host PID 1's `net` directory, `/proc/softirqs`, and `/sys` mounted read-only under `/mnt/host`; dedicated container log file; host network | Reads host network counters via `host_prefix`. The counters follow host PID 1's network namespace, and the container uses host networking for its loopback NATS connection. |
-| Disk Metrics | Config, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; host network | Reads host disk statistics, sysfs block topology, device symlink metadata, and filesystem usage. It uses host PID 1's mount table and calls `statfs` beneath `host_prefix`; visibility of host-mounted filesystems is intentionally broad. AppArmor denies writes under `/mnt/host`. |
-| Sensor Monitor | Config, sensor-name mappings, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; optional `/dev/vcio` and `/dev/vcio_gencmd` devices plus host `video` GID; host network | Reads host sysfs and firmware model data. AppArmor denies writes under `/mnt/host`. The image includes `vcgencmd` on ARM64 only; the host launcher passes only device nodes that exist and the corresponding numeric GID. |
-| Log Analysis | Config/rule drop-ins, service transport/auth identities, host account files, dedicated Unix socket and container log directories; host network | Runs as a mapped non-root identity; the socket and its log directory are the only writable mounts. Host rsyslog retains sender identity and retry behavior. |
-| Network Security | Config, transport and identity certificates, individual log file; host network and user namespace | Runs as the mapped non-root host identity with only the required `lite-nas` supplementary GID. Host networking preserves loopback NATS access; firewall observations arrive through authorized NATS subscriptions, so no raw sockets, host interfaces, or extra capabilities are needed. Config and certificates are read-only; only its own log file is writable. |
-| Mount Monitor | Config, transport and auth identities, read-only host `/proc/1/mountinfo` at `/mnt/host/mountinfo`, and `mount-monitor.log`; host network and user namespace | Reopens the host mount table on each poll so mount IDs and paths reflect the host. Docker drops all capabilities. |
-| Service Metrics | Config, transport identity, read-only host unit directories and /sys/fs/cgroup/system.slice, service-metrics.log; host network, user, PID, and cgroup namespaces | Reads unit metadata directly. Host PID and cgroup namespaces preserve host PID values and cgroup paths. The shared PID namespace exposes host process IDs. AppArmor limits filesystem access and Docker drops all capabilities. |
-| Session Manager | Config, transport identity, token verification certificate, read-only host systemd boot marker, host system D-Bus socket, session-manager.log; host network and user namespace | Runs image-local loginctl as its mapped non-root account. Polkit grants logind's shared session management and lock actions. AppArmor limits outgoing logind calls to inventory, properties, and individual session lock, unlock, and termination. Docker drops all capabilities. |
-| System Service Monitor | Config, transport/auth identities, host `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; host network and user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
-| Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `service-watchdog.log`; host network and user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Host Polkit permits `systemctl start` and `stop` for any syntactically valid `.service` unit; Watchdog's config limits its normal recovery targets. A compromised Watchdog identity could start or stop other services. |
+| Web Gateway | Config, transport identity and trust, token verification certificate, packaged frontend assets, and a dedicated log file | Uses the private HTTP bridge for Nginx and the operational bridge for NATS. Runs as its mapped service account with the LiteNAS group so it can read the verification certificate. Only its application log is writable. |
+| Resources Monitor | Config, rule directory, transport identity and trust, and a dedicated log file | Uses the operational bridge for NATS subscriptions and service-token requests. Runs as its mapped service account with the LiteNAS group for rule and configuration access. Only its application log is writable. |
+| System Metrics | Config, transport identity/trust, host `/proc` mounted at `/mnt/host/proc`, dedicated container log directory; monitoring bridge | Reads host CPU/memory data via `host_prefix`, without a host `/dev` mount or extra capabilities. |
+| Journal Manager | Config, transport trust and service identity, auth verification certificate, host machine ID, generated passwd mapping, persistent and runtime journal trees, journald control directory, dedicated log file | Runs as the host journal account with only the LiteNAS configuration and systemd journal supplementary groups. Uses the host user namespace to preserve journal ACLs and reaches NATS on the operational bridge. Query confinement permits read access only. The already authorized vacuum request can invoke a separate sudo AppArmor profile with SETUID and SETGID and journal write access, including the host journald rotation socket. Both journal mounts are writable for vacuum and the container root stays read-only. |
+| Process Metrics | Config, transport identity/trust, host `/proc` mounted read-only at `/mnt/host/proc`, host `/etc/passwd` read-only, dedicated container log file; monitoring bridge | Collects host process metadata through `host_prefix`; its numeric host identity and `lite-nas` supplementary GID preserve procfs and config access. It receives no extra capabilities, host PID namespace, or host devices. |
+| Network Metrics | Config, transport identity/trust, host PID 1's `net` directory, `/proc/softirqs`, and `/sys` mounted read-only under `/mnt/host`; dedicated container log file; monitoring bridge | Reads host network counters via `host_prefix`. The counters follow host PID 1's network namespace through the procfs mount. |
+| Disk Metrics | Config, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; monitoring bridge | Reads host disk statistics, sysfs block topology, device symlink metadata, and filesystem usage. It uses host PID 1's mount table and calls `statfs` beneath `host_prefix`; visibility of host-mounted filesystems is intentionally broad. AppArmor denies writes under `/mnt/host`. |
+| Sensor Monitor | Config, sensor-name mappings, transport identity/trust, host `/` mounted read-only at `/mnt/host` with `rslave` propagation, dedicated container log file; optional `/dev/vcio` and `/dev/vcio_gencmd` devices plus host `video` GID; monitoring bridge | Reads host sysfs and firmware model data. AppArmor denies writes under `/mnt/host`. The image includes `vcgencmd` on ARM64 only; the host launcher passes only device nodes that exist and the corresponding numeric GID. |
+| Log Analysis | Config/rule drop-ins, service transport/auth identities, and an individual log file | Uses the security bridge for NATS and the dedicated logging bridge for rsyslog. |
+| Network Security | Config, transport and identity certificates, individual log file; security bridge and host user namespace | Runs as the mapped non-root host identity with only the required `lite-nas` supplementary GID. Firewall observations arrive through authorized NATS subscriptions on the security bridge. Config and certificates are read-only; only its own log file is writable. |
+| Mount Monitor | Config, transport and auth identities, read-only host `/proc/1/mountinfo` at `/mnt/host/mountinfo`, and `mount-monitor.log`; security bridge and host user namespace | Reopens the host mount table on each poll so mount IDs and paths reflect the host. Docker drops all capabilities. |
+| Service Metrics | Config, transport identity, read-only host unit directories and /sys/fs/cgroup/system.slice, service-metrics.log; operational bridge and host user, PID, and cgroup namespaces | Reads unit metadata directly. Host PID and cgroup namespaces preserve host PID values and cgroup paths. The shared PID namespace exposes host process IDs. AppArmor limits filesystem access and Docker drops all capabilities. |
+| Session Manager | Config, transport identity, token verification certificate, read-only host systemd boot marker, host system D-Bus socket, session-manager.log; security bridge and host user namespace | Runs image-local loginctl as its mapped non-root account. Polkit grants logind's shared session management and lock actions. AppArmor limits outgoing logind calls to inventory, properties, and individual session lock, unlock, and termination. Docker drops all capabilities. |
+| System Service Monitor | Config, transport/auth identities, host `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `system-service-monitor.log`; security bridge and host user namespace | Runs as its mapped non-root host identity with only the `lite-nas` and `lite-nas-operator` supplementary groups. Reads systemd unit state over D-Bus; does not receive the private systemd control socket or sudo. |
+| Service Watchdog | Config, transport/auth identities, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, `service-watchdog.log`; security bridge and host user namespace; `SETUID` and `SETGID` | `setpriv` drops to the mapped non-root service account and its `lite-nas` and `lite-nas-security` groups. Host Polkit permits `systemctl start` and `stop` for any syntactically valid `.service` unit; Watchdog's config limits its normal recovery targets. A compromised Watchdog identity could start or stop other services. |
 | Services Manager | Config, transport identity, token-signing certificate, host `/etc/passwd` and `/etc/group`, `/run/systemd/system` read-only, `/run/dbus/system_bus_socket`, Watchdog policy directory read/write, `services-manager.log`; host network and user namespace; `SETUID` and `SETGID` | Authenticated administrator RPCs run as the mapped non-root service account. Host Polkit permits start/stop/restart and grants the broader systemd `manage-unit-files` action to this account, with the related unit-management and daemon-reload implications. The dedicated account's broad systemd capability is a documented compromise-impact tradeoff. |
 | Integrity / AIDE | Host `/` read-only at `/mnt/host` with `rslave`; host `/etc/machine-id`, `/etc/dpkg`, and `/etc/aide` read-only; host `/var/lib/dpkg` read-only; `/var/lib/aide` writable; service config, credentials, and `lite-nas-integrity.log`; host network and UTS namespaces; `CAP_DAC_READ_SEARCH` | AIDE configuration fragments are host-owned executable inputs whose helper commands and system metadata vary by installation. The container profile therefore grants recursive read access to `/mnt/host`, `/etc`, and `/var/lib/dpkg`, plus AIDE database writes, and allows standard system command trees to execute under the same confined profile rather than maintaining a per-command allowlist. The host machine ID, package database, and UTS namespace make fragment output reflect the host instead of the container. `host_prefix` defaults to `/mnt/host` and is passed as AIDE's `root_prefix`; the bind target and configured prefix must remain aligned. `setpriv` maps the process to the dedicated host service UID/GID and required groups. AIDE's database remains host state; the host package is retained and its standalone timer is disabled. |
-| USB Manager | Service config, transport identity, token verification certificate, `usb-manager.log`, and host `/dev/shm` mounted at `/dev/shm`; host network | The host `usbguard.service` and package remain installed and active. Its IPC uses a Linux abstract UNIX socket plus libqb shared-memory files, so the container shares the host network namespace and `/dev/shm`; AppArmor limits shared-memory access to `/dev/shm/qb-*`. The image contains the USBGuard client; sudoers permits only `list-devices` and allow/block decisions for numeric device IDs of 1–10 digits, temporary or permanent. The manager runs with its mapped non-root host identity; its successful device changes are reported through Security Logging Manager, while Log Analysis selects only explicit authorization-denial audit records. |
+| USB Manager | Service config, transport identity, token verification certificate, application log, and its own host command socket | The manager joins the security bridge. A socket-activated host helper invokes USBGuard for inventory and temporary or permanent allow/block decisions for numeric device IDs. The host helper uses the USBGuard abstract socket and libqb shared memory. |
 
 Unit mounts are listed above; exceptional writable resources and host
 privileges must also be documented beside their `ExecStart` declarations.
@@ -495,7 +488,7 @@ from an older installation may have the wrong owner.
 | Network Metrics | `lite-nas-network-metrics` | Primary service group; additional `lite-nas` |
 | Disk Metrics | `lite-nas-disk-metrics` | Primary service group; additional `lite-nas` |
 | Sensor Monitor | `lite-nas-sensor-monitor` | Primary service group; additional `lite-nas`; `video` is passed as a supplementary container GID only when a Pi device node is present |
-| Log Analysis | `lite-nas-log-analysis` | Primary service group; additional `lite-nas` and `adm` for its socket; read ACL on the auth-identity root CA |
+| Log Analysis | `lite-nas-log-analysis` | Primary service group and supplementary `lite-nas` group, with read ACL on the auth-identity root CA |
 | Integrity | `lite-nas-integrity` | Primary service group; additional `lite-nas` and `lite-nas-security` |
 | USB Manager | `lite-nas-usb-manager` | Primary service group; additional `lite-nas` |
 
@@ -555,7 +548,9 @@ images.
 
 Moments model installation also uses a temporary root container to place model
 files, then assigns host ownership and permissions before the service starts.
-The long-running model containers use their dedicated service UIDs.
+For SmolVLM and OPUS, the installer drops all capabilities, uses a read-only root
+filesystem, and mounts only the respective model directory writable. The
+long-running model containers use their dedicated service UIDs.
 
 The Journal Manager image selects classic sudo for its image-local policy and
 calls the validated vacuum entrypoint after the RPC role check. The host
@@ -563,8 +558,9 @@ daily journal vacuum timer keeps applying across the host. Regenerate
 `journal-manager.env` and `journal-manager.passwd` through deployment after
 a cross-host restore so runtime IDs match the new host ACLs.
 
-Mount Monitor, Service Metrics, and Session Manager use host networking for loopback NATS and
-the host user namespace for numeric host ACLs. Their only writable bind mounts
+Mount Monitor and Session Manager use the security bridge. Service Metrics
+uses the operational bridge. All three use the host user namespace for
+numeric host ACLs. Their only writable bind mounts
 are individual application logs. Deployment refreshes the generated AIDE image
 rules and installs Log Analysis rules covered by the Log Analysis directory
 backup. Run deployment after cross-host restores to regenerate their
@@ -576,9 +572,11 @@ Security Automation and Operational Safety Automation use the dedicated host
 accounts `lite-nas-security-automation` and `lite-nas-ops-automation`. The
 deployment scripts generate their `/etc/lite-nas/*.env` files from the host
 UID, primary GID, and the `lite-nas` GID used to read configuration and rules.
-Their containers use the host network for loopback NATS and `--userns host` to
-preserve bind-mount and socket permissions. Both have a read-only root
-filesystem, no capabilities, and no new privileges.
+Security Automation uses `lite-nas-security` and reads the physical host
+interfaces through read-only sysfs mounts. Operational Safety Automation uses
+`lite-nas-operational`. Both retain their mounted host effect sockets. Both use
+`--userns host` to preserve bind-mount and socket permissions and have a
+read-only root filesystem, no capabilities, and no new privileges.
 
 | Service | Read-only mounts | Writable mounts |
 | --- | --- | --- |
@@ -714,42 +712,39 @@ container can reach. Network reachability, broker permissions, and application
 authorization each apply independently. Containers share the host kernel, so
 AppArmor, runtime capabilities, and filesystem permissions still matter.
 
-### Intended and live topology
+### Docker topology
 
-Docker Manager's **Intended topology** shows the target connections for
-LiteNAS service containers, including optional tunnel and PostgreSQL services
-and the offline model workers. Each managed workload has its own node.
-The Samba and NFS nodes include their in-container managers. Temporary
-containers used to retain images and operator-created containers belong to
-**Live inventory**.
+Docker Manager's topology draws every container returned by Docker, actual bridge
+attachments, and reported host interfaces when opened or refreshed. Connections
+on the same network share a color; selecting a node emphasizes its connections.
+Colors can change when the set of connected networks changes. Containers using
+host networking attach directly to the host. A container in Docker's `none`
+namespace is shown without a network link. Docker Manager's network cleanup
+preserves bridges labeled `org.lite-nas.origin=lite-nas`, including newly
+staged tunnel bridges.
 
-Live inventory draws every container returned by Docker, actual bridge
-attachments, and reported host interfaces when opened or refreshed. Containers
-using host networking attach directly to the host. A container in Docker's
-`none` namespace is shown without a network link. The intended diagram shows one
-NATS container. Docker Manager's network cleanup preserves bridges labeled
-`org.lite-nas.origin=lite-nas`, including newly staged tunnel bridges.
+The following table describes intended and current service wiring rather than
+the live inventory shown in Docker Manager.
 
 | Connection | Intended topology | Current service wiring |
 | --- | --- | --- |
-| Messaging | One NATS container on the operational, security, and models bridges | One NATS container on the operational, security, and reserved AI bridges, with a loopback port for existing clients |
-| Cloudflare and Tailscale | Dedicated ingress bridge per tunnel | Current deployment stages `cloudflared-docker` and `tailscale-docker` before either tunnel starts. An older installation creates them at tunnel startup. |
-| Log Analysis | Security NATS bridge and the host rsyslog Unix socket | Host-networked loopback NATS and a bind-mounted Unix datagram socket at `/run/lite-nas-log-analysis/rsyslog.sock` |
-| HTTP apps | Nginx proxies to Web Gateway, Moments, File Service, and Stream Service over a private HTTP bridge. App backend ports are reachable only via the required HTTP paths. | Nginx and the four upstreams share the host network. The upstreams listen on loopback. |
-| File Service and Stream Service | Operational bridge | Host networking for loopback NATS and HTTP upstreams used by Nginx |
-| Samba and NFS | Host IP services with operational messaging for their managers | Both use the host network. Each manager runs inside its share container and uses loopback NATS. |
-| Models | Three offline model workers on the models bridge. | Local model units use host networking with loopback NATS. The isolated AI bridge is reserved. |
-| Email | The operational and security notifiers submit mail over private SMTP to the Postfix container. Postfix delivers mail through a dedicated mail egress bridge. | The notifiers use loopback NATS and the Postfix container’s loopback SMTP listener on the shared host network. |
-| Monitoring | Operational messaging and read access to selected host resources | Host-networked services still use loopback NATS. Host files and local sockets are governed by the service mounts and host access controls. |
+| Messaging | One NATS container on the operational, security, monitoring, authentication, Moments, CLI, and AI bridges | The deployment attaches NATS to seven internal bridges and publishes no host port |
+| Cloudflare and Tailscale | Dedicated ingress bridge per tunnel | Both bridges connect directly to Nginx. The host accepts only SSH from Tailscale. Tailscale file traffic uses the separate share bridge. |
+| Log Analysis | Security NATS bridge and a dedicated rsyslog bridge | Host rsyslog connects over `lite-nas-logs` to the container's private TCP listener. |
+| HTTP apps | Private reverse-proxy bridge and separate host ingress | Nginx uses `lite-nas-http` for Web Gateway, Moments, File Service, and Stream Service. The four apps use `lite-nas-operational` for NATS. Only the host relay can reach Nginx through `lite-nas-host`. |
+| Samba and NFS | Operational bridge for manager RPCs and `lite-nas-share` for file traffic | Host addresses publish TCP 445 and 2049. Tailscale forwards directly over the share bridge. |
+| Models | Moments processing workers use a dedicated bridge. | Media Processor, Captions, Vectors, and Translate reach NATS over `lite-nas-moments`. The Moments API uses the bridge-specific `lite-nas-nats-moments` alias for model traffic. The isolated AI bridge is reserved. |
+| Email | Both notifiers submit mail through a private SMTP bridge. | The system notifier uses the operational NATS bridge and the security notifier uses the security NATS bridge. Both use `lite-nas-smtp` to reach a relay to Postfix's loopback listener. |
+| Monitoring | Dedicated NATS bridge and read access to selected host resources | System, ZFS, Disk, Network and Process Metrics and Sensor Monitor use the monitoring bridge and their existing host mounts and devices |
 
-The planned HTTP bridge serves application backends. Nginx remains the public
+The private HTTP bridge serves application backends. Nginx remains the public
 HTTP(S) entry point for LAN and tunnel clients. The static app bundles are
 served by Nginx and do not need individual bridge endpoints.
 
-Outbound internet access uses separate paths. Postfix uses the mail egress
-bridge for SMTP.
-The private HTTP and NATS bridges carry internal application traffic. The
-HTTP and egress bridge migrations are pending.
+The email notifiers use `lite-nas-smtp` for submission. Postfix still sends
+outbound mail from the host network. Moments uses a separate bridge and a host
+relay for HTTPS geocoding. The default `docker0` bridge remains available to
+internal Docker pipelines, and LiteNAS uses `lite-nas-host` for Nginx ingress.
 
 The shipped tunnel nftables policies apply to tunnel traffic at startup.
 Tailscale also loads default-deny input, forwarding, and output rules from
@@ -821,24 +816,30 @@ policies ship separately in the LiteNAS bundle and the Tailscale image.
 
 | Docker bridge | Client endpoint | NATS account |
 | --- | --- | --- |
-| `lite-nas-operational` | `tls://lite-nas-nats-operational:4222` | Operational service identities and subject permissions |
+| `lite-nas-operational` | `tls://lite-nas-nats-operational:4222` | HOST for existing manager certificates, OPERATIONAL for role certificates |
 | `lite-nas-security` | `tls://lite-nas-nats-security:4222` | Security service identities and subject permissions |
 | `lite-nas-ai` | `tls://lite-nas-nats-ai:4222` | Reserved, with publishing and subscribing denied |
-| `lite-nas-nats-host` | `tls://127.0.0.1:4222` | Existing host identities and subject permissions |
+| `lite-nas-monitoring` | `tls://lite-nas-nats:4222` | Existing collector identities and their subject permissions in the HOST account |
+| `lite-nas-auth` | `tls://lite-nas-nats:4222` | Existing Auth and RBAC identities and their subject permissions in the HOST account |
+| `lite-nas-moments` | `tls://lite-nas-nats:4222` | Existing Moments processor and model worker identities in the HOST account |
+| `lite-nas-cli` | `tls://lite-nas-nats:4222` through `/run/lite-nas-cli-nats/broker.sock` | Existing CLI identities and subject permissions in the HOST account |
 
-`nats-server.service` starts one container and one NATS process. The three
-role bridges use Docker's internal isolated mode and separate Docker IPAM
-subnets. The host bridge publishes the NATS port on loopback. IP forwarding
-inside the container is disabled. Engine 28 or newer is required for isolated
-bridge mode and localhost port publishing with that confinement.
+`nats-server.service` starts one container and one NATS process. Its seven
+bridges use Docker's internal isolated mode and separate Docker IPAM subnets.
+The bridge policy allows new container connections only to the local NATS
+endpoint on TCP 4222 and permits the replies. The deployment keeps NATS
+off the host's listening ports. IP forwarding inside the container is
+disabled. Engine 28 or newer is required for isolated bridge mode.
 [Docker port publishing and gateway modes](https://docs.docker.com/engine/network/port-publishing/)
 
 Mutual TLS maps each client to one NATS account. Each account owns its subject
 namespace, and the role accounts have no message exports to one another.
 Certificate account mapping is independent of the client's source subnet.
-The shared server certificate covers the existing loopback address and all
-bridge DNS names. Existing host clients, including the offline Moments
-workers, keep their current endpoints and client certificates.
+The shared server certificate covers all bridge DNS names. Existing clients
+configured for `127.0.0.1:4222` lose
+broker access with this topology until they migrate to a supported endpoint.
+With `--no-nats-config`, the custom broker must listen on its container
+interfaces to serve bridge clients.
 
 To issue or rotate a bridge client certificate, select the role and an
 authorized service user. The example grants the operational identity to the
@@ -858,28 +859,71 @@ endpoint. Existing bridge clients require the role certificate to enter
 their role account. The deployment disables and removes the old broker unit
 template. Both the local and Debian deployment paths use the same migration.
 
-To verify a deployment, check the loopback binding and network attachments
-with Docker. A client on a role bridge should connect through its own DNS
-alias and fail to reach the other role bridge IPs. A client with a role
+Docker Manager, Services Manager, Network Manager, Firewall Manager, ZFS
+Manager, Journal Manager, and System Logging Manager use
+the operational bridge with their existing NATS certificates. Those
+certificates keep them in the HOST account, where their current RPC
+permissions and consumers are defined. Samba and NFS managers reach NATS
+directly on the operational bridge. The bridge firewall blocks file ports on
+the operational endpoints. Docker publishes their configured host addresses and Tailscale
+forwards to the share addresses while preserving tailnet client IPs.
+
+USB Manager, Users Manager, Session Manager, Antivirus, LiteNAS Integrity,
+Security Logging Manager, Security Email Notifier, Log Analysis, Network
+Security, and Security Automation use the security bridge with their existing NATS identities
+and subject permissions in the HOST account.
+
+The email notifiers join `lite-nas-smtp` alongside their respective NATS
+bridges. The SMTP relay listens at `172.30.79.1:25` on `br-ln-smtp` and
+accepts only the two notifier addresses. It forwards to Postfix at
+`127.0.0.1:25`, preserving local delivery and outbound mail routing.
+
+Only Auth, RBAC, and NATS join the authentication bridge. Authorized clients
+on other bridges continue requesting Auth and RBAC RPCs through NATS using
+their existing subject permissions. The same firewall policy restricts the
+monitoring, authentication, Moments, and CLI bridges to broker traffic. Mount
+Monitor reports mount events on the security bridge for Antivirus. Backup and
+Restore reaches NATS through a private Unix socket and relay on the security
+bridge. Its host namespace allows UFW restore to apply to the host. System
+Service Monitor and Service Watchdog also use the security bridge. Resources
+Monitor and Service Metrics use the operational bridge.
+
+The monitoring bridge firewall permits IPv4 address resolution and collector
+connections to NATS on TCP port 4222. It blocks other IP traffic, including
+connections between collectors. Each collector reads host data through its
+existing mounts and devices.
+
+Host CLI tools connect through a local Unix socket. The CLI relay joins
+`lite-nas-cli` and forwards the TLS stream without terminating it. Each tool
+still presents its own certificate to NATS. The socket supports the existing
+CLI access groups without exposing a host TCP listener.
+
+To verify a deployment, check that Docker shows all seven internal bridges
+with no host port binding. A client on a role bridge should connect through
+its own DNS alias and fail to reach the other role bridge IPs. A client with a role
 certificate should receive messages published within its account and never
 receive messages from another account on the same subject.
 
 ### User-facing ingress
 
-The optional tunnel containers have separate Docker bridges and firewall
-rules. Nginx runs on the host network and proxies web traffic to the existing
-LiteNAS and Moments backends.
+The optional tunnels use direct bridge paths to Nginx. For LAN HTTPS and
+loopback HTTP, a host TCP relay uses `lite-nas-host` and preserves client IPs
+through PROXY protocol. LAN HTTPS passes through the host's inbound firewall. Nginx forwards application requests through
+`lite-nas-http`. Moments also uses this bridge for File Service and has a
+dedicated bridge to a host relay for its configured HTTPS geocoder. The
+firewall blocks routing from the bridge. The relay fetches only the configured
+HTTPS endpoint, with redirects disabled.
 
-| Path | Host entry point | Scope |
+| Path | Entry point | Scope |
 | --- | --- | --- |
 | Direct LAN | Nginx over HTTPS on TCP 443 | Security Automation can deny a verified source on physical interfaces. |
-| Cloudflare Tunnel | Nginx at `172.30.78.1:80` through `cloudflared-docker` (`br-cloudflared`) | LiteNAS and Moments web origins. The bridge drops SSH and PostgreSQL. |
-| Tailscale | Host SSH, HTTPS, SMB and NFS through `tailscale-docker` (`br-tailscale`) | Tailnet policy controls access. LAN source denies leave this bridge and the Tailscale UDP transport outside their scope. |
+| Cloudflare Tunnel | Nginx at `172.30.78.3:80` on `cloudflared-docker` | LiteNAS and Moments web origins. Host services are blocked. |
+| Tailscale | HTTPS goes to Nginx at `172.30.77.3:443`. SMB and NFS use `lite-nas-share`. Only SSH reaches the host. | Tailnet policy controls access. Automated firewall denies are scoped to physical ingress interfaces. |
 | Private PostgreSQL clients | A host address bound by PostgreSQL | Attach only database clients to their own Docker network. Configure its firewall and database access as described in [Private Docker clients](postgresql.md#private-docker-clients). |
 
 The optional tunnel installers create their own bridges. The tunnel backup
 recipes preserve service definitions alongside the local tunnel identity and
-runtime settings. The Cloudflare recipe also covers its Nginx origin snippets.
+runtime settings.
 The PostgreSQL installer preserves the existing listener and client
 configuration. The operator configures its private client network and rules.
 
@@ -913,11 +957,12 @@ node state. Keep a separate management connection when switching over.
 Cloudflare Tunnel uses a remotely managed tunnel token in
 `/etc/cloudflared/token`. At startup LiteNAS grants the dedicated host
 account read access to the token and mounts it read-only. Point the managed
-tunnel's LiteNAS origin at `http://172.30.78.1:80`. Starting the tunnel
-installs the bridge-only listeners for the LiteNAS and Moments HTTP virtual hosts.
-Use the appropriate origin Host header for the Moments virtual host. Nginx
-uses the host network and proxies to LiteNAS backends. Those backends keep
-their existing listeners and do not join the tunnel bridge.
+tunnel's LiteNAS origin at `http://172.30.78.3:80` and keep the appropriate Host
+header for the Moments virtual host. Update any remotely managed origin that
+still points to `172.30.78.1:80` when deploying these changes. Cloudflare
+reaches Nginx on the same bridge. The existing tunnel bridges disable Docker's
+inter-container connectivity. LiteNAS uses narrowly scoped Docker
+`DOCKER-USER` exceptions and nftables peer filters for the two web origins.
 Cloudflared runs unprivileged with a read-only root filesystem and zero
 capabilities. Its dedicated bridge permits the configured Cloudflare edge and
 DNS destinations and the Nginx HTTP origin on TCP 80. The host drops SSH
@@ -937,8 +982,9 @@ the single TUN device. Tailscale has a 128 MiB memory limit. AppArmor, a
 read-only root filesystem and dedicated host and container firewall rules
 limit access. Container output allows loopback, established replies, essential
 IPv4 network errors, and the daemon transport on its Docker interface. The
-bridge forwards TCP 22, 443, 445 and 2049 to the configured host
-address. The host firewall restricts the daemon's outbound traffic to DNS,
+bridge forwards TCP 22 to the configured host address and TCP 443 directly
+to Nginx. SMB on TCP 445 and NFSv4 on TCP 2049 use the separate
+`lite-nas-share` attachment. The host firewall restricts the daemon's outbound traffic to DNS,
 TCP 80 and 443 for control and relay traffic, UDP 3478 for STUN, and direct
 peer UDP from source port 41641. Both agents use the host user namespace to
 match ownership of
@@ -985,6 +1031,5 @@ preserved.
 
 Run `systemctl disable --now cloudflared-docker.service` or
 `systemctl disable --now tailscaled.service` to stop and disable one of the
-optional agents. If removing Cloudflare Tunnel's Docker bridge, first remove
-the two `*-cloudflared-bridge.conf` snippets from `/etc/nginx/snippets` and
-reload LiteNAS Nginx.
+optional agents. Nginx keeps its bridge attachments so the tunnel origins are
+available when the agents start.

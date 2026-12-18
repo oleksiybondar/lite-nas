@@ -19,7 +19,7 @@ ExecStart=/usr/bin/docker run \
     --cgroup-parent=system-lite_nas_firewall_manager.slice \
     --memory=18m \
     --label org.lite-nas.origin=lite-nas \
-    --network host \
+    --network lite-nas-operational \
     --userns host \
     --read-only \
     --cap-drop=ALL \

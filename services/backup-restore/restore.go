@@ -386,7 +386,7 @@ func (store Store) removeAbsentDirectoryEntries(entries []stagedEntry, spec Spec
 					return err
 				}
 			}
-			if postfixRuntimeEndpoint(hostPath, entry.Type()) {
+			if daemonRuntimeEndpoint(hostPath, entry.Type()) {
 				// Keep the socket or FIFO and any directory needed to reach it.
 				for current := path; current != root; current = filepath.Dir(current) {
 					present[current] = true

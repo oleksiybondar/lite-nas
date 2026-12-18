@@ -98,14 +98,16 @@ type activeScan struct {
 
 // scanManager bounds concurrent work and owns user-token renewal.
 type scanManager struct {
-	store                 *galleryStore
-	auth                  browserauth.AuthService
-	files                 fileServiceClient
-	grants                subjectLookup
-	mu                    sync.Mutex
-	active                map[string]*activeScan
-	queue                 []queuedTask
-	queueChanged          chan struct{}
+	store        *galleryStore
+	auth         browserauth.AuthService
+	files        fileServiceClient
+	grants       subjectLookup
+	mu           sync.Mutex
+	active       map[string]*activeScan
+	queue        []queuedTask
+	queueChanged chan struct{}
+	// backgroundModels tracks model kinds dispatched since their last acknowledged unload.
+	backgroundModels      map[string]bool
 	seats                 chan struct{}
 	places                *cityIndex
 	tokens                *servicetoken.Manager

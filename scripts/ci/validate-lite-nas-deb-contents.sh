@@ -315,7 +315,8 @@ assert_cmd "services-manager can subscribe to RPC reply inboxes" \
 	'subscribe: ["_INBOX.>", "services-manager.rpc.list", "services-manager.rpc.start", "services-manager.rpc.stop", "services-manager.rpc.restart", "services-manager.rpc.enable", "services-manager.rpc.disable", "services-manager.rpc.watchdog.get", "services-manager.rpc.watchdog.update"]'
 assert_cmd "Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/common.json"
 assert_cmd "rule drop-in migration helper packaged" assert_file usr/libexec/lite-nas/scripts/deploy/migrate-rule-dropins.py
-assert_cmd "Log Analysis container owns its ingress socket" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_SOCKET_PATH=/run/lite-nas-log-analysis/rsyslog.sock'
+assert_cmd "Log Analysis binds its private bridge address" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-log-analysis.service" 'LITE_NAS_LOG_ANALYSIS_LISTEN=172.30.80.2:1514'
+assert_cmd "Log Analysis bridge setup packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/log-analysis-network.sh
 assert_cmd "obsolete Log Analysis socket unit omitted" assert_file_absent "$packaged_config_root/systemd/system/lite-nas-log-analysis.socket"
 assert_cmd "Log Analysis rsyslog forwarding packaged" assert_file "$packaged_config_root/rsyslog.d/30-lite-nas-log-analysis.conf"
 assert_cmd "antivirus Log Analysis drop-in packaged" \
@@ -380,27 +381,16 @@ assert_cmd "usb-manager container profile packaged" assert_file "$packaged_confi
 assert_cmd "usb-manager follows the host USBGuard daemon lifecycle" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
 	'BindsTo=usbguard.service'
-assert_cmd "usb-manager shares the host network for the USBGuard abstract socket" \
+assert_cmd "USB Manager joins the security bridge" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
-	'--network host'
-assert_cmd "usb-manager shares host libqb memory files" \
+	'--network lite-nas-security'
+assert_cmd "USB Manager mounts the restricted command socket directory" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
-	'--volume /dev/shm:/dev/shm:rw'
-assert_cmd "usb-manager does not require a filesystem USBGuard socket" \
-	assert_file_lacks "$packaged_config_root/systemd/system/lite-nas-usb-manager.service" \
-	'/run/usbguard/ipc.sock'
-assert_cmd "USB Manager profile permits UNIX sockets for host IPC" \
-	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
-	'network unix stream,'
-assert_cmd "USB Manager shared memory access is limited to libqb files" \
-	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
-	'/dev/shm/qb-*/ rw,'
-assert_cmd "USB Manager profile does not grant broad shared memory access" \
-	assert_file_lacks "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
-	'/dev/shm/** rw'
-assert_cmd "USB Manager profile does not grant filesystem socket access" \
-	assert_file_lacks "$packaged_config_root/apparmor.d/lite-nas-usb-manager-container" \
-	'/run/usbguard/ipc.sock'
+	'type=bind,src=/run/lite-nas-usb-manager,dst=/run/lite-nas-usb-manager,readonly'
+assert_cmd "USB Manager command helper packaged" assert_executable usr/libexec/lite-nas/usb-manager-host
+assert_cmd "USB Manager command socket packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-usb-manager-command.socket"
+assert_cmd "USB Manager command unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-usb-manager-command@.service"
+assert_cmd "USB Manager command profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-usb-manager-command"
 assert_cmd "usb-manager host identity backed up" \
 	assert_file_contains "$packaged_config_root/lite-nas/backup.d/usb-manager.conf" \
 	'path=/etc/lite-nas/usb-manager.env'
@@ -539,6 +529,8 @@ assert_cmd "backup-restore identity backup target packaged" \
 assert_cmd "backup-restore CLI packaged" assert_executable usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore CLI command linked" assert_symlink_target usr/bin/backup-restore-cli /usr/libexec/lite-nas/backup-restore-cli
 assert_cmd "backup-restore service unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-backup-restore.service"
+assert_cmd "Backup and Restore NATS relay unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-backup-nats.service"
+assert_cmd "Backup and Restore NATS relay profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-backup-nats"
 for backup_input in /etc/lite-nas/backup-restore.conf /etc/lite-nas/backup.d; do
 	assert_cmd "backup-restore mounts $backup_input read-only" \
 		assert_file_contains "$packaged_config_root/systemd/system/lite-nas-backup-restore.service" \
@@ -564,7 +556,11 @@ assert_cmd "deploy configs entrypoint packaged" assert_executable usr/libexec/li
 assert_cmd "optional Docker installer packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/optional-container.sh
 assert_cmd "package runtime deploys configured tunnels" \
 	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.liteNAS.deployOptionalTunnels'
-for managed_network in nats nats-host cloudflared tailscale; do
+assert_cmd "Retired NATS host bridge definition omitted" \
+	assert_file_absent "$packaged_config_root/lite-nas/docker-networks/nats-host.args"
+assert_cmd "Restricted NATS bridge firewall packaged" \
+	assert_file "$packaged_config_root/lite-nas/docker-networks/nats-restricted.nft"
+for managed_network in nats cloudflared tailscale; do
 	assert_cmd "$managed_network Docker network definition packaged" \
 		assert_file "$packaged_config_root/lite-nas/docker-networks/$managed_network.args"
 	assert_cmd "$managed_network Docker network definition backed up" \
@@ -736,7 +732,7 @@ done
 assert_cmd "file-service.conf packaged" assert_file "$packaged_config_root/lite-nas/file-service.conf"
 assert_cmd "stream-service.conf packaged" assert_file "$packaged_config_root/lite-nas/stream-service.conf"
 assert_cmd "stream-service uses dedicated NATS certificate" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'lite-nas-stream-service/client.crt'
-assert_cmd "stream-service listens on loopback" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'address=127.0.0.1:8083'
+assert_cmd "stream-service listens on the HTTP bridge" assert_file_contains "$packaged_config_root/lite-nas/stream-service.conf" 'address=172.30.83.6:8083'
 assert_cmd "stream-service NATS identity is authorized" assert_file_contains "$packaged_config_root/nats-server/authorization.conf" 'user: "lite-nas-stream-service"'
 assert_cmd "password-change start RPC authorized" assert_file_contains "$packaged_config_root/nats-server/authorization.conf" '"auth.rpc.password_change.start"'
 assert_cmd "password-change reply RPC authorized" assert_file_contains "$packaged_config_root/nats-server/authorization.conf" '"auth.rpc.password_change.reply"'
@@ -939,12 +935,24 @@ assert_cmd "File Writer legacy AppArmor profile omitted" assert_file_absent "$pa
 assert_cmd "system-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.system-logging-manager-cli"
 assert_cmd "security-logging-manager-cli AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.security-logging-manager-cli"
 assert_cmd "nginx container AppArmor profile packaged" assert_file "$packaged_config_root/apparmor.d/usr.libexec.lite-nas.nginx-container"
+assert_cmd "HTTP bridge configuration packaged" assert_file "$packaged_config_root/lite-nas/docker-networks/http.nft"
+assert_cmd "HTTP bridge unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-http-network.service"
+assert_cmd "HTTP bridge setup packaged" assert_file usr/libexec/lite-nas/scripts/deploy/http-networks.sh
+assert_cmd "Host web ingress unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-http-ingress.service"
+assert_cmd "Moments geocoder relay packaged" assert_executable usr/libexec/lite-nas/moments-geocoder
+assert_cmd "Moments geocoder unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-moments-geocoder.service"
+assert_cmd "Host web ingress relay packaged" assert_executable usr/libexec/lite-nas/web-ingress
+assert_cmd "Nginx attaches to the Cloudflare bridge" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-nginx.service" '--network=name=cloudflared-docker,ip=172.30.78.3'
+assert_cmd "Nginx attaches to the Tailscale bridge" assert_file_contains "$packaged_config_root/systemd/system/lite-nas-nginx.service" '--network=name=tailscale-docker,ip=172.30.77.3'
 assert_cmd "nginx container unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-nginx.service"
 assert_cmd "nginx image archive packaged" assert_file usr/libexec/lite-nas/nginx-image.tar
 assert_cmd "NATS image archive packaged" assert_file usr/libexec/lite-nas/nats-image.tar
 assert_cmd "Standalone NATS broker template omitted" assert_file_absent "$packaged_config_root/systemd/system/lite-nas-nats@.service"
 assert_cmd "Consolidated NATS unit packaged" assert_file "$packaged_config_root/systemd/system/nats-server.service"
 assert_cmd "NATS bridge setup packaged" assert_file usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
+assert_cmd "Host CLI NATS relay packaged" assert_executable usr/libexec/lite-nas/nats-cli-relay
+assert_cmd "Host CLI NATS relay unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-cli-nats.service"
+assert_cmd "Host CLI NATS relay profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-cli-nats"
 for nats_role in operational security ai; do
 	assert_cmd "NATS $nats_role configuration packaged" assert_file "$packaged_config_root/nats-server/accounts/$nats_role.conf"
 done
@@ -952,6 +960,13 @@ assert_cmd "Samba image archive packaged" assert_file usr/libexec/lite-nas/samba
 assert_cmd "NFS image archive packaged" assert_file usr/libexec/lite-nas/nfs-image.tar
 assert_cmd "Sharing deploy entry point packaged" assert_file usr/libexec/lite-nas/scripts/deploy-share-managers.sh
 assert_cmd "Sharing source broker packaged" assert_file usr/libexec/lite-nas/share-sources
+assert_cmd "Share bridge preparation unit packaged" \
+	assert_file "$packaged_config_root/systemd/system/lite-nas-share-network.service"
+assert_cmd "Share bridge firewall packaged" \
+	assert_file "$packaged_config_root/lite-nas/docker-networks/share.nft"
+assert_cmd "Email notifier SMTP socket packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-smtp.socket"
+assert_cmd "Email notifier SMTP relay packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-smtp.service"
+assert_cmd "Email notifier SMTP network setup packaged" assert_executable usr/libexec/lite-nas/scripts/deploy/smtp-network.sh
 assert_cmd "Postfix image archive packaged" assert_file usr/libexec/lite-nas/postfix-image.tar
 assert_cmd "nginx Log Analysis rules packaged" assert_file "$packaged_config_root/lite-nas/log-analysis/rules.d/nginx.json"
 assert_cmd "nginx main config packaged" assert_file "$packaged_config_root/nginx/nginx.conf"

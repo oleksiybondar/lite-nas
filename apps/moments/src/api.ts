@@ -15,6 +15,7 @@ import {
 import type { ThemeMode } from "@lite-nas/theme";
 import { z } from "zod";
 import {
+  type AIModelStatus,
   type ApplicationSetting,
   aiModelStatusSchema,
   aiModelsSchema,
@@ -123,7 +124,7 @@ export const loadAIModels = async () => {
 };
 
 /** Requests a reload for one validated model worker identifier. */
-export const reloadAIModel = async (modelId: "blip" | "embedding") => {
+export const reloadAIModel = async (modelId: "caption" | "embedding") => {
   const response = await request(momentsApiPath(`/api/ai-models/${modelId}/reload`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -131,6 +132,18 @@ export const reloadAIModel = async (modelId: "blip" | "embedding") => {
   });
   if (!response.ok) throw new Error(`AI model reload failed (${response.status}).`);
   return aiModelStatusSchema.parse((await response.json()).model);
+};
+
+/** Releases cached model resources without stopping the worker or changing its policies. */
+export const unloadAIModel = async (modelId: AIModelStatus["id"]): Promise<void> => {
+  const id = aiModelStatusSchema.shape.id.parse(modelId);
+  const response = await request(momentsApiPath(`/api/ai-models/${id}/unload`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI model offload failed (${response.status}).`);
+  z.object({ unloaded: z.literal(true) }).parse(await response.json());
 };
 
 /** Requests the configured ONNX embedding service to upgrade from its public upstream revision. */

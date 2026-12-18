@@ -34,6 +34,8 @@ deploy.networkManagement.installServices() {
 			"$repo/scripts/rotate-nats-certificates.sh" --if-missing --no-restart --user "$user" || return 1
 		fi
 		deploy.installMergedConfig "$repo/configs/etc/lite-nas/$service.conf" "/etc/lite-nas/$service.conf" "$user" lite-nas || return 1
+		deploy.containerizedGoService.setConfigValue "/etc/lite-nas/$service.conf" messaging url \
+			tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 		deploy.containerizedGoService.prepareLogTarget "$user" "$user" /var/log/lite-nas "/var/log/lite-nas/$service.log" || return 1
 		deploy.containerizedGoService.installImage "$binary" "$image" "$repo/docker/$service/Dockerfile" network-managers "$archive" || return 1
 		deploy.containerizedGoService.installEnvironment "$user" "$user" "/etc/lite-nas/$service.env" "$prefix" "$image" lite-nas || return 1

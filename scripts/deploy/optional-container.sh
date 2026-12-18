@@ -122,6 +122,16 @@ if [[ "$source_bundle" != "$bundle" ]]; then
 	deploy.installExecutable "$script_dir/refresh-docker-aide-rules.py" "$libexec/scripts/deploy/refresh-docker-aide-rules.py"
 fi
 
+if [[ "$service" == tailscale ]]; then
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-share-network.service" \
+		/etc/systemd/system/lite-nas-share-network.service
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-networks/share.nft" \
+		/etc/lite-nas/docker-networks/share.nft
+	if [[ "$LITE_NAS_REPO_ROOT" != "$libexec" ]]; then
+		deploy.installExecutable "$LITE_NAS_REPO_ROOT/scripts/deploy/share-network.sh" "$libexec/scripts/deploy/share-network.sh"
+	fi
+fi
+
 network_options="/etc/lite-nas/docker-networks/$service.args"
 if [[ ! -e "$network_options" ]]; then
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/docker-networks/$service.args" "$network_options"
@@ -168,6 +178,9 @@ for asset in "$bundle/$service/systemd/"*; do
 done
 
 systemctl daemon-reload
+if [[ "$service" == tailscale ]] && systemctl is-active --quiet lite-nas-share-network.service; then
+	systemctl reload lite-nas-share-network.service
+fi
 read -r image_tag <"$bundle/image-version"
 selected_image="$(sed -n 's/^SERVICE_IMAGE=//p' "$env_file")"
 case "$selected_image" in

@@ -19,7 +19,7 @@ ExecStart=/usr/bin/docker run \
     --memory=256m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network lite-nas-security \
     --uts=host \
     --userns host \
     --read-only \

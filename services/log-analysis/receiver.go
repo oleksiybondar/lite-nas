@@ -194,14 +194,22 @@ func (r *rsyslogReceiver) run(ctx context.Context) {
 			r.log.Warn("rejected rsyslog datagram", "error", err)
 			continue
 		}
-		for _, record := range records {
-			select {
-			case r.output <- record:
-			case <-ctx.Done():
-				return
-			}
+		if !r.sendRecords(ctx, records) {
+			return
 		}
 	}
+}
+
+// sendRecords hands off normalized records until the receiver is stopped.
+func (r *rsyslogReceiver) sendRecords(ctx context.Context, records []logRecord) bool {
+	for _, record := range records {
+		select {
+		case r.output <- record:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 // accept verifies the sender identity before decoding, then returns one
@@ -217,6 +225,11 @@ func (r *rsyslogReceiver) accept(data, oob []byte, flags int) ([]logRecord, erro
 	if !r.senders[uid] {
 		return nil, fmt.Errorf("sender uid %d is not an allowed rsyslog account", uid)
 	}
+	return r.normalize(data)
+}
+
+// normalize decodes a record that passed the ingress transport's sender check.
+func (r *rsyslogReceiver) normalize(data []byte) ([]logRecord, error) {
 	record, at, err := decodeRsyslogRecord(data, r.validate)
 	if err != nil {
 		return nil, err

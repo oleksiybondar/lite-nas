@@ -37,6 +37,8 @@ deploy.zfsManager.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$user" || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/zfs-manager.conf" /etc/lite-nas/zfs-manager.conf "$user" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/zfs-manager.conf messaging url \
+		tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	# Merged upgrades retain the former stdout default unless migrated.
 	sed -i 's/^output=stdout$/output=file/' /etc/lite-nas/zfs-manager.conf || return 1
 	if ! grep -Fxq 'output=file' /etc/lite-nas/zfs-manager.conf ||

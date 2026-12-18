@@ -22,7 +22,7 @@ ExecStart=/usr/bin/docker run \
     --cgroup-parent=system-lite_nas_moments_models-vectors.slice \
     --label org.lite-nas.origin=lite-nas \
     --init \
-    --network host \
+    --network lite-nas-moments \
     --userns host \
     --read-only \
     --cap-drop=ALL \

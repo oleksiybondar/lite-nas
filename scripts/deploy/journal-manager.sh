@@ -39,6 +39,8 @@ deploy.journalManager.deploy() {
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-nats-certificates.sh" --if-missing --user "$account" || return 1
 	"$LITE_NAS_REPO_ROOT/scripts/rotate-auth-token-certificates.sh" --if-missing || return 1
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs$config" "$config" "$account" lite-nas || return 1
+	deploy.containerizedGoService.setConfigValue "$config" messaging url \
+		tls://lite-nas-nats-operational:4222 tls://127.0.0.1:4222 || return 1
 	deploy.containerizedGoService.setConfigValue "$config" logging file_path /var/log/journal-manager.log \
 		/var/log/lite-nas/journal-manager.log || return 1
 	deploy.containerizedGoService.prepareLogTarget "$account" "$account" /var/log/lite-nas /var/log/lite-nas/journal-manager.log || return 1

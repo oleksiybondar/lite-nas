@@ -1,10 +1,10 @@
 [Unit]
 Description=LiteNAS USBGuard manager
 AssertSecurity=apparmor
-Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-usb-manager-command.socket
 BindsTo=usbguard.service
 PartOf=usbguard.service
-After=docker.service network-online.target nats-server.service usbguard.service lite-nas-before-startup.service lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
+After=docker.service network-online.target nats-server.service usbguard.service lite-nas-before-startup.service lite-nas-usb-manager-command.socket lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
 Wants=network-online.target lite-nas-auth.service lite-nas-rbac.service lite-nas-security-logging-manager.service
 Requires=system-lite_nas_usb_manager.slice
 After=system-lite_nas_usb_manager.slice
@@ -21,35 +21,23 @@ ExecStart=/usr/bin/docker run \
     --memory=18m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
-    --network host \
+    --network lite-nas-security \
     --userns host \
     --read-only \
     --cap-drop=ALL \
-    --cap-add=SETUID \
-    --cap-add=SETGID \
     --pids-limit=64 \
     --security-opt=apparmor=lite-nas-usb-manager-container \
-    --user=0:0 \
-    --entrypoint=/usr/bin/setpriv \
+    --security-opt=no-new-privileges \
+    --user=${USB_MANAGER_UID}:${USB_MANAGER_GID} \
     --group-add=${USB_MANAGER_LITE_NAS_GID} \
-    --volume /dev/shm:/dev/shm:rw \
+    --mount type=bind,src=/run/lite-nas-usb-manager,dst=/run/lite-nas-usb-manager,readonly \
     --volume /etc/lite-nas/usb-manager.conf:/etc/lite-nas/usb-manager.conf:ro \
     --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
     --volume /etc/lite-nas/certificates/transport/lite-nas-usb-manager:/etc/lite-nas/certificates/transport/lite-nas-usb-manager:ro \
     --volume /etc/lite-nas/certificates/auth/token-signing.crt:/etc/lite-nas/certificates/auth/token-signing.crt:ro \
-    --volume /etc/passwd:/etc/passwd:ro \
-    --volume /etc/group:/etc/group:ro \
     --volume /var/log/lite-nas/usb-manager.log:/var/log/usb-manager.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-    --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    --tmpfs /var/lib/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    --tmpfs /var/db/sudo:rw,noexec,nosuid,size=1m,mode=0700 \
-    ${USB_MANAGER_IMAGE} \
-    --reuid=${USB_MANAGER_UID} \
-    --regid=${USB_MANAGER_GID} \
-    --groups=${USB_MANAGER_LITE_NAS_GID} \
-    -- \
-    /usr/libexec/lite-nas/usb-manager
+    ${USB_MANAGER_IMAGE}
 ExecStop=/usr/bin/docker stop --time 20 lite-nas-usb-manager
 ExecStopPost=-/usr/bin/docker rm -f lite-nas-usb-manager
 Restart=on-failure

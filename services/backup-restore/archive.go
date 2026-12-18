@@ -189,7 +189,7 @@ func (store Store) archivePath(writer *tar.Writer, path string, recursive bool, 
 		}
 		for _, entry := range entries {
 			child := filepath.Join(path, entry.Name())
-			if postfixRuntimeEndpoint(child, entry.Type()) {
+			if daemonRuntimeEndpoint(child, entry.Type()) {
 				continue
 			}
 			if err := store.archivePath(writer, child, entry.IsDir(), seen, totalSize); err != nil {

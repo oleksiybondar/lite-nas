@@ -59,8 +59,19 @@ deploy.moments.deploy() {
 	deploy.moments.writeModelGroupEnvironment lite-nas-moments-translate /etc/lite-nas/moments-translate.env "$translate_image_tag" || return 1
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments.conf" /etc/lite-nas/moments.conf \
 		lite-nas-moments lite-nas
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/moments.conf http address 172.30.83.3:9091 127.0.0.1:9091 || return 1
+	deploy.containerizedGoService.setConfigValue /etc/lite-nas/moments.conf storage file_service_url http://172.30.83.5:8082 http://127.0.0.1:8082 || return 1
+	sed -E -i '/^\[messaging\]$/,/^\[/ s|^url=tls://127\.0\.0\.1:4222$|url=tls://lite-nas-nats-operational:4222|' \
+		/etc/lite-nas/moments.conf || return 1
 	deploy.installMergedConfig "$LITE_NAS_REPO_ROOT/configs/etc/lite-nas/moments-media-processor.conf" /etc/lite-nas/moments-media-processor.conf \
 		root lite-nas-moments-media-processor || return 1
+	sed -E -i \
+		-e '/^\[captions_messaging\]$/,/^\[/ s#^url=tls://(127\.0\.0\.1|lite-nas-nats):4222$#url=tls://lite-nas-nats-moments:4222#' \
+		-e '/^\[vectors_messaging\]$/,/^\[/ s#^url=tls://(127\.0\.0\.1|lite-nas-nats):4222$#url=tls://lite-nas-nats-moments:4222#' \
+		-e '/^\[translate_messaging\]$/,/^\[/ s#^url=tls://(127\.0\.0\.1|lite-nas-nats):4222$#url=tls://lite-nas-nats-moments:4222#' \
+		/etc/lite-nas/moments.conf || return 1
+	sed -E -i '/^\[messaging\]$/,/^\[/ s#^url=tls://(127\.0\.0\.1|lite-nas-nats):4222$#url=tls://lite-nas-nats-moments:4222#' \
+		/etc/lite-nas/moments-media-processor.conf || return 1
 	# Merged upgrades retain the old stderr default; move that default to the
 	# mounted host log and require its configured path to match the file mount.
 	sed -i 's/^output=stderr$/output=file/' /etc/lite-nas/moments-media-processor.conf || return 1
@@ -121,6 +132,8 @@ deploy.moments.deploy() {
 	deploy.containerizedGoService.installResourceSlice moments /etc/systemd/system || return 1
 	deploy.containerizedGoService.installResourceSlice moments-media-processor /etc/systemd/system || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments.service" /etc/systemd/system/lite-nas-moments.service || return 1
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-geocoder.service" \
+		/etc/systemd/system/lite-nas-moments-geocoder.service || return 1
 	# Remove the obsolete launcher quota written by previous deployments.
 	rm -f /etc/systemd/system/lite-nas-moments.service.d/200-percent-total-cpu.conf || return 1
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/systemd/system/lite-nas-moments-media-processor.service" /etc/systemd/system/lite-nas-moments-media-processor.service
@@ -172,6 +185,8 @@ deploy.moments.deploy() {
 			--dependency python3-onnxruntime
 		)
 		"$LITE_NAS_REPO_ROOT/scripts/deploy/containerized-service-migration.sh" "${migration_args[@]}" || return 1
+		deploy.moments.installCaptionModel "$captions_image_tag" || return 1
+		deploy.moments.installTranslationModels "$translate_image_tag" || return 1
 		deploy.moments.retainAuxiliaryImage media-processor "$processor_image_tag" || return 1
 		deploy.moments.retainAuxiliaryImage captions "$captions_image_tag" || return 1
 		deploy.moments.retainAuxiliaryImage vectors "$vectors_image_tag" || return 1
@@ -188,6 +203,68 @@ deploy.moments.deploy() {
 		deploy.nginx.enableAndStart
 		deploy.moments.removeOldImages "$api_image_tag" "$processor_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	fi
+}
+
+# Install verified ONNX translation weights into their dedicated host directory.
+deploy.moments.installTranslationModels() {
+	local image="$1"
+	local parent=/usr/local/lib/lite-nas/moments
+	local model_dir="$parent/opus-onnx-model"
+	if [[ ! "$image" =~ ^lite-nas/moments-translate:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+		log.error "Invalid Moments translation image tag."
+		return 1
+	fi
+	if [ -L "$parent" ] || [ -L "$model_dir" ]; then
+		log.error "Moments model paths must not be symbolic links."
+		return 1
+	fi
+	install -d -m 0750 -o root -g lite-nas-moments-translate "$model_dir" || return 1
+	if ! docker run --rm --userns host --user 0:0 --network bridge --read-only \
+		--cap-drop=ALL --security-opt=no-new-privileges \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+		--env HF_HUB_OFFLINE=0 --env TRANSFORMERS_OFFLINE=0 \
+		--volume "$model_dir:$model_dir:rw" --workdir "$model_dir" \
+		--entrypoint /opt/lite-nas-models/bin/python "$image" \
+		/opt/lite-nas/install_translation_models.py "$model_dir"; then
+		log.error "Moments translation model installation failed."
+		return 1
+	fi
+	chown -R root:lite-nas-moments-translate -- "$model_dir" || return 1
+	find "$model_dir" -type d -exec chmod 0750 {} + || return 1
+	find "$model_dir" -type f -exec chmod 0640 {} + || return 1
+}
+
+# Download verified caption weights in a disposable installer, never in the worker.
+deploy.moments.installCaptionModel() {
+	local image="$1"
+	local parent=/usr/local/lib/lite-nas/moments
+	local model_dir="$parent/smolvlm-model"
+	if [[ ! "$image" =~ ^lite-nas/moments-captions:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+		log.error "Invalid Moments caption image tag."
+		return 1
+	fi
+	if [ -L "$parent" ] || [ -L "$model_dir" ]; then
+		log.error "Moments model paths must not be symbolic links."
+		return 1
+	fi
+	if [ ! -d "$parent" ]; then
+		install -d -m 0755 -o root -g root "$parent" || return 1
+	fi
+	install -d -m 0750 -o root -g lite-nas-moments-captions "$model_dir" || return 1
+	if ! docker run --rm --userns host --user 0:0 --network bridge --read-only \
+		--cap-drop=ALL --security-opt=no-new-privileges \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+		--env HF_HUB_OFFLINE=0 --env TRANSFORMERS_OFFLINE=0 \
+		--volume "$model_dir:$model_dir:rw" \
+		--workdir "$model_dir" \
+		--entrypoint /opt/lite-nas-models/bin/python "$image" \
+		/opt/lite-nas/install_caption_model.py "$model_dir"; then
+		log.error "Moments caption model installation failed."
+		return 1
+	fi
+	chown -R root:lite-nas-moments-captions -- "$model_dir" || return 1
+	find "$model_dir" -type d -exec chmod 0750 {} + || return 1
+	find "$model_dir" -type f -exec chmod 0640 {} + || return 1
 }
 
 # Unload the obsolete host-binary profile after migration has stopped its unit.

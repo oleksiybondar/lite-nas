@@ -1,8 +1,8 @@
 [Unit]
 Description=LiteNAS backup and restore service
-After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-backup-nats.service
 Wants=network-online.target
-Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-backup-nats.service
 Requires=system-lite_nas_backup_restore.slice
 After=system-lite_nas_backup_restore.slice
 AssertSecurity=apparmor
@@ -40,6 +40,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=systempaths=unconfined \
     --user=${BACKUP_RESTORE_UID}:${BACKUP_RESTORE_GID} \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m \
+    --mount type=bind,src=/run/lite-nas-backup-nats,dst=/run/lite-nas-backup-nats,readonly \
     --mount type=bind,src=/etc/lite-nas/backup-restore.conf,dst=/etc/lite-nas/backup-restore.conf,readonly \
     --mount type=bind,src=/etc/lite-nas/backup.d,dst=/etc/lite-nas/backup.d,readonly \
     --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \

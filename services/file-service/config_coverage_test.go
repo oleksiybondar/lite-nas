@@ -38,7 +38,7 @@ func TestLoadServiceConfigAcceptsPackagedSettings(t *testing.T) {
 // TestLoadServiceConfigAcceptsPackagedAddress covers the configured listen address.
 func TestLoadServiceConfigAcceptsPackagedAddress(t *testing.T) {
 	config := mustLoadPackagedConfig(t)
-	if config.Address != "127.0.0.1:8082" {
+	if config.Address != "172.30.83.5:8082" {
 		t.Fatalf("address = %q", config.Address)
 	}
 }
@@ -127,8 +127,8 @@ func TestLoadServiceConfigRejectsUnsafeOverrides(t *testing.T) {
 		old  string
 		new  string
 	}{
-		{name: "remote bind", old: "127.0.0.1:8082", new: "0.0.0.0:8082"},
-		{name: "invalid port", old: "127.0.0.1:8082", new: "127.0.0.1:70000"},
+		{name: "remote bind", old: "172.30.83.5:8082", new: "0.0.0.0:8082"},
+		{name: "invalid port", old: "172.30.83.5:8082", new: "127.0.0.1:70000"},
 		{name: "invalid chunk", old: "chunk_size_mib=1", new: "chunk_size_mib=abc"},
 		{name: "small chunk", old: "chunk_size_mib=1", new: "chunk_size_mib=0"},
 		{name: "large chunk", old: "chunk_size_mib=1", new: "chunk_size_mib=17"},

@@ -8,6 +8,7 @@ profile /usr/libexec/lite-nas/network-metrics-cli flags=(attach_disconnected,med
 
   /usr/libexec/lite-nas/network-metrics-cli mr,
   /etc/lite-nas/network-metrics-cli.conf r,
+  /run/lite-nas-cli-nats/broker.sock rw,
   /apparmor/.null rw,
   /dev/tty rw,
   /dev/ptmx rw,

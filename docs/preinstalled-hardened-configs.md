@@ -18,9 +18,12 @@ Monitoring](./security-monitoring.md).
 
 Deployment sets UFW to deny incoming and routed traffic by default and allow
 outgoing traffic. Explicit host rules allow services such as HTTPS on
-`443/tcp`. UFW's built-in rules allow loopback, and LiteNAS allows inbound host
-traffic on the default Docker bridge, `docker0`. The bridge exception names
-that interface explicitly.
+`443/tcp`. UFW's built-in rules allow loopback. LiteNAS keeps the default
+Docker bridge, `docker0`, for internal Docker pipelines and denies new
+connections from it to host listeners. nftables also drops new host-originated
+and forwarded connections into `docker0`, including Docker-published traffic.
+Container peers and replies to outbound connections remain available.
+Managed web ingress uses `lite-nas-host`.
 
 Docker-published ports use a separate forwarding path and can bypass UFW's
 host-input rules. See [Docker packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).

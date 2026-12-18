@@ -202,3 +202,15 @@ func TestFindOwnedUFWRuleAcceptsTCPScanScope(t *testing.T) {
 		t.Fatalf("TCP scan rule = %d, legacy %t, %v", number, legacy, err)
 	}
 }
+
+// TestScanBlockCannotTargetTunnelIngress covers the SSH recovery path of a scan block.
+func TestScanBlockCannotTargetTunnelIngress(t *testing.T) {
+	for _, bridge := range []string{"br-tailscale", "tailscale0", "br-cloudflared"} {
+		t.Run(bridge, func(t *testing.T) {
+			_, err := ufwHelperArguments("apply", "A1B2C3D4E5F6G7H8", bridge, "198.51.100.10", "block_scan_source_ip", func(string) error { return nil })
+			if err == nil {
+				t.Fatal("expected automated scan block to reject tunnel ingress")
+			}
+		})
+	}
+}
