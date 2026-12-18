@@ -792,7 +792,8 @@ before it can have independent nftables rules. The general rollout is pending.
 
 Run `npm run dev --workspace lite-nas-network-topology` from the repository
 root, open the Vite URL, and choose **Open JSON snapshot**. The browser reads
-the file locally. The viewer supports PNG and SVG export and can be built with
+the file locally. Use the zoom controls to scale the diagram; PNG and SVG
+exports retain the full diagram at its original dimensions. The viewer can be built with
 `npm run build --workspace lite-nas-network-topology` for static hosting from
 `.build/network-topology`.
 

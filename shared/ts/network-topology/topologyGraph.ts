@@ -49,8 +49,8 @@ type Endpoint = { network: string; addresses: string[] };
 type Workload = { container: TopologyContainer; endpoints: Endpoint[] };
 type Lane = { id: string; columns: number; left: number; width: number };
 
-const columnWidth = 210;
-const rowHeight = 154;
+const columnWidth = 196;
+const rowHeight = 142;
 
 /** Reserves separate horizontal space for each namespace, its trunk and its machines. */
 function makeLanes(ids: string[], workloads: Workload[]): Lane[] {
@@ -99,7 +99,7 @@ function placeLane(lane: Lane, workloads: Workload[], top: number, source?: Grap
     const x = lane.left + 130 + column * columnWidth;
     const y = top + Math.floor(index / lane.columns) * rowHeight;
     const node = machine(container, x, y);
-    const branch = y - 33 - column * 13;
+    const branch = y - 33 - column * 7;
     if (source)
       links.push({
         from: source.id,

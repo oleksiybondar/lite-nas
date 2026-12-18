@@ -62,6 +62,39 @@ test("live graph assigns bridge and host connections to their network", () => {
   );
 });
 
+test("live graph uses compact spacing between container columns and rows", () => {
+  const graph = buildTopologyGraph(
+    {
+      containers: Array.from({ length: 5 }, (_, index) => ({
+        id: `${index}`,
+        names: [`client-${index}`],
+        networks: [{ network_id: "bridge", name: "bridge" }],
+      })),
+      networks: [{ id: "bridge", name: "bridge", driver: "bridge" }],
+    },
+    "Host",
+  );
+  const nodes = graph.nodes.filter(({ kind }) => kind === "machine");
+  expect([nodes[1].at[0] - nodes[0].at[0], nodes[3].at[1] - nodes[0].at[1]]).toEqual([196, 142]);
+});
+
+test("dense rows leave room between node details and the next address label", () => {
+  const graph = buildTopologyGraph(
+    {
+      containers: Array.from({ length: 13 }, (_, index) => ({
+        id: `${index}`.padStart(2, "0"),
+        names: [`client-${`${index}`.padStart(2, "0")}`],
+        networks: [{ network_id: "bridge", name: "bridge", ipv4: "172.20.0.2" }],
+      })),
+      networks: [{ id: "bridge", name: "bridge", driver: "bridge" }],
+    },
+    "Host",
+  );
+  const previous = graph.nodes.find(({ id }) => id === "container:03");
+  const nextLink = graph.links.find(({ to }) => to === "container:07");
+  expect((nextLink?.labelAt?.[1] ?? 0) - (previous?.at[1] ?? 0)).toBeGreaterThanOrEqual(80);
+});
+
 test("intended operational and security services have individual segment connections", () => {
   const graph = intendedTopology((key) => key);
   expect(graph.links).toEqual(

@@ -14,7 +14,7 @@ const icons: Record<GraphNode["kind"], string> = {
 /** Offsets the edge ends to stop at the icon instead of its center. */
 function iconEdge([x, y]: Point, [nextX, nextY]: Point): Point {
   const length = Math.hypot(nextX - x, nextY - y) || 1;
-  return [x + (24 * (nextX - x)) / length, y + (24 * (nextY - y)) / length];
+  return [x + (31 * (nextX - x)) / length, y + (31 * (nextY - y)) / length];
 }
 
 /** Resolves the wire and finds its longest span for the optional address. */
@@ -110,7 +110,7 @@ function NodeLabels({ node }: { node: GraphNode }): ReactElement {
   return (
     <>
       <text
-        y="41"
+        y="48"
         textAnchor="middle"
         fontSize="13"
         fontWeight="600"
@@ -122,7 +122,7 @@ function NodeLabels({ node }: { node: GraphNode }): ReactElement {
         {displayLabel(node.name, 28)}
       </text>
       {node.detail && (
-        <text y="58" textAnchor="middle" fontSize="10" fill={palette.text.secondary}>
+        <text y="65" textAnchor="middle" fontSize="10" fill={palette.text.secondary}>
           {displayLabel(node.detail, 34)}
         </text>
       )}
@@ -155,14 +155,14 @@ function Node({
       <g transform={`translate(${node.at.join(" ")})`}>
         <title>{[node.name, node.detail].filter(Boolean).join(" · ")}</title>
         <circle
-          r="23"
+          r="30"
           fill={selected ? alpha(palette.primary.main, 0.18) : palette.background.paper}
           stroke={selected ? palette.primary.main : palette.text.secondary}
           strokeWidth={selected ? 3 : 1}
         />
         <path
           d={icons[node.kind]}
-          transform="translate(-12 -12)"
+          transform="translate(-15.6 -15.6) scale(1.3)"
           fill="none"
           stroke={palette.primary.main}
           strokeWidth="1.6"
@@ -216,10 +216,12 @@ export function TopologyCanvas({
   graph,
   title,
   diagram,
+  zoom = 100,
 }: {
   graph: TopologyGraph;
   title: string;
   diagram: RefObject<SVGSVGElement>;
+  zoom?: number;
 }): ReactElement {
   const { palette, typography } = useTheme();
   const [selected, setSelected] = useState<string>();
@@ -237,8 +239,7 @@ export function TopologyCanvas({
       data-testid="docker-topology-canvas"
       style={{
         display: "block",
-        maxWidth: "100%",
-        minWidth: Math.max(Math.min(graph.width, 1060), Math.round(graph.width * 0.72)),
+        width: graph.width * (zoom / 100),
         height: "auto",
       }}
     >

@@ -377,6 +377,45 @@ function renderIntendedTopology(): void {
   );
 }
 
+test.each([
+  { button: "Zoom out", width: "1305px" },
+  { button: "Zoom in", width: "2175px" },
+])("topology $button scales the diagram", ({ button, width }) => {
+  renderIntendedTopology();
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  expect(screen.getByTestId("docker-topology-canvas")).toHaveStyle({ width });
+});
+
+test("topology resets zoom to its original scale", () => {
+  renderIntendedTopology();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
+  expect(screen.getByTestId("docker-topology-canvas")).toHaveStyle({ width: "1740px" });
+});
+
+test.each([
+  { button: "Zoom out", count: 3 },
+  { button: "Zoom in", count: 4 },
+])("topology limits $button", ({ button, count }) => {
+  renderIntendedTopology();
+  const control = screen.getByRole("button", { name: button });
+  for (let index = 0; index < count; index++) fireEvent.click(control);
+  expect(control).toBeDisabled();
+});
+
+test("zoom does not alter the exported diagram dimensions", () => {
+  renderIntendedTopology();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  expect(screen.getByTestId("docker-topology-canvas")).toHaveAttribute("width", "1740");
+});
+
+test.each(["host", "operational", "nats"])("topology enlarges node %s", (id) => {
+  renderIntendedTopology();
+  expect(
+    screen.getByTestId("docker-topology-canvas").querySelector(`[data-node-id="${id}"] circle`),
+  ).toHaveAttribute("r", "30");
+});
+
 test("intended topology places the Moments API and four workers on the Moments bridge", async () => {
   renderIntendedTopology();
   const canvas = await screen.findByTestId("docker-topology-canvas");
