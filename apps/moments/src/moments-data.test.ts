@@ -290,6 +290,31 @@ test("gallery feed sends the selected Ukrainian language", async () => {
   expect(fetchMock.mock.calls[0][0]).toBe("/api/galleries?page=1&size=50&lang=uk");
 });
 
+test("gallery search sends semantic preview options including a zero threshold", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        items: [],
+        metadata: { page: 1, size: 50, total_count: 0, total_pages: 0 },
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  await listGalleries(
+    1,
+    undefined,
+    { q: "dog" },
+    {
+      searchMode: "semantic",
+      searchThreshold: 0,
+      includeLiteral: true,
+    },
+  );
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    "/api/galleries?page=1&size=50&lang=en&searchMode=semantic&searchThreshold=0&includeLiteral=true&q=dog",
+  );
+});
+
 test("gallery detail sends the selected Danish language", async () => {
   const fetchMock = vi
     .fn()
