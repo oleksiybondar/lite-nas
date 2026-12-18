@@ -1,4 +1,4 @@
-lite-nas (0.73) unstable; urgency=medium
+lite-nas (0.81.0) unstable; urgency=medium
 
   * Provision separate operational, security, and AI NATS networks and brokers.
   * Add shared Moments AI settings and per-image caption and translation actions.
