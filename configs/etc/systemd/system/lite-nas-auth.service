@@ -8,7 +8,7 @@ After=system-lite_nas_user_facing-auth.slice
 
 [Service]
 MemorySwapMax=0
-Slice=system-lite_nas_user_facing-auth.slice
+Slice=system.slice
 Type=simple
 User=root
 Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:@LITE_NAS_IMAGE_TAG@
@@ -19,6 +19,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-auth \
     --cgroup-parent=system-lite_nas_user_facing-auth.slice \
     --memory=53m \
+    --memory-swap=106m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network lite-nas-auth \

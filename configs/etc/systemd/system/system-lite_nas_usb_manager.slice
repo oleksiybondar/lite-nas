@@ -5,5 +5,5 @@ Description=LiteNAS usb-manager container resource controls
 CPUWeight=100
 CPUQuota=35%
 MemoryHigh=16M
-MemoryMax=20M
-MemorySwapMax=4M
+MemoryMax=19M
+MemorySwapMax=19M

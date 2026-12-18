@@ -82,6 +82,34 @@ and stderr. Docker's logging driver may also store those streams separately;
 selecting `journald` as a Docker logging driver is a distinct configuration
 choice.
 
+### Container memory budgets
+
+Docker `--memory` limits container RAM. Docker `--memory-swap` is the
+combined RAM-plus-swap limit, not a swap-only limit. Application slices use
+`MemoryMax = --memory + 1 MiB` and
+`MemorySwapMax = --memory-swap - --memory + 1 MiB`. Both limits apply
+cumulatively; the extra 1 MiB does not increase Docker's own allowance.
+Docker launchers stay in `system.slice`, outside application slices, while
+`--cgroup-parent` places the actual containers in their application slices.
+Launcher `MemorySwapMax` does not control container swap in this layout.
+
+Ordinary services explicitly allow as much swap as RAM. Existing
+`MemoryHigh` reclaim thresholds are retained unless they exceed the new RAM
+cap. PostgreSQL remains swap-free at both boundaries. Antivirus retains its
+Docker RAM and implicit swap allowances, with a 1200 MiB slice reclaim
+threshold; its scanner and updater share one aggregate slice budget.
+The user-facing parent slice allows 512 MiB RAM and 481 MiB swap across
+its children. The model parent retains its 1280 MiB RAM and 6 GiB swap
+ceilings. Aggregate parent slices do not correspond to one Docker command
+and therefore do not use the single-container formula.
+
+Translation and vectors each allow 96 MiB RAM and 1024 MiB swap:
+`--memory=96m --memory-swap=1120m`, with slice maxima of 97 MiB RAM
+and 1025 MiB swap. Captions retains 128 MiB RAM and 2048 MiB swap;
+its peak depends on image size. These are configuration limits, not
+validated workload capacity guarantees. Model loading and inference must
+be checked on the target host; swap cannot replace every resident allocation.
+
 Containers share the host kernel; they do not have independent `dmesg`,
 journald, or audit logs by default. Do not mount the host's entire `/var/log`,
 `/dev/kmsg`, or journal into a container to create per-container system logs.

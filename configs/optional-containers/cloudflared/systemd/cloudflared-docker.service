@@ -22,7 +22,7 @@ StartLimitIntervalSec=60s
 StartLimitBurst=5
 
 [Service]
-Slice=cloudflared.slice
+Slice=system.slice
 Type=exec
 User=root
 Group=root
@@ -49,6 +49,7 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh cloudf
     --cgroup-parent=cloudflared.slice \
     --memory-reservation=32m \
     --memory=72m \
+    --memory-swap=144m \
     --cap-drop=ALL \
     --security-opt=no-new-privileges=true \
     --security-opt=apparmor=cloudflared-docker \

@@ -5,5 +5,5 @@ Description=LiteNAS web-gateway container resource controls
 CPUWeight=100
 CPUQuota=100%
 MemoryHigh=112M
-MemoryMax=132M
-MemorySwapMax=28M
+MemoryMax=125M
+MemorySwapMax=125M

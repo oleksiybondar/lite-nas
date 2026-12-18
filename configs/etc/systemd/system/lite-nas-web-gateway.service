@@ -11,7 +11,7 @@ After=system-lite_nas_user_facing-web_gateway.slice
 
 [Service]
 MemorySwapMax=0
-Slice=system-lite_nas_user_facing-web_gateway.slice
+Slice=system.slice
 # The application appends to its dedicated host log.
 Type=simple
 CapabilityBoundingSet=
@@ -21,6 +21,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-web-gateway \
     --cgroup-parent=system-lite_nas_user_facing-web_gateway.slice \
     --memory=124m \
+    --memory-swap=248m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-operational \

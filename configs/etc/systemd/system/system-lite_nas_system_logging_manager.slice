@@ -5,5 +5,5 @@ Description=LiteNAS system-logging-manager container resource controls
 CPUWeight=100
 CPUQuota=50%
 MemoryHigh=32M
-MemoryMax=39M
-MemorySwapMax=8M
+MemoryMax=37M
+MemorySwapMax=37M

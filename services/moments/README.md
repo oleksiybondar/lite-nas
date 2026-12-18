@@ -208,8 +208,11 @@ while consecutive same-worker tasks reuse their model. Media processing is
 exempt. Both queue HTTP and NATS entries expose `worker`, shown in the queue UI.
 The AI models page also offers an administrator-only **Offload model** action
 for every worker, independent of automatic policies.
-Its translation container permits 512 MiB RAM and 3584 MiB
-swap; the shared model slice permits 1280 MiB RAM and 6 GiB swap.
+Translation and vectors each permit 96 MiB RAM and 1024 MiB swap
+(`--memory=96m --memory-swap=1120m`), with slice maxima of 97 MiB RAM
+and 1025 MiB swap. Captions retains 128 MiB RAM and 2 GiB swap;
+its peak depends on image size. The shared model slice permits 1280 MiB
+RAM and 6 GiB swap. These limits require workload validation on the target host.
 An initial semantic query embeds visible files whose
 caption or tags have changed and visible galleries whose name, description, or
 manual tags have changed. Later queries reuse their model-specific vectors

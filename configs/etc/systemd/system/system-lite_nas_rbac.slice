@@ -5,5 +5,5 @@ Description=LiteNAS rbac container resource controls
 CPUWeight=100
 CPUQuota=35%
 MemoryHigh=24M
-MemoryMax=29M
-MemorySwapMax=6M
+MemoryMax=28M
+MemorySwapMax=28M

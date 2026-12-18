@@ -3,5 +3,5 @@ Description=LiteNAS Nginx container resource controls
 
 [Slice]
 MemoryHigh=64M
-MemoryMax=77M
-MemorySwapMax=16M
+MemoryMax=72M
+MemorySwapMax=72M

@@ -8,7 +8,7 @@ After=lite-nas-nfs.service nats-server.service lite-nas-auth.service
 [Service]
 MemorySwapMax=0
 Type=exec
-Slice=system-lite-nas-nfs.slice
+Slice=system.slice
 EnvironmentFile=/etc/lite-nas/nfs-manager.env
 ExecStart=/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-nfs /usr/local/bin/share-container nfs manager
 ExecStop=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-nfs /usr/local/bin/share-container nfs stop-manager

@@ -5,5 +5,5 @@ Description=Cloudflared Docker Resource Isolation
 MemoryAccounting=yes
 MemoryLow=32M
 MemoryHigh=64M
-MemoryMax=96M
-MemorySwapMax=16M
+MemoryMax=73M
+MemorySwapMax=73M

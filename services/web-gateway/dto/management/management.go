@@ -40,7 +40,7 @@ type WatchdogTargetsInput struct {
 
 // WatchdogTarget describes a monitored unit's desired runtime and recovery policy.
 type WatchdogTarget struct {
-	Unit               string `json:"unit" required:"true" minLength:"9" maxLength:"256" pattern:"^[A-Za-z0-9][A-Za-z0-9_.@-]*\\.service$" doc:"Systemd service unit selected from the service inventory."`
+	Unit               string `json:"unit" required:"true" minLength:"9" maxLength:"256" pattern:"^[A-Za-z0-9](?:[A-Za-z0-9_.@:-]|\\\\x[0-9A-Fa-f]{2})*\\.service$" doc:"Systemd service unit selected from the service inventory, including literal hexadecimal escapes."`
 	DesiredState       string `json:"desired_state" required:"true" enum:"running,stopped" doc:"Runtime state the Watchdog must maintain."`
 	ExpectedEnablement string `json:"expected_enablement,omitempty" enum:"enabled,enabled-runtime,linked,linked-runtime,alias,static,indirect,generated,transient,disabled,masked,masked-runtime" doc:"Existing systemd boot-enablement expectation, when configured."`
 	Recover            bool   `json:"recover" doc:"Whether Watchdog should immediately try to restore the desired runtime state."`

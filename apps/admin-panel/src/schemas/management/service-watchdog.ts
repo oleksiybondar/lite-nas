@@ -4,7 +4,7 @@ const serviceUnitNameSchema = z
   .string()
   .min(9)
   .max(256)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_.@-]*\.service$/);
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9_.@:-]|\\x[0-9A-Fa-f]{2})*\.service$/);
 
 /**
  * Runtime schema for one unit in the authenticated system-service inventory.

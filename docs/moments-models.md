@@ -102,8 +102,8 @@ task may load the model again immediately; this action does not pause the queue.
 
 Translation loads only the direction pairs it needs, retaining their encoders
 and decoders until the shared idle deadline. Its language detector follows the
-same lifecycle. To accommodate retained sessions, translation allows 512 MiB RAM
-and 3584 MiB swap (4 GiB combined); the parent model slice allows 1280 MiB RAM
+same lifecycle. Translation allows 96 MiB RAM
+and 1024 MiB swap (1120 MiB combined); the parent model slice allows 1280 MiB RAM
 and 6 GiB swap across workers. These are limits, not reservations; actual peak
 usage depends on the direction mix and requires validation on the target host.
 Unloading makes model allocations reclaimable but does not empty the host's
@@ -379,8 +379,14 @@ transliteration matching: `демо` finds `Demo` even if the model is unavailab
 
 The Moments API remains a systemd service. The captions container has 128 MiB
 of RAM and up to 2 GiB of swap; the host must have sufficient swap available.
-Translate has 128 MiB of RAM and up to 896 MiB of swap. Vectors
-has 400 MiB of RAM and up to 1 GiB of swap. Each model container
+Translation and vectors each have 96 MiB of RAM and up to 1024 MiB of swap.
+Docker sets `--memory=96m --memory-swap=1120m`; their slices set
+`MemoryMax=97M` and `MemorySwapMax=1025M`. Captions' slice allows
+129 MiB RAM and 2049 MiB swap, one MiB above each Docker allowance.
+Its peak depends on image size. Docker launchers remain outside these
+container slices. The configured limits require target-host workload
+validation; sufficient swap alone does not guarantee model loading.
+Each model container
 has a one-CPU limit, no added capabilities, a read-only root filesystem,
 and a 128 MiB private `/tmp`. The shared Moments model lock
 serializes caption and vector inference. Model weights remain at their existing

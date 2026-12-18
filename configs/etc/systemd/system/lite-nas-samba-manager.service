@@ -8,7 +8,7 @@ After=lite-nas-samba.service nats-server.service lite-nas-auth.service
 [Service]
 MemorySwapMax=0
 Type=exec
-Slice=system-lite-nas-samba.slice
+Slice=system.slice
 EnvironmentFile=/etc/lite-nas/samba-manager.env
 ExecStart=/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-samba /usr/local/bin/share-container samba manager
 ExecStop=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-samba /usr/local/bin/share-container samba stop-manager

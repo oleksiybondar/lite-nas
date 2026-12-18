@@ -92,10 +92,15 @@ only to their own operations.
 
 The containers run under `system-lite-nas-samba.slice` and
 `system-lite-nas-nfs.slice`. Each unit uses Docker’s systemd cgroup driver
-to place its processes in the slice. Each slice caps RAM at 64 MiB, swap at
-64 MiB, tasks at 128, and CPU at one core.
-The complete containers fit the idle tests. Concurrent-client measurements
-still need to confirm the limits.
+to place container processes in the slice. Both containers explicitly allow
+71 MiB RAM and 71 MiB swap (`--memory=71m --memory-swap=142m`).
+Their slices cap RAM at 72 MiB and swap at 72 MiB. Samba starts reclaim at
+71 MiB and NFS at 64 MiB. The server and manager Docker launchers run in
+`system.slice`, outside these container budgets, with launcher swap disabled.
+Previously they shared the container slices' 79 MiB RAM and 16 MiB swap
+budgets, causing sustained Samba reclaim stalls and OOM kills.
+Both container slices cap tasks at 128 and CPU at one core.
+Concurrent-client measurements still need to confirm capacity for each workload.
 
 ## Generate a Ganesha configuration from the native NFS server
 

@@ -56,6 +56,29 @@ func TestPackagedWatchdogPolicyLoads(t *testing.T) {
 	}
 }
 
+// TestWatchdogEscapedUnitPolicyRoundTrip preserves escaped names across persistence.
+// Requirements: services-manager/FR-003.
+func TestWatchdogEscapedUnitPolicyRoundTrip(t *testing.T) {
+	want := []contract.WatchdogTarget{{
+		Unit: `systemd-fsck@dev-disk-by\x2duuid-4DE9\x2d3F40.service`, DesiredState: "running", Recover: true,
+	}}
+	data, err := renderWatchdogPolicy(want, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/targets.conf"
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readWatchdogTargets(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("policy = %#v, want %#v", got, want)
+	}
+}
+
 // Warn records a warning message without formatting it through the no-op logger.
 func (l *warningCaptureLogger) Warn(message string, _ ...any) {
 	l.warnings = append(l.warnings, message)

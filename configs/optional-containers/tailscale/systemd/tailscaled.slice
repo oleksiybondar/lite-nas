@@ -6,5 +6,5 @@ MemoryAccounting=yes
 
 MemoryLow=32M
 MemoryHigh=96M
-MemoryMax=128M
-MemorySwapMax=128M
+MemoryMax=129M
+MemorySwapMax=129M

@@ -5,5 +5,5 @@ Description=LiteNAS session-manager container resource controls
 CPUWeight=100
 CPUQuota=35%
 MemoryHigh=48M
-MemoryMax=64M
-MemorySwapMax=12M
+MemoryMax=54M
+MemorySwapMax=54M

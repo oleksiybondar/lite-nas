@@ -24,6 +24,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=apparmor=lite-nas-backup-nats \
     --pids-limit=32 \
     --memory=16m \
+    --memory-swap=32m \
     --log-driver=none \
     --mount type=bind,src=/run/lite-nas-backup-nats,dst=/run/lite-nas-backup-nats \
     ${BACKUP_RESTORE_IMAGE} -nats-relay

@@ -6,4 +6,4 @@ CPUWeight=25
 CPUQuota=5%
 MemoryHigh=10M
 MemoryMax=12M
-MemorySwapMax=3M
+MemorySwapMax=12M

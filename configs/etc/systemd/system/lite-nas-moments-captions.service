@@ -7,7 +7,7 @@ Requires=system-lite_nas_moments_models-captions.slice
 After=system-lite_nas_moments_models-captions.slice
 
 [Service]
-MemorySwapMax=2G
+MemorySwapMax=0
 Type=simple
 User=root
 EnvironmentFile=/etc/lite-nas/moments-captions.env

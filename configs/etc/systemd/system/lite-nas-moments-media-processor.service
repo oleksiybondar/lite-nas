@@ -23,6 +23,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-moments-media-processor \
     --cgroup-parent=system-lite_nas_moments_media_processor.slice \
     --memory=27m \
+    --memory-swap=54m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network lite-nas-moments \

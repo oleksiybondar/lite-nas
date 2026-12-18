@@ -14,7 +14,7 @@ import (
 
 const SystemctlBinary = "/usr/bin/systemctl"
 
-var unitNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]*\.service$`)
+var unitNamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_.@:-]|\\x[0-9A-Fa-f]{2})*\.service$`)
 
 // UnitState holds factual properties returned by systemd for one allowlisted
 // service. It does not infer who stopped or changed the service.
@@ -27,7 +27,8 @@ type UnitState struct {
 }
 
 // ValidUnitName limits command operands to local service units and excludes
-// option-shaped, path-shaped, and template-wildcard input.
+// option-shaped, path-shaped, and template-wildcard input. Literal systemd
+// hexadecimal escapes are accepted without decoding them into path characters.
 func ValidUnitName(unit string) bool {
 	return len(unit) >= 9 && len(unit) <= 256 && unitNamePattern.MatchString(unit)
 }

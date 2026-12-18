@@ -5,5 +5,5 @@ Description=LiteNAS stream-service container resource controls
 CPUWeight=100
 CPUQuota=200%
 MemoryHigh=128M
-MemoryMax=154M
-MemorySwapMax=32M
+MemoryMax=142M
+MemorySwapMax=142M

@@ -8,7 +8,7 @@ Wants=network-online.target nats-server.service lite-nas-nfs-manager.service
 [Service]
 MemorySwapMax=0
 Type=simple
-Slice=system-lite-nas-nfs.slice
+Slice=system.slice
 EnvironmentFile=/etc/lite-nas/nfs-manager.env
 RuntimeDirectory=lite-nas-nfs-network
 RuntimeDirectoryMode=0700
@@ -40,6 +40,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=apparmor=lite-nas-nfs \
     --pids-limit=128 \
     --memory=71m \
+    --memory-swap=142m \
     --log-driver=none \
     --env SHARE_MANAGER_UID \
     --env SHARE_MANAGER_GID \

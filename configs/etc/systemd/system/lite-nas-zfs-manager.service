@@ -24,6 +24,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-zfs-manager \
     --cgroup-parent=system-lite_nas_zfs_manager.slice \
     --memory=18m \
+    --memory-swap=36m \
     --label org.lite-nas.origin=lite-nas \
     --init \
     --network lite-nas-operational \

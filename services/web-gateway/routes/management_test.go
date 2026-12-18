@@ -124,3 +124,28 @@ func TestManagementOpenAPIDocumentsRoutes(t *testing.T) {
 		}
 	}
 }
+
+// TestWatchdogTargetUnitNames verifies the HTTP policy boundary accepts systemd escapes.
+// Requirements: services-manager/FR-003, services-manager/SR-002.
+func TestWatchdogTargetUnitNames(t *testing.T) {
+	for _, test := range []struct {
+		name, unit string
+		status     int
+	}{
+		{"escaped instance", `systemd-fsck@dev-disk-by\\x2duuid-4DE9\\x2d3F40.service`, http.StatusOK},
+		{"colon instance", "example@device:1.service", http.StatusOK},
+		{"option", "--host=evil.service", http.StatusUnprocessableEntity},
+		{"path", "../ssh.service", http.StatusUnprocessableEntity},
+		{"wildcard", "ssh*.service", http.StatusUnprocessableEntity},
+		{"malformed escape", `example\\xZZ.service`, http.StatusUnprocessableEntity},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handler := managementRouter("admin", &managementRouteStub{}, &sessionRouteStub{})
+			body := `{"targets":[{"unit":"` + test.unit + `","desired_state":"running","recover":true}]}`
+			status, _ := managementBodyRequest(handler, http.MethodPut, "/api/services/watchdog", body)
+			if status != test.status {
+				t.Fatalf("status = %d, want %d", status, test.status)
+			}
+		})
+	}
+}

@@ -19,6 +19,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-file-service \
     --cgroup-parent=system-lite_nas_file_service.slice \
     --memory=282m \
+    --memory-swap=564m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-operational \

@@ -29,7 +29,8 @@ ExecStart=/usr/bin/docker run \
     --security-opt=no-new-privileges \
     --security-opt=apparmor=lite-nas-moments-vectors \
     --pids-limit=64 \
-    --memory=440m \
+    --memory=96m \
+    --memory-swap=1120m \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
     --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \

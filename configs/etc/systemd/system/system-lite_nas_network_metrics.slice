@@ -5,5 +5,5 @@ Description=LiteNAS network-metrics container resource controls
 CPUWeight=25
 CPUQuota=15%
 MemoryHigh=24M
-MemoryMax=29M
-MemorySwapMax=6M
+MemoryMax=28M
+MemorySwapMax=28M

@@ -17,6 +17,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-rbac \
     --cgroup-parent=system-lite_nas_rbac.slice \
     --memory=27m \
+    --memory-swap=54m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-auth \

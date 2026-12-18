@@ -17,6 +17,7 @@ ExecStart=/usr/bin/docker run \
     --name lite-nas-log-analysis \
     --cgroup-parent=system-lite_nas_log_analysis.slice \
     --memory=27m \
+    --memory-swap=54m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-security \

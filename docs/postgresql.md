@@ -40,8 +40,10 @@ the data directory is private runtime storage. PostgreSQL logs to stderr
 with its file collector disabled. The host mirrors output to the journal
 and LiteNAS Log Analysis, which matches client authentication rejections.
 Docker caps container memory at 32 MiB. The systemd slice
-`system-lite_nas_postgresql.slice` sets `MemoryHigh=36M` and `MemoryMax=42M`.
-Systemd disables swap for the slice and the service launcher.
+`system-lite_nas_postgresql.slice` sets `MemoryHigh=32M` and `MemoryMax=33M`.
+Docker explicitly sets `--memory-swap=32m`, equal to its RAM limit, so no
+container swap is allowed. Systemd also disables swap for the slice and
+the service launcher, which runs outside the container slice.
 
 ## Adopt an existing cluster
 
