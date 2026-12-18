@@ -186,6 +186,7 @@ deploy.moments.deploy() {
 		)
 		"$LITE_NAS_REPO_ROOT/scripts/deploy/containerized-service-migration.sh" "${migration_args[@]}" || return 1
 		deploy.moments.installCaptionModel "$captions_image_tag" || return 1
+		deploy.moments.installEmbeddingModel "$vectors_image_tag" || return 1
 		deploy.moments.installTranslationModels "$translate_image_tag" || return 1
 		deploy.moments.retainAuxiliaryImage media-processor "$processor_image_tag" || return 1
 		deploy.moments.retainAuxiliaryImage captions "$captions_image_tag" || return 1
@@ -203,6 +204,35 @@ deploy.moments.deploy() {
 		deploy.nginx.enableAndStart
 		deploy.moments.removeOldImages "$api_image_tag" "$processor_image_tag" "$captions_image_tag" "$vectors_image_tag" "$translate_image_tag"
 	fi
+}
+
+# Install the E5 ONNX model while preserving any retired model directory.
+deploy.moments.installEmbeddingModel() {
+	local image="$1"
+	local parent=/usr/local/lib/lite-nas/moments
+	local model_dir="$parent/e5-model"
+	if [[ ! "$image" =~ ^lite-nas/moments-vectors:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+		log.error "Invalid Moments vector image tag."
+		return 1
+	fi
+	if [ -L "$parent" ] || [ -L "$model_dir" ]; then
+		log.error "Moments model paths must not be symbolic links."
+		return 1
+	fi
+	install -d -m 0770 -o root -g lite-nas-moments-vectors "$model_dir" || return 1
+	if ! docker run --rm --userns host --user 0:0 --network bridge --read-only \
+		--cap-drop=ALL --security-opt=no-new-privileges \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+		--env HF_HUB_OFFLINE=0 --env TRANSFORMERS_OFFLINE=0 \
+		--volume "$model_dir:$model_dir:rw" --workdir "$model_dir" \
+		--entrypoint /opt/lite-nas-models/bin/python "$image" \
+		/opt/lite-nas/install_e5_model.py "$model_dir"; then
+		log.error "Moments E5 model installation failed."
+		return 1
+	fi
+	chown -R root:lite-nas-moments-vectors -- "$model_dir" || return 1
+	find "$model_dir" -type d -exec chmod 0770 {} + || return 1
+	find "$model_dir" -type f -exec chmod 0660 {} + || return 1
 }
 
 # Install verified ONNX translation weights into their dedicated host directory.

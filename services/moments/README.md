@@ -61,12 +61,21 @@ The authenticated suggestions include only location tags on galleries visible to
 `prefix` matches the start of a case- and accent-folded place name; omit it to browse
 all known places. `limit` defaults to 25 (maximum 100), and `offset` pages through
 the ordered results.
-When the optional local multilingual text model is installed, `matchingMedia`
-uses semantic ranking for multiword or non-Latin `q` input. A single Latin word
-uses the existing text match first and tries semantic ranking only when no
-photos match. Gallery `items` and their pagination remain lexical. Semantic
-vectors contain text derived from each physical file's caption, source tags,
-and person names; no original image bytes enter the text-model worker.
+The feed requests literal matches first and semantic-only matches separately.
+Literal matching considers saved translations across languages and counts query
+words across fields: one of one or two, two of three to five, four of six to
+eight, and half rounded up for longer queries. Semantic search embeds the whole
+original query with multilingual E5; no translation is needed for inference.
+Semantic vectors contain text derived from each physical file's caption, source
+tags, and person names; no original image bytes enter the text-model worker.
+`searchMode=literal` and `searchMode=semantic` select the independent paginated
+result sets; semantic results exclude literal matches by default.
+For administrators, `includeLiteral=true` includes literal results for calibration
+previews and `searchThreshold` overrides the similarity threshold for a preview. The response
+sets `semanticIncomplete` if any visible candidate lacks a current vector.
+Administrators can preview and save the global E5 cutoff at
+**Settings → AI search calibration**. The initial 0.75 cutoff is provisional.
+Requests without `searchMode` retain the legacy combined-search behavior.
 Pass `disableE5Vectors=true` to `GET /api/galleries` to skip semantic vector
 ranking for that request; lexical text matching and gallery results remain
 available.
@@ -177,15 +186,10 @@ After a restart, the service may repeat images processed since the last
 checkpoint. Each generated caption is still saved immediately. Image bytes are
 transferred in memory and caption model weights are mounted read-only.
 
-Optional semantic search defaults to `intfloat/multilingual-e5-small` for lower
-memory use on Raspberry Pi. Set `embedding_model=embeddinggemma` in
-`/etc/lite-nas/moments.conf` to use Google's EmbeddingGemma 300M Q4 instead.
-The versioned vectors image installs and verifies both pinned ONNX models during
-deployment, then checks real local inference in the container. Search loads only
-the configured model. E5 is stored under
-`/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma is stored under
-`/usr/local/lib/lite-nas/moments/embeddinggemma-model`. EmbeddingGemma's export
-comes from ONNX Community and its original weights use Google's Gemma terms.
+Optional semantic search uses `intfloat/multilingual-e5-small` with ONNX Runtime.
+The vectors image verifies the E5 model in
+`/usr/local/lib/lite-nas/moments/e5-model`. Existing `embeddinggemma`
+configuration is interpreted as E5; old model files remain untouched.
 The vectors image pins its ONNX Runtime version so the runtime remains
 consistent across distribution builds. The vectors container can write only
 inside its own model directories to download and validate the latest upstream
@@ -213,19 +217,14 @@ Translation and vectors each permit 96 MiB RAM and 1024 MiB swap
 and 1025 MiB swap. Captions retains 128 MiB RAM and 2 GiB swap;
 its peak depends on image size. The shared model slice permits 1280 MiB
 RAM and 6 GiB swap. These limits require workload validation on the target host.
-An initial semantic query embeds visible files whose
-caption or tags have changed and visible galleries whose name, description, or
-manual tags have changed. Later queries reuse their model-specific vectors
-(384 dimensions for E5, 768 for EmbeddingGemma). Switching models refreshes
-cached vectors on the next semantic search.
+Background vector scans embed visible files whose caption or tags have changed
+and galleries whose name, description, or manual tags have changed. Search
+reuses the resulting 384-dimensional E5 vectors and reports missing or stale
+vectors instead of waiting for them.
 Gallery vectors are stored separately from path-keyed image vectors and are
-removed when their gallery is deleted. E5 uses query and passage prefixes;
-EmbeddingGemma uses search-query and retrieval-document prefixes. Both models
-perform local cross-language semantic matching. When the translation service is
-available, search detects Ukrainian or Danish queries and translates them to
-English for vector ranking while retaining the original query for text matches.
-An unavailable translation service leaves the original query in use. Search
-does not rewrite captions.
+removed when their gallery is deleted. E5 uses query and passage prefixes
+and performs local cross-language semantic matching. Search does not rewrite
+captions.
 Search continues with text matching if the vector service is unavailable,
 busy, or fails. Set `embedding_script=` to disable it. Model weights are not
 Debian archive packages, so deployment still downloads the model files to the

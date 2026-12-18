@@ -39,7 +39,7 @@ func validTranslationLanguage(language string) bool {
 
 // validLocalEmbeddingInput validates the model and text passed over NATS or stdin.
 func validLocalEmbeddingInput(model string, texts []string) bool {
-	if (model != "e5" && model != "embeddinggemma") || len(texts) == 0 || len(texts) > maxLocalEmbeddingItems {
+	if model != "e5" || len(texts) == 0 || len(texts) > maxLocalEmbeddingItems {
 		return false
 	}
 	for _, value := range texts {

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,15 +25,11 @@ import (
 
 const (
 	e5Model         = "intfloat/multilingual-e5-small@ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3"
-	gemmaModel      = "google/embeddinggemma-300m-q4@75a84c732f1884df76bec365346230e32f582c82"
 	embeddingPython = "/usr/local/lib/lite-nas/moments/embedding-venv/bin/python3"
 )
 
 // embeddingSettings binds the selected model to its cache identity and input format.
-func embeddingSettings(name string) (string, int, string, string) {
-	if name == "embeddinggemma" {
-		return gemmaModel, 768, "task: search result | query: ", "title: none | text: "
-	}
+func embeddingSettings(_ string) (string, int, string, string) {
 	return e5Model, 384, "query: ", "passage: "
 }
 
@@ -83,6 +80,10 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 		return nil, errors.New("semantic search exceeds gallery limit")
 	}
 	modelID, size := plan.modelID, plan.size
+	threshold, err := c.semanticThreshold(ctx, input, model.embeddingModel)
+	if err != nil {
+		return nil, err
+	}
 	for index := range candidates {
 		candidate := &candidates[index]
 		var modelName, hash string
@@ -94,12 +95,17 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 		if err == nil && modelName == modelID && hash == candidate.hash {
 			candidate.vector = decodeVector(blob, size)
 		}
-		if len(candidate.vector) != size {
+		if !validEmbeddingVector(candidate.vector, size) {
+			candidate.vector = nil
+			if input.SearchMode == "semantic" {
+				input.semanticIncomplete = true
+				continue
+			}
 			return nil, errors.New("gallery vectors are still being generated")
 		}
 	}
 	query := input.Q
-	if input.englishQ != "" {
+	if input.SearchMode == "" && input.englishQ != "" {
 		query = input.englishQ
 	}
 	vector, err := semanticQueryVector(ctx, model, query, queryVector)
@@ -107,6 +113,9 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 		return nil, fmt.Errorf("semantic model failed: %w", err)
 	}
 	for index := range candidates {
+		if input.SearchMode == "semantic" {
+			candidates[index].lexical = false
+		}
 		for dimension, value := range candidates[index].vector {
 			candidates[index].score += value * vector[dimension]
 		}
@@ -120,9 +129,12 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 		}
 		return candidates[left].id < candidates[right].id
 	})
-	ids := make([]string, len(candidates))
-	for index, candidate := range candidates {
-		ids[index] = candidate.id
+	ids := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if input.SearchMode == "semantic" && (len(candidate.vector) != size || float64(candidate.score) < threshold) {
+			continue
+		}
+		ids = append(ids, candidate.id)
 	}
 	return ids, nil
 }
@@ -264,6 +276,10 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 		return nil, errors.New("semantic search exceeds image limit")
 	}
 	modelID, size := plan.modelID, plan.size
+	threshold, err := c.semanticThreshold(ctx, input, model.embeddingModel)
+	if err != nil {
+		return nil, err
+	}
 	for index := range candidates {
 		candidate := &candidates[index]
 		var modelName, hash string
@@ -275,19 +291,61 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 		if err == nil && modelName == modelID && hash == candidate.hash {
 			candidate.vector = decodeVector(blob, size)
 		}
-		if len(candidate.vector) != size {
+		if !validEmbeddingVector(candidate.vector, size) {
+			candidate.vector = nil
+			if input.SearchMode == "semantic" {
+				input.semanticIncomplete = true
+				continue
+			}
 			return nil, errors.New("image vectors are still being generated")
 		}
 	}
 	query := input.Q
-	if input.englishQ != "" {
+	if input.SearchMode == "" && input.englishQ != "" {
 		query = input.englishQ
 	}
 	vector, err := semanticQueryVector(ctx, model, query, queryVector)
 	if err != nil {
 		return nil, fmt.Errorf("semantic model failed: %w", err)
 	}
+	if input.SearchMode == "semantic" {
+		filtered := candidates[:0]
+		for _, candidate := range candidates {
+			if len(candidate.vector) != size {
+				continue
+			}
+			candidate.lexical = false
+			for dimension, value := range candidate.vector {
+				candidate.score += value * vector[dimension]
+			}
+			if float64(candidate.score) >= threshold {
+				candidate.score = 0
+				filtered = append(filtered, candidate)
+			}
+		}
+		candidates = filtered
+	}
 	return rankSemanticCandidates(candidates, vector), nil
+}
+
+// semanticThreshold reads the model-specific calibration, or the provisional default.
+func (c galleryController) semanticThreshold(ctx context.Context, input *listGalleryInput, model string) (float64, error) {
+	if input.SearchMode != "semantic" {
+		return -1, nil
+	}
+	if input.SearchThreshold != "" {
+		value, err := strconv.ParseFloat(input.SearchThreshold, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < -1 || value > 1 {
+			return 0, errors.New("invalid search threshold")
+		}
+		return value, nil
+	}
+	var threshold float64
+	err := c.store.db.QueryRowContext(ctx, `SELECT threshold FROM search_calibration WHERE model=?`, model).Scan(&threshold)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0.75, nil
+	}
+	return threshold, err
 }
 
 // semanticQueryVector embeds a request's query once for gallery and photo ranking.

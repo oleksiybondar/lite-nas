@@ -52,6 +52,7 @@ const settingsRoutes: Record<string, SettingsView> = {
   "/settings/feature-flags": "feature-flags",
   "/settings/auxiliary-services": "auxiliary-services",
   "/settings/ai": "ai",
+  "/settings/ai-search": "ai-search",
 };
 
 /** Provides the authenticated header, live gallery views, and shared settings. */
@@ -91,7 +92,8 @@ export const MomentsShell = ({
   );
 
   const visibleSettings = Object.entries(settingsRoutes).filter(
-    ([, tab]) => isAdministrator || (tab !== "auxiliary-services" && tab !== "ai"),
+    ([, tab]) =>
+      isAdministrator || (tab !== "auxiliary-services" && tab !== "ai" && tab !== "ai-search"),
   );
 
   useEffect(() => {

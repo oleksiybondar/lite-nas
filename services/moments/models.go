@@ -295,9 +295,6 @@ func (places *cityIndex) embeddingStatus() aiModelStatus {
 	status := aiModelStatus{ID: "embedding", Name: "Text embeddings", Configured: places.embeddingScript != "" && places.permitsModel("VECTOR"), ReloadSupported: places.embeddingScript != "" && places.permitsModel("VECTOR")}
 	status.Variant = places.embeddingModel
 	modelDirectory := "/usr/local/lib/lite-nas/moments/e5-model"
-	if places.embeddingModel == "embeddinggemma" {
-		modelDirectory = "/usr/local/lib/lite-nas/moments/embeddinggemma-model"
-	}
 	status.Version = markerRevision(filepath.Join(modelDirectory, ".lite-nas-revision"))
 	if places.embeddingWorker != nil && embeddingProcessIsAlive(places.embeddingWorker) {
 		status.Processes = 1

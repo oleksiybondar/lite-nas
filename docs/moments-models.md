@@ -2,7 +2,7 @@
 
 Moments uses local caption, embedding, and translation models. Its separate Go
 media processor extracts existing file metadata without a model. SmolVLM generates captions for still images;
-the configured E5 or EmbeddingGemma model ranks photo search results from text
+the multilingual E5 model ranks photo search results from text
 already attached to those images. The Go Moments API coordinates three Python
 services over NATS request/reply. Captions, vectors, and translation run in separate, long-lived
 containers, each built from its own architecture-specific Ubuntu 26.04 image.
@@ -118,7 +118,6 @@ Neither Moments nor the caption service keeps a source-file cache.
 | --------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
 | SmolVLM-256M-Instruct (`HuggingFaceTB/SmolVLM-256M-Instruct`) | An owner starts a caption scan | One authorized still image at a time | A caption keyed by source path |
 | Multilingual E5 small (`intfloat/multilingual-e5-small`) | A visible gallery search needs semantic ranking | Search text and gallery or image metadata | A 384-value vector keyed by gallery or source path and text hash |
-| EmbeddingGemma 300M Q4 (`google/embeddinggemma-300m`) | A visible gallery search needs semantic ranking | Search text, gallery names, descriptions, user tags, image captions, source tags, and person names | A 768-value vector keyed by gallery or source path and text hash |
 | OPUS-MT (`Helsinki-NLP/opus-mt-{en,uk,da}` directions) | A gallery translation job runs | Gallery names, descriptions, owner tags, and image captions | Editable gallery text and cached Ukrainian and Danish caption translations |
 
 The translate container uses Xenova's quantized ONNX exports of Helsinki-NLP's
@@ -228,16 +227,10 @@ package records each resulting tag for its systemd unit.
 One-shot commands in the versioned images download and verify pinned model
 files into the host locations. The pinned original-vendor SmolVLM ONNX files
 are installed at `/usr/local/lib/lite-nas/moments/smolvlm-model`; E5's ONNX model is installed at
-`/usr/local/lib/lite-nas/moments/e5-model`; EmbeddingGemma's Q4 ONNX model and
-tokenizer are installed at
-`/usr/local/lib/lite-nas/moments/embeddinggemma-model`. OPUS directions are installed under
+`/usr/local/lib/lite-nas/moments/e5-model`. OPUS directions are installed under
 `/usr/local/lib/lite-nas/moments/opus-onnx-model/{en-uk,uk-en,en-da,da-en}`.
 The installer checks the pinned revision and SHA-256 digest of each OPUS runtime
-file. Existing PyTorch OPUS weights are left untouched. The EmbeddingGemma ONNX export is
-published by ONNX Community from [Google DeepMind's EmbeddingGemma
-weights](https://huggingface.co/google/embeddinggemma-300m). It is quantized for
-CPU inference and occupies about 220 MB with its tokenizer. The model is
-provided under [Google's Gemma terms](https://ai.google.dev/gemma/terms). Model
+file. Existing PyTorch OPUS weights and retired EmbeddingGemma model files are left untouched. Model
 files are owned by root and readable only by their corresponding model service
 group. A later
 deployment reuses verified files. Existing BLIP weights are not removed or reused.
@@ -247,8 +240,8 @@ worker runs without root and mounts the verified model read-only.
 
 The production ZFS dataset mounted at `/usr/local/lib/lite-nas/moments` remains
 the source of truth for all weights. The captions and translate containers mount only their
-respective SmolVLM and OPUS weights read-only. The vectors container can write only to its two ONNX model
-directories so it can stage upstream updates; the systemd unit and AppArmor
+respective SmolVLM and OPUS weights read-only. The vectors container can write only to its E5 model
+directory so it can stage upstream updates; the systemd unit and AppArmor
 profile keep those write permissions inside its model paths. Weights are never
 copied into an image.
 
@@ -355,9 +348,12 @@ of 16. The caption job deadline is seven days.
 
 ## Semantic search
 
-For multiword or non-Latin `q`, Moments tries ranking galleries and image matches
-with the selected embedding model. A single Latin word uses text matching first and tries semantic
-ranking only when text matching finds no results. Album and collection names,
+The Moments feed sends separate literal and semantic requests so literal matches
+appear without waiting for the model. The semantic request embeds the whole
+original query with multilingual E5 and ranks stored vectors independently,
+excluding literal matches and scores below the administrator's threshold.
+The initial threshold of 0.75 is provisional and can be calibrated with a
+preview in **Settings → AI search calibration**. Album and collection names,
 descriptions, and user tags are embedded directly; image captions are not required
 for translated gallery metadata search. The worker receives bounded text, never original image bytes,
 paths, tokens, or database handles. It processes up to 10,000 visible image
@@ -368,10 +364,8 @@ manual caption scan, and the hourly worker refreshes missing or stale vectors.
 Owners can also start `POST /api/galleries/{galleryId}/vector-scans` and monitor
 or cancel the job through the scan routes. Search embeds only the query and
 uses saved vectors. Gallery and photo ranking reuse one query embedding within
-the same gallery-list request. Until all eligible vectors are ready, it falls back to
-ordinary text matching without translation. Query text uses `task: search result |
-query:` and image text uses `title: none | text:`, as required by the model's
-retrieval prompts.
+the same gallery-list request. Missing or stale vectors are skipped and reported as
+incomplete. E5 query text uses `query:` and stored text uses `passage:`.
 Ukrainian spellings of Latin gallery names and user tags also use direct
 transliteration matching: `демо` finds `Demo` even if the model is unavailable.
 
@@ -391,7 +385,7 @@ has a one-CPU limit, no added capabilities, a read-only root filesystem,
 and a 128 MiB private `/tmp`. The shared Moments model lock
 serializes caption and vector inference. Model weights remain at their existing
 host paths; captions mounts them read-only, while vectors can write only inside
-its two model directories for validated upgrades. Caption bytes travel through
+its E5 model directory for validated upgrades. Caption bytes travel through
 memory and NATS, not disk. SQLite stores derived captions, vectors, job state,
 and the fixed caption source list on persistent storage.
 

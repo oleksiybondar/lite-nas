@@ -37,6 +37,9 @@ func openGalleryStore(path string) (*galleryStore, error) {
 		"PRAGMA foreign_keys=ON",
 		"PRAGMA journal_mode=WAL",
 		"PRAGMA busy_timeout=5000",
+		`CREATE TABLE IF NOT EXISTS search_calibration (
+			model TEXT PRIMARY KEY, threshold REAL NOT NULL CHECK(threshold >= -1 AND threshold <= 1)
+		)`,
 		`CREATE TABLE IF NOT EXISTS galleries (
 			id TEXT PRIMARY KEY, type TEXT NOT NULL CHECK(type IN ('ALBUM','COLLECTION')),
 			name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL,

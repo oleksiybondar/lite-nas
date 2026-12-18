@@ -93,7 +93,7 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 		var cachedModel, hash string
 		var blob []byte
 		err := m.store.db.QueryRowContext(ctx, `SELECT model,text_hash,vector FROM gallery_embeddings WHERE gallery_id=?`, gallery.id).Scan(&cachedModel, &hash, &blob)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && (cachedModel != modelID || hash != gallery.hash || len(decodeVector(blob, size)) != size)) {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && (cachedModel != modelID || hash != gallery.hash || !validEmbeddingVector(decodeVector(blob, size), size))) {
 			vectors, vectorErr := runConfiguredEmbeddingModel(ctx, m.places, size, []string{prefix + gallery.text})
 			if vectorErr == nil && len(vectors) != 1 {
 				vectorErr = errInvalidAIReply
@@ -121,7 +121,7 @@ func (m *scanManager) runVectorScan(ctx context.Context, job scanJob, user strin
 			var cachedModel, hash string
 			var blob []byte
 			err := m.store.db.QueryRowContext(ctx, `SELECT model,text_hash,vector FROM media_embeddings WHERE path=?`, item.path).Scan(&cachedModel, &hash, &blob)
-			if err == nil && cachedModel == modelID && hash == item.hash && len(decodeVector(blob, size)) == size {
+			if err == nil && cachedModel == modelID && hash == item.hash && validEmbeddingVector(decodeVector(blob, size), size) {
 				processed++
 				succeeded++
 				continue

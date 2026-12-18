@@ -274,7 +274,10 @@ async def vector_service() -> None:
 
     config = read_config()
     model_name = config["storage"].get("embedding_model", "e5")
-    if model_name not in ("e5", "embeddinggemma"):
+    if model_name == "embeddinggemma":
+        logging.warning("EmbeddingGemma is retired; using multilingual E5")
+        model_name = "e5"
+    if model_name != "e5":
         raise ValueError("invalid configured embedding model")
     configured = bool(config["storage"].get("embedding_script", ""))
     runtime = ModelRuntime("vector", lambda: embed_text.load_model(model_name))
@@ -332,9 +335,7 @@ async def vector_service() -> None:
                     )
                 }
             elif operation == "status" and not request:
-                model_root = pathlib.Path("/usr/local/lib/lite-nas/moments") / (
-                    "embeddinggemma-model" if model_name == "embeddinggemma" else "e5-model"
-                )
+                model_root = pathlib.Path("/usr/local/lib/lite-nas/moments/e5-model")
                 active = embed_text.model_directory(model_name, model_root)
                 marker = active / ".lite-nas-revision"
                 version = (

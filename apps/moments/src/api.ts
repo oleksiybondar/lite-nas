@@ -102,6 +102,32 @@ export const loadApplicationSettings = async (
   return z.array(applicationSettingSchema).parse(await response.json());
 };
 
+/** Global E5 similarity threshold and whether an administrator saved it. */
+export const searchCalibrationSchema = z.object({
+  model: z.literal("e5"),
+  threshold: z.number().min(-1).max(1),
+  calibrated: z.boolean(),
+});
+
+/** Reads the current administrator-managed semantic-search calibration. */
+export const loadSearchCalibration = async (signal?: AbortSignal) => {
+  const response = await request(momentsApiPath("/api/search-calibration"), { signal });
+  if (!response.ok) throw new Error(String(response.status));
+  return searchCalibrationSchema.parse(await response.json());
+};
+
+/** Saves the global E5 similarity cutoff after validating it locally. */
+export const saveSearchCalibration = async (threshold: number) => {
+  const value = z.number().min(-1).max(1).parse(threshold);
+  const response = await request(momentsApiPath("/api/search-calibration"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ threshold: value }),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return searchCalibrationSchema.parse(await response.json());
+};
+
 export const updateApplicationSetting = async (
   name: string,
   value: string,

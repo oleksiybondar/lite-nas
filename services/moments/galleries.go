@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"lite-nas/shared/browserauth"
 	"lite-nas/shared/fileaccess"
+	"lite-nas/shared/roleauth"
 )
 
 // galleryController applies session ownership and visibility to gallery metadata.
@@ -71,9 +73,10 @@ type galleryOutput struct{ Body galleryBody }
 // galleriesOutput contains a deterministic, paginated accessible list.
 type galleriesOutput struct {
 	Body struct {
-		Items         []galleryBody     `json:"items"`
-		Metadata      galleryPagination `json:"metadata"`
-		MatchingMedia mediaMatchPage    `json:"matchingMedia"`
+		Items              []galleryBody     `json:"items"`
+		Metadata           galleryPagination `json:"metadata"`
+		MatchingMedia      mediaMatchPage    `json:"matchingMedia"`
+		SemanticIncomplete bool              `json:"semanticIncomplete,omitempty"`
 	}
 }
 
@@ -110,19 +113,23 @@ type galleryIDInput struct {
 // listGalleryInput bounds search and pagination before querying SQLite.
 type listGalleryInput struct {
 	GalleryAuth
-	Lang             string `query:"lang" enum:"en,uk,da"`
-	Page             int    `query:"page" default:"1" minimum:"1" maximum:"100000"`
-	Size             int    `query:"size" default:"50" minimum:"1" maximum:"500"`
-	Q                string `query:"q" maxLength:"160"`
-	englishQ         string
-	DisableE5Vectors bool     `query:"disableE5Vectors"`
-	Type             []string `query:"type,explode"`
-	Visibility       []string `query:"visibility,explode"`
-	OwnerID          []string `query:"ownerId,explode"`
-	MediaType        []string `query:"mediaType,explode"`
-	Location         []string `query:"location,explode"`
-	MediaLimit       int      `query:"mediaLimit" default:"50" minimum:"1" maximum:"100"`
-	MediaOffset      int      `query:"mediaOffset" default:"0" minimum:"0" maximum:"100000"`
+	Lang               string `query:"lang" enum:"en,uk,da"`
+	Page               int    `query:"page" default:"1" minimum:"1" maximum:"100000"`
+	Size               int    `query:"size" default:"50" minimum:"1" maximum:"500"`
+	Q                  string `query:"q" maxLength:"160"`
+	englishQ           string
+	SearchMode         string `query:"searchMode" enum:"literal,semantic"`
+	SearchThreshold    string `query:"searchThreshold" maxLength:"24"`
+	IncludeLiteral     bool   `query:"includeLiteral"`
+	semanticIncomplete bool
+	DisableE5Vectors   bool     `query:"disableE5Vectors"`
+	Type               []string `query:"type,explode"`
+	Visibility         []string `query:"visibility,explode"`
+	OwnerID            []string `query:"ownerId,explode"`
+	MediaType          []string `query:"mediaType,explode"`
+	Location           []string `query:"location,explode"`
+	MediaLimit         int      `query:"mediaLimit" default:"50" minimum:"1" maximum:"100"`
+	MediaOffset        int      `query:"mediaOffset" default:"0" minimum:"0" maximum:"100000"`
 }
 
 // patchGalleryInput permits owner-controlled mutable metadata only.
@@ -429,6 +436,30 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 		return nil, huma.Error422UnprocessableEntity("invalid search text")
 	}
 	input.Q = strings.TrimSpace(input.Q)
+	if input.SearchMode != "" && input.Q == "" {
+		return nil, huma.Error422UnprocessableEntity("search mode requires search text")
+	}
+	if input.SearchMode == "semantic" && input.DisableE5Vectors {
+		return nil, huma.Error422UnprocessableEntity("semantic search is disabled")
+	}
+	if input.SearchThreshold != "" || input.IncludeLiteral {
+		if input.SearchMode != "semantic" {
+			return nil, huma.Error422UnprocessableEntity("search preview requires semantic mode")
+		}
+		session, err := c.auth.Me(time.Now(), accessToken(input.Authorization, input.AccessToken))
+		if err != nil {
+			return nil, authError(err)
+		}
+		if !roleauth.MatchesRequirement(session.Roles, roleauth.RequirementAdministrator) {
+			return nil, huma.Error403Forbidden("administrator role required")
+		}
+	}
+	if input.SearchThreshold != "" {
+		value, err := strconv.ParseFloat(input.SearchThreshold, 64)
+		if input.SearchMode != "semantic" || err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < -1 || value > 1 {
+			return nil, huma.Error422UnprocessableEntity("invalid search threshold")
+		}
+	}
 
 	for _, filter := range []struct {
 		values  []string
@@ -451,7 +482,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			seen[value] = true
 		}
 	}
-	if input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.permitsModel("TRANSLATION") && c.scans.places.messaging != nil {
+	if input.SearchMode == "" && input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.permitsModel("TRANSLATION") && c.scans.places.messaging != nil {
 		translationCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		language, detectErr := c.scans.detectTranslationLanguage(translationCtx, input.Q)
 		if detectErr == nil && language != "en" {
@@ -501,7 +532,10 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	}
 	baseWhere := where
 	baseArgs := append([]any(nil), args...)
-	if input.Q != "" {
+	if input.Q != "" && input.SearchMode != "" {
+		where += ` AND ` + galleryLiteralPredicate
+		args = append(args, input.Q)
+	} else if input.Q != "" {
 		where += ` AND (instr(lower(g.name),lower(?))>0 OR instr(lower(g.description),lower(?))>0
 			OR EXISTS (SELECT 1 FROM gallery_text_translations gt WHERE gt.gallery_id=g.id AND instr(lower(gt.value),lower(?))>0)
 			OR EXISTS (SELECT 1 FROM gallery_user_tags ut WHERE ut.gallery_id=g.id AND instr(ut.normalized_key,?)>0)
@@ -528,8 +562,35 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	}
 	order := ` ORDER BY CASE g.type WHEN 'COLLECTION' THEN 0 ELSE 1 END,g.created_at DESC,g.id DESC`
 	var queryVector []float32
-	if input.Q != "" && !input.DisableE5Vectors && (wantsSemanticSearch(input.Q) || output.Body.Metadata.TotalCount == 0) {
+	if input.Q != "" && !input.DisableE5Vectors && (input.SearchMode == "semantic" || (input.SearchMode == "" && (wantsSemanticSearch(input.Q) || output.Body.Metadata.TotalCount == 0))) {
 		if ids, err := c.semanticGalleryIDs(ctx, user, input, &queryVector); err == nil {
+			if input.SearchMode == "semantic" && !input.IncludeLiteral {
+				literalRows, err := c.store.db.QueryContext(ctx, `SELECT g.id`+where, args...)
+				if err != nil {
+					return nil, huma.Error500InternalServerError("gallery search failed")
+				}
+				literal := make(map[string]bool)
+				for literalRows.Next() {
+					var id string
+					if err := literalRows.Scan(&id); err != nil {
+						_ = literalRows.Close()
+						return nil, huma.Error500InternalServerError("gallery search failed")
+					}
+					literal[id] = true
+				}
+				err = literalRows.Err()
+				_ = literalRows.Close()
+				if err != nil {
+					return nil, huma.Error500InternalServerError("gallery search failed")
+				}
+				filtered := ids[:0]
+				for _, id := range ids {
+					if !literal[id] {
+						filtered = append(filtered, id)
+					}
+				}
+				ids = filtered
+			}
 			output.Body.Metadata.TotalCount = int64(len(ids))
 			where = baseWhere
 			args = baseArgs
@@ -549,6 +610,9 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			}
 		} else {
 			slog.Warn("gallery semantic search unavailable", "error", err)
+			if input.SearchMode == "semantic" {
+				return nil, huma.Error503ServiceUnavailable("gallery semantic search unavailable")
+			}
 			offset = 0
 		}
 	}
@@ -584,6 +648,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	if err := c.searchMedia(ctx, user, input, &output.Body.MatchingMedia, &queryVector); err != nil {
 		return nil, err
 	}
+	output.Body.SemanticIncomplete = input.semanticIncomplete
 	return output, nil
 }
 

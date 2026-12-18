@@ -1,4 +1,4 @@
-"""Embed bounded search text with a pinned local E5 or EmbeddingGemma model.
+"""Embed bounded search text with the pinned local multilingual E5 model.
 
 Deployment smoke checks use one-shot mode. Moments starts the resident mode,
 which loads the configured weights once and exchanges newline-delimited JSON
@@ -18,14 +18,11 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 MODEL_ROOT = pathlib.Path("/usr/local/lib/lite-nas/moments")
 MAX_TEXTS = 10001
 MAX_TEXT_BYTES = 2048
-EMBEDDING_SIZE = 768
-
-
 def model_directory(model: str, model_dir: pathlib.Path | None = None) -> pathlib.Path:
     """Resolve the active verified revision inside one host-backed model directory."""
-    if model not in ("e5", "embeddinggemma"):
+    if model != "e5":
         raise ValueError("invalid embedding model")
-    directory = model_dir or MODEL_ROOT / ("e5-model" if model == "e5" else "embeddinggemma-model")
+    directory = model_dir or MODEL_ROOT / "e5-model"
     active = directory / "active"
     if active.is_symlink():
         resolved = active.resolve(strict=True)
@@ -45,9 +42,8 @@ def load_model(model: str, model_dir: pathlib.Path | None = None):
     import onnxruntime as ort
 
     resolved_dir = model_directory(model, model_dir)
-    if model == "e5":
-        resolved_dir = resolved_dir / "onnx"
-    model_file = resolved_dir / ("model.onnx" if model == "e5" else "onnx/model_q4.onnx")
+    resolved_dir = resolved_dir / "onnx"
+    model_file = resolved_dir / "model.onnx"
     tokenizer = AutoTokenizer.from_pretrained(
         resolved_dir, local_files_only=True, trust_remote_code=False
     )
@@ -74,23 +70,17 @@ def embed(texts: list[str], model: str = "e5", loaded=None) -> list[str]:
             texts[start : start + 16],
             padding=True,
             truncation=True,
-            max_length=256 if model == "e5" else 512,
+            max_length=256,
             return_tensors="np",
         )
         inputs = {name: value for name, value in encoded.items() if name in input_names}
         # The pinned E5 ONNX export requires segment IDs, but its tokenizer omits them.
-        if model == "e5" and "token_type_ids" in input_names and "token_type_ids" not in inputs:
+        if "token_type_ids" in input_names and "token_type_ids" not in inputs:
             inputs["token_type_ids"] = np.zeros_like(encoded["input_ids"])
         outputs = session.run(None, inputs)
-        if model == "e5":
-            mask = encoded["attention_mask"][..., None].astype(np.float32)
-            embeddings = (outputs[0] * mask).sum(axis=1) / np.maximum(mask.sum(axis=1), 1)
-            size = 384
-        else:
-            if len(outputs) < 2:
-                raise ValueError("embedding model did not return sentence embeddings")
-            embeddings = outputs[1]
-            size = EMBEDDING_SIZE
+        mask = encoded["attention_mask"][..., None].astype(np.float32)
+        embeddings = (outputs[0] * mask).sum(axis=1) / np.maximum(mask.sum(axis=1), 1)
+        size = 384
         if embeddings.shape != (len(texts[start : start + 16]), size):
             raise ValueError("embedding model returned an invalid vector shape")
         lengths = np.linalg.norm(embeddings, axis=1, keepdims=True)
@@ -111,7 +101,7 @@ def main() -> None:
     request_limit = 21 * 1024 * 1024
     request = decode_model_input(sys.stdin.buffer.readline(request_limit + 1), request_limit)
     model = request.get("model", "e5")
-    if model not in ("e5", "embeddinggemma"):
+    if model != "e5":
         raise ValueError("invalid embedding model")
     texts = validate_request(request, model)
     print(json.dumps({"vectors": embed(texts, model)}, separators=(",", ":")), flush=True)
@@ -136,7 +126,7 @@ def validate_request(request: dict, model: str) -> list[str]:
 
 def serve(model: str) -> None:
     """Keep one embedding model resident and answer newline-delimited requests."""
-    if model not in ("e5", "embeddinggemma"):
+    if model != "e5":
         raise ValueError("invalid embedding model")
     loaded = load_model(model)
     print('{"ready":true}', flush=True)

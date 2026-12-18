@@ -73,7 +73,10 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 	}
 	baseWhere := where
 	baseArgs := append([]any(nil), args...)
-	if len(terms) != 0 {
+	if len(terms) != 0 && input.SearchMode != "" {
+		where += ` AND ` + mediaLiteralPredicate
+		args = append(args, input.Q)
+	} else if len(terms) != 0 {
 		for _, key := range terms {
 			where += ` AND (EXISTS (SELECT 1 FROM media_file_tags mt JOIN tags t ON t.id=mt.tag_id
 			WHERE mt.path=gm.path AND instr(t.search_key,?)>0)
@@ -88,8 +91,35 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 	}
 	order := ` ORDER BY max(g.created_at) DESC,gm.path`
 	queryOffset := page.Offset
-	if len(terms) != 0 && !input.DisableE5Vectors && (wantsSemanticSearch(input.Q) || page.Total == 0) {
+	if len(terms) != 0 && !input.DisableE5Vectors && (input.SearchMode == "semantic" || (input.SearchMode == "" && (wantsSemanticSearch(input.Q) || page.Total == 0))) {
 		if paths, err := c.semanticPaths(ctx, user, input, queryVector); err == nil {
+			if input.SearchMode == "semantic" && !input.IncludeLiteral {
+				literalRows, err := c.store.db.QueryContext(ctx, `SELECT DISTINCT gm.path`+where, args...)
+				if err != nil {
+					return huma.Error500InternalServerError("media search failed")
+				}
+				literal := make(map[string]bool)
+				for literalRows.Next() {
+					var path string
+					if err := literalRows.Scan(&path); err != nil {
+						_ = literalRows.Close()
+						return huma.Error500InternalServerError("media search failed")
+					}
+					literal[path] = true
+				}
+				err = literalRows.Err()
+				_ = literalRows.Close()
+				if err != nil {
+					return huma.Error500InternalServerError("media search failed")
+				}
+				filtered := paths[:0]
+				for _, path := range paths {
+					if !literal[path] {
+						filtered = append(filtered, path)
+					}
+				}
+				paths = filtered
+			}
 			page.Total = int64(len(paths))
 			if page.Offset >= len(paths) {
 				return nil
@@ -111,6 +141,9 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 		} else {
 			if ctx.Err() == nil {
 				slog.Warn("photo semantic search unavailable", "error", err)
+			}
+			if input.SearchMode == "semantic" {
+				return huma.Error503ServiceUnavailable("photo semantic search unavailable")
 			}
 		}
 	}

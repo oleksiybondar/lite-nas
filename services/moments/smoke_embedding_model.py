@@ -11,8 +11,8 @@ import embed_text
 
 def main() -> None:
     """Load one selected model and verify normalized semantic output."""
-    if len(sys.argv) != 2 or sys.argv[1] not in ("e5", "embeddinggemma"):
-        raise SystemExit("usage: smoke_embedding_model.py e5|embeddinggemma")
+    if len(sys.argv) != 2 or sys.argv[1] != "e5":
+        raise SystemExit("usage: smoke_embedding_model.py e5")
     model = sys.argv[1]
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"

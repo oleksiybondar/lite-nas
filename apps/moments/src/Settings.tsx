@@ -24,6 +24,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { AuxiliaryServicesSettings } from "./AuxiliaryServicesSettings";
 import { replyPasswordChange, request, startPasswordChange } from "./api";
+import { SearchCalibration } from "./SearchCalibration";
 import {
   carouselMaxPreviewsSchema,
   carouselPreloadCountSchema,
@@ -42,6 +43,7 @@ const settingsViewSchema = z.enum([
   "feature-flags",
   "auxiliary-services",
   "ai",
+  "ai-search",
 ]);
 export type SettingsView = z.infer<typeof settingsViewSchema>;
 
@@ -173,6 +175,14 @@ export const Settings = ({
             <Tab
               icon={<AutoAwesomeIcon />}
               iconPosition="start"
+              label={getLabel("moments.searchCalibration.title")}
+              value="ai-search"
+            />
+          )}
+          {isAdministrator && (
+            <Tab
+              icon={<AutoAwesomeIcon />}
+              iconPosition="start"
               label={getLabel("moments.auxiliary.aiTitle")}
               value="ai"
             />
@@ -181,6 +191,7 @@ export const Settings = ({
         <Box sx={{ flex: 1, minWidth: 0, maxWidth: 900 }}>
           {view === "auxiliary-services" && isAdministrator && <AuxiliaryServicesSettings />}
           {view === "ai" && isAdministrator && <AuxiliaryServicesSettings models />}
+          {view === "ai-search" && isAdministrator && <SearchCalibration />}
           {view === "profile" && (
             <Stack spacing={3}>
               <ProfilePreferencesPanel

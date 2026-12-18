@@ -55,7 +55,7 @@ func startEmbeddingWorker(ctx context.Context, places *cityIndex) (*embeddingWor
 		return nil, errors.New("embedding model is disabled")
 	}
 	if fileaccess.ValidateHostPath(places.embeddingScript) != nil ||
-		(places.embeddingModel != "e5" && places.embeddingModel != "embeddinggemma") {
+		places.embeddingModel != "e5" {
 		return nil, errInvalidAIInput
 	}
 	if _, err := os.Stat(places.embeddingScript); err != nil {

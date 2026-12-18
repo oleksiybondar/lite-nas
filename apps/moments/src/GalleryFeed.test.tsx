@@ -282,6 +282,32 @@ test("feed search sends its query to the paged gallery API", async () => {
   );
 });
 
+test("literal results appear while related search is still running", async () => {
+  let finishSemantic: (value: Awaited<ReturnType<typeof listGalleries>>) => void = () => {};
+  const pending = new Promise<Awaited<ReturnType<typeof listGalleries>>>((resolve) => {
+    finishSemantic = resolve;
+  });
+  vi.mocked(listGalleries).mockImplementation(async (_page, _owner, filters, options) => {
+    if (options?.searchMode === "semantic") return pending;
+    const items = filters?.q ? [album] : [];
+    return {
+      items,
+      metadata: { page: 1, size: 50, total_count: items.length, total_pages: items.length },
+    };
+  });
+  renderHomeFeed();
+  fireEvent.change(screen.getByLabelText("Search galleries"), { target: { value: "dog" } });
+  expect(await screen.findByText("First album")).toBeTruthy();
+  expect(screen.getByText("Finding related results…")).toBeTruthy();
+  await act(async () =>
+    finishSemantic({
+      items: [{ ...album, id: "00000000-0000-4000-8000-000000000002", name: "Related album" }],
+      metadata: { page: 1, size: 50, total_count: 1, total_pages: 1 },
+    }),
+  );
+  expect(await screen.findByText("Related album")).toBeTruthy();
+});
+
 test("changing search cancels the previous model request", async () => {
   renderHomeFeed();
   fireEvent.change(screen.getByLabelText("Search galleries"), {
@@ -313,7 +339,7 @@ test("search shows galleries before individual photos", async () => {
 
 /** Returns galleries with one matching photo linked to both supplied records. */
 function mockMatchingPhotoSearch(collection: GalleryRecord): void {
-  vi.mocked(listGalleries).mockResolvedValue({
+  const literalResult: Awaited<ReturnType<typeof listGalleries>> = {
     items: [album, collection],
     metadata: { page: 1, size: 20, total_count: 2, total_pages: 1 },
     matchingMedia: {
@@ -339,7 +365,12 @@ function mockMatchingPhotoSearch(collection: GalleryRecord): void {
       limit: 50,
       offset: 0,
     },
-  });
+  };
+  vi.mocked(listGalleries).mockImplementation(async (_page, _owner, _filters, options) =>
+    options?.searchMode === "semantic"
+      ? { items: [], metadata: { page: 1, size: 20, total_count: 0, total_pages: 0 } }
+      : literalResult,
+  );
 }
 
 test.each([

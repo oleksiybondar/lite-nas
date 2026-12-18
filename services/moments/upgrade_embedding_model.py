@@ -10,11 +10,9 @@ from contextlib import contextmanager
 
 import embed_text
 import install_e5_model
-import install_embedding_model
 
 UPSTREAM_MODELS = {
     "e5": install_e5_model,
-    "embeddinggemma": install_embedding_model,
 }
 MAX_MODEL_FILE_BYTES = 500 * 1024 * 1024
 SMOKE_TEXTS = {
@@ -22,11 +20,6 @@ SMOKE_TEXTS = {
         "query: маленька дівчинка і квіти",
         "passage: a little girl holding flowers",
         "passage: a mountain road",
-    ],
-    "embeddinggemma": [
-        "task: search result | query: маленька дівчинка і квіти",
-        "title: none | text: a little girl holding flowers",
-        "title: none | text: a mountain road",
     ],
 }
 
@@ -152,9 +145,7 @@ def prepare_upgrade(model: str, model_dir: pathlib.Path | None = None) -> tuple[
     if model not in UPSTREAM_MODELS:
         raise ValueError("only supported ONNX embedding models can be upgraded")
     installer = UPSTREAM_MODELS[model]
-    directory = model_dir or embed_text.MODEL_ROOT / (
-        "e5-model" if model == "e5" else "embeddinggemma-model"
-    )
+    directory = model_dir or embed_text.MODEL_ROOT / "e5-model"
     versions = directory / ".versions"
     current = embed_text.model_directory(model, directory)
     current_revision = ""
@@ -223,9 +214,7 @@ def activate_upgrade(model: str, revision: str, model_dir: pathlib.Path | None =
     """Atomically activate a previously validated immutable ONNX revision."""
     if model not in UPSTREAM_MODELS:
         raise ValueError("only supported ONNX embedding models can be upgraded")
-    directory = model_dir or embed_text.MODEL_ROOT / (
-        "e5-model" if model == "e5" else "embeddinggemma-model"
-    )
+    directory = model_dir or embed_text.MODEL_ROOT / "e5-model"
     target = _revision_directory(directory, revision)
     _activate(directory, revision)
     try:

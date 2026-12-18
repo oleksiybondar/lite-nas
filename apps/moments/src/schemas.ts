@@ -303,6 +303,7 @@ export const galleryListSchema = z.object({
       offset: z.number().int().nonnegative(),
     })
     .optional(),
+  semanticIncomplete: z.boolean().optional(),
 });
 
 /** Media types accepted by the paged gallery search API. */

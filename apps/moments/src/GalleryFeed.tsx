@@ -25,6 +25,7 @@ import { GalleryEditorDialog } from "./GalleryEditorDialog";
 import { GalleryFeedCard } from "./GalleryFeedCard";
 import { GallerySearchMediaCard } from "./GallerySearchMediaCard";
 import { listGalleries, listKnownLocations } from "./moments-data";
+import { SemanticSearchResults } from "./SemanticSearchResults";
 import {
   type GalleryMediaType,
   type GalleryRecord,
@@ -76,6 +77,7 @@ export function GalleryFeed({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<GalleryRecord | null>(null);
+  const [semanticRevision, setSemanticRevision] = useState(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -168,7 +170,12 @@ export function GalleryFeed({
         mediaType: mediaTypes.length > 0 ? mediaTypes : undefined,
         location: location.trim() || undefined,
       },
-      { signal: controller.signal, disableE5Vectors, lang: language },
+      {
+        signal: controller.signal,
+        disableE5Vectors,
+        lang: language,
+        searchMode: search ? "literal" : undefined,
+      },
     )
       .then((result) => {
         if (!active) return;
@@ -241,7 +248,12 @@ export function GalleryFeed({
           mediaType: mediaTypes.length > 0 ? mediaTypes : undefined,
           location: location.trim() || undefined,
         },
-        { mediaOffset: mediaMatches.length, disableE5Vectors, lang: language },
+        {
+          mediaOffset: mediaMatches.length,
+          disableE5Vectors,
+          lang: language,
+          searchMode: search ? "literal" : undefined,
+        },
       );
       if (version !== requestVersion.current) return;
       setMediaMatches((previous) => [...previous, ...(result.matchingMedia?.items ?? [])]);
@@ -501,6 +513,42 @@ export function GalleryFeed({
           )}
         </Stack>
       )}
+      {search && !disableE5Vectors && (
+        <SemanticSearchResults
+          key={JSON.stringify([
+            search,
+            scope,
+            userId,
+            kind,
+            visibility,
+            mediaTypes,
+            location,
+            language,
+            semanticRevision,
+          ])}
+          query={search}
+          userId={userId}
+          ownerId={scope === "mine" ? userId : undefined}
+          scope={scope}
+          kind={kind}
+          visibility={visibility}
+          mediaTypes={mediaTypes}
+          location={location.trim()}
+          onOpen={onOpen}
+          onEdit={(gallery) => {
+            setEditing(gallery);
+            setEditorOpen(true);
+          }}
+          onDeleted={(id) => {
+            setMediaMatches((current) =>
+              current.map((item) => ({
+                ...item,
+                linkedGalleries: item.linkedGalleries.filter((linked) => linked.id !== id),
+              })),
+            );
+          }}
+        />
+      )}
       <Box ref={sentinel} minHeight={8} />
       {typeof IntersectionObserver === "undefined" && page < pages && !busy && (
         <Button onClick={() => setPage((current) => current + 1)}>
@@ -523,6 +571,7 @@ export function GalleryFeed({
         onSaved={(gallery) => {
           if (editing) {
             setItems((current) => current.map((item) => (item.id === gallery.id ? gallery : item)));
+            setSemanticRevision((current) => current + 1);
             setEditing(gallery);
             setEditorOpen(false);
           } else {

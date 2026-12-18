@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -337,7 +338,53 @@ type settingsHTTPUpdateOutput struct {
 	Body contract.Setting
 }
 
+// searchCalibration describes the active model's global similarity cutoff.
+type searchCalibration struct {
+	Model      string  `json:"model"`
+	Threshold  float64 `json:"threshold"`
+	Calibrated bool    `json:"calibrated"`
+}
+
+type searchCalibrationOutput struct {
+	Body searchCalibration
+}
+
+type searchCalibrationInput struct {
+	GalleryAuth
+	Body struct {
+		Threshold *float64 `json:"threshold" minimum:"-1" maximum:"1"`
+	}
+}
+
 func (s *applicationSettings) mountHTTP(api huma.API) {
+	huma.Get(api, "/api/search-calibration", func(ctx context.Context, input *GalleryAuth) (*searchCalibrationOutput, error) {
+		if err := s.authorize(ctx, accessToken(input.Authorization, input.AccessToken)); err != nil {
+			return nil, err
+		}
+		calibration := searchCalibration{Model: "e5", Threshold: 0.75}
+		err := s.db.QueryRowContext(ctx, `SELECT threshold FROM search_calibration WHERE model='e5'`).Scan(&calibration.Threshold)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			s.log.Error("Moments search calibration lookup failed", "error", err)
+			return nil, huma.Error500InternalServerError("search calibration lookup failed")
+		}
+		calibration.Calibrated = err == nil
+		return &searchCalibrationOutput{Body: calibration}, nil
+	})
+	huma.Put(api, "/api/search-calibration", func(ctx context.Context, input *searchCalibrationInput) (*searchCalibrationOutput, error) {
+		if err := s.authorize(ctx, accessToken(input.Authorization, input.AccessToken)); err != nil {
+			return nil, err
+		}
+		if input.Body.Threshold == nil || math.IsNaN(*input.Body.Threshold) || math.IsInf(*input.Body.Threshold, 0) || *input.Body.Threshold < -1 || *input.Body.Threshold > 1 {
+			return nil, huma.Error422UnprocessableEntity("invalid similarity threshold")
+		}
+		threshold := *input.Body.Threshold
+		_, err := s.db.ExecContext(ctx, `INSERT INTO search_calibration(model,threshold) VALUES('e5',?) ON CONFLICT(model) DO UPDATE SET threshold=excluded.threshold`, threshold)
+		if err != nil {
+			s.log.Error("Moments search calibration update failed", "error", err)
+			return nil, huma.Error500InternalServerError("search calibration update failed")
+		}
+		return &searchCalibrationOutput{Body: searchCalibration{Model: "e5", Threshold: threshold, Calibrated: true}}, nil
+	})
 	huma.Get(api, "/api/settings", func(ctx context.Context, input *GalleryAuth) (*settingsHTTPListOutput, error) {
 		if err := s.authorize(ctx, accessToken(input.Authorization, input.AccessToken)); err != nil {
 			return nil, err

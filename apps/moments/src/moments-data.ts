@@ -211,6 +211,22 @@ function appendGalleryFilters(
   for (const mediaType of filters.mediaType ?? []) query.append("mediaType", mediaType);
 }
 
+/** Encodes validated semantic-search controls for the galleries API. */
+function appendGallerySearchOptions(
+  query: URLSearchParams,
+  options: {
+    searchMode?: "literal" | "semantic";
+    searchThreshold?: number;
+    includeLiteral?: boolean;
+  },
+): void {
+  if (options.searchMode)
+    query.set("searchMode", z.enum(["literal", "semantic"]).parse(options.searchMode));
+  if (options.searchThreshold !== undefined)
+    query.set("searchThreshold", String(z.number().min(-1).max(1).parse(options.searchThreshold)));
+  if (options.includeLiteral === true) query.set("includeLiteral", "true");
+}
+
 /** Returns a page of known visible places whose folded names start with the prefix. */
 export async function listKnownLocations(
   prefix: string,
@@ -237,6 +253,9 @@ export async function listGalleries(
     signal?: AbortSignal;
     disableE5Vectors?: boolean;
     lang?: Language;
+    searchMode?: "literal" | "semantic";
+    searchThreshold?: number;
+    includeLiteral?: boolean;
   } = {},
 ): Promise<z.infer<typeof galleryListSchema>> {
   const parsedPage = z.number().int().positive().max(100000).parse(page);
@@ -252,6 +271,7 @@ export async function listGalleries(
       String(z.number().int().nonnegative().max(100000).parse(options.mediaOffset)),
     );
   if (options.disableE5Vectors === true) query.set("disableE5Vectors", "true");
+  appendGallerySearchOptions(query, options);
   appendGalleryFilters(query, gallerySearchSchema.parse(filters));
   return galleryListSchema.parse(
     await readJson(`${momentsApiPath("/api/galleries")}?${query}`, { signal: options.signal }),

@@ -69,7 +69,7 @@ def has_active_revision(directory: pathlib.Path) -> bool:
 def main() -> None:
     """Reuse verified local files or download the same pinned revision once."""
     if len(sys.argv) != 2:
-        raise SystemExit("usage: install_embedding_model.py ABSOLUTE_MODEL_DIR")
+        raise SystemExit("usage: install_e5_model.py ABSOLUTE_MODEL_DIR")
     directory = pathlib.Path(sys.argv[1])
     if not directory.is_absolute() or ".." in directory.parts or directory.is_symlink():
         raise SystemExit("model directory must be clean and absolute")

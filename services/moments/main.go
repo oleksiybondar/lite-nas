@@ -119,8 +119,12 @@ func loadConfig(path string) (serviceConfig, error) {
 		return serviceConfig{}, errors.New("embedding_script must be a clean absolute path")
 	}
 	embeddingModel := iniFile.Section("storage").Key("embedding_model").MustString("e5")
-	if embeddingModel != "e5" && embeddingModel != "embeddinggemma" {
-		return serviceConfig{}, errors.New("embedding_model must be e5 or embeddinggemma")
+	if embeddingModel == "embeddinggemma" {
+		// Preserve existing configuration files while retiring the heavier model.
+		embeddingModel = "e5"
+	}
+	if embeddingModel != "e5" {
+		return serviceConfig{}, errors.New("embedding_model must be e5")
 	}
 	automaticCaptions := true
 	automaticMedia := true
