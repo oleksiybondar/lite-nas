@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS Samba container resource controls
+
+[Slice]
+CPUQuota=100%
+MemoryHigh=71M
+MemoryMax=72M
+MemorySwapMax=72M
+TasksMax=128

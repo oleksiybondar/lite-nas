@@ -1,0 +1,40 @@
+[Unit]
+Description=LiteNAS host CLI NATS relay
+Requires=docker.service apparmor.service
+After=docker.service apparmor.service nats-server.service
+PartOf=nats-server.service
+AssertSecurity=apparmor
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/lite-nas/nats-server.env
+RuntimeDirectory=lite-nas-cli-nats
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/bin/chown ${NATS_UID}:${NATS_GID} /run/lite-nas-cli-nats
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-cli-nats \
+    --label org.lite-nas.origin=lite-nas \
+    --network lite-nas-cli \
+    --userns host \
+    --user=${NATS_UID}:${NATS_GID} \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-cli-nats \
+    --pids-limit=64 \
+    --memory=128m \
+    --memory-swap=160m \
+    --log-driver=none \
+    --mount type=bind,src=/run/lite-nas-cli-nats,dst=/run/lite-nas-cli-nats \
+    --mount type=bind,src=/usr/libexec/lite-nas/nats-cli-relay,dst=/usr/libexec/lite-nas/nats-cli-relay,readonly \
+    --entrypoint=/usr/libexec/lite-nas/nats-cli-relay \
+    ${NATS_IMAGE}
+ExecStop=-/usr/bin/docker stop --time 5 lite-nas-cli-nats
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-cli-nats
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX

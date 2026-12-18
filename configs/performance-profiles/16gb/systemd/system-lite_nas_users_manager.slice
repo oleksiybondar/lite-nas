@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS users-manager container resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=35%
+MemoryHigh=128M
+MemoryMax=145M
+MemorySwapMax=37M

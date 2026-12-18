@@ -265,6 +265,8 @@ if [ "$run_mode" = "validate" ]; then
 	deploy.infrastructure.postfix "$LITE_NAS_POSTFIX_IMAGE_ARCHIVE"
 	deploy.postfix.installConfig
 	deploy_runtime_files_without_start
+	bash "$PACKAGE_ROOT/scripts/deploy/performance-profiles.sh"
+	/usr/sbin/set-lite-nas-performance-profile --configured --no-restart
 	deploy.normalizeEtcPermissions /etc
 	log.popTask
 	log.info "LiteNAS package runtime validation deployment completed."
@@ -280,6 +282,8 @@ export LITE_NAS_WEB_GATEWAY_ASSETS_SOURCE="$PACKAGE_ROOT/admin-panel-assets"
 
 log.pushTask "Deploying LiteNAS runtime files without service start"
 deploy_runtime_files_without_start
+bash "$PACKAGE_ROOT/scripts/deploy/performance-profiles.sh"
+/usr/sbin/set-lite-nas-performance-profile --configured --no-restart
 log.popTask
 
 log.pushTask "Normalizing deployed LiteNAS permissions"
@@ -352,6 +356,7 @@ fi
 
 deploy.liteNAS.deployOptionalTunnels
 "$PACKAGE_ROOT/scripts/deploy/postgresql-container.sh" --package-upgrade
+/usr/sbin/set-lite-nas-performance-profile --configured
 deploy.enableAndRefreshService "lite-nas-service-watchdog.service"
 log.popTask
 

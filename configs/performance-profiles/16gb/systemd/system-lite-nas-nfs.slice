@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS NFS container resource controls
+
+[Slice]
+CPUQuota=100%
+MemoryHigh=256M
+MemoryMax=285M
+MemorySwapMax=72M
+TasksMax=128

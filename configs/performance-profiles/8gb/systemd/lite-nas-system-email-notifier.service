@@ -1,0 +1,71 @@
+[Unit]
+Description=LiteNAS system email notifier service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-smtp.socket
+After=docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-smtp.socket
+Wants=network-online.target
+Requires=system-lite_nas_system_email_notifier.slice
+After=system-lite_nas_system_email_notifier.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/system-email-notifier.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-system-email-notifier \
+    --cgroup-parent=system-lite_nas_system_email_notifier.slice \
+    --memory=36m \
+    --memory-swap=54m \
+    --cpus=0.35 \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network lite-nas-operational \
+    --network=name=lite-nas-smtp,ip=172.30.79.2 \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-system-email-notifier \
+    --user=${SYSTEM_EMAIL_NOTIFIER_UID}:${SYSTEM_EMAIL_NOTIFIER_GID} \
+    --group-add=${SYSTEM_EMAIL_NOTIFIER_LITE_NAS_GID} \
+    --group-add=${SYSTEM_EMAIL_NOTIFIER_LITE_NAS_OPERATOR_GID} \
+    --volume /etc/lite-nas/system-email-notifier.conf:/etc/lite-nas/system-email-notifier.conf:ro \
+    --volume /etc/lite-nas/system-email-notifier:/etc/lite-nas/system-email-notifier:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-sys-email-notifier:/etc/lite-nas/certificates/transport/lite-nas-sys-email-notifier:ro \
+    --volume /var/log/lite-nas/system-email-notifier.log:/var/log/system-email-notifier.log:rw \
+    ${SYSTEM_EMAIL_NOTIFIER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-system-email-notifier
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-system-email-notifier
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

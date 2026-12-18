@@ -110,6 +110,51 @@ its peak depends on image size. These are configuration limits, not
 validated workload capacity guarantees. Model loading and inference must
 be checked on the target host; swap cannot replace every resident allocation.
 
+### Performance profiles
+
+The default `4gb` profile is the Raspberry Pi 4 GB baseline. The `8gb` and
+`16gb` profiles multiply container RAM limits by two and four respectively;
+`16gb` also suits larger hosts, leaving their remaining RAM for auxiliary
+services. These are limits, not reservations or workload capacity guarantees.
+Container swap-only allowances, slice swap limits, host swap, and zram settings
+stay unchanged. Docker combined RAM-plus-swap limits are recalculated accordingly.
+Slice reclaim thresholds and aggregate RAM caps scale with the profile;
+individual slice RAM caps retain their one-MiB margin.
+
+Run `sudo set-lite-nas-performance-profile 8gb` to switch, or omit the profile
+to select it interactively. The command replaces installed managed service and
+slice files, including installed optional containers, and the sensor monitor
+launcher. It stops affected running services and their active reverse service
+dependencies, reloads systemd, and starts them in systemd dependency order.
+Expect service downtime, including file sharing and tunnels. Inactive services
+are not explicitly started, although systemd can start required dependencies.
+On failure, the command attempts to restore the previous files and running
+services and reports the failure.
+
+The selection is saved in `/etc/lite-nas/profile.conf`:
+
+```ini
+[performance]
+profile=8gb
+```
+
+An absent file means `4gb`; malformed configuration is rejected, not silently
+replaced. Deploy All and Debian post-installation install all three file sets
+under `/var/lib/lite-nas/performance-profiles` and reapply the saved selection.
+`--configured` applies that selection without prompting, and `--no-restart`
+stages files only (used by no-start and package-validation deployment).
+The configuration is included in backup selections. After restoring, reapply
+the configured profile before starting services.
+
+The checked-in sets under `configs/performance-profiles` are generated from
+the canonical 4 GB units, optional-container units, and sensor monitor launcher.
+After changing those sources, run
+`bash scripts/generate-performance-profiles.sh` and include the regenerated
+files in the change. Antivirus keeps its original swap-only allowance even
+though its baseline Docker swap limit is implicit. PostgreSQL remains swap-free.
+Switching replaces entire managed unit files; keep operator overrides in
+systemd drop-ins and ensure they do not conflict with profile limits.
+
 Containers share the host kernel; they do not have independent `dmesg`,
 journald, or audit logs by default. Do not mount the host's entire `/var/log`,
 `/dev/kmsg`, or journal into a container to create per-container system logs.

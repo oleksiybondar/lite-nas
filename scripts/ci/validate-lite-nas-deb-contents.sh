@@ -184,6 +184,21 @@ assert_cmd "package depends on Polkit" assert_depends_contains "polkitd"
 assert_cmd "package includes postinst maintainer script" test -f "$package_control/postinst"
 assert_cmd "postinst invokes package runtime" grep -Fq "\"\$DEPLOY_RUNTIME_SCRIPT\" --mode \"\$mode\" \"\$@\"" "$package_control/postinst"
 
+for profile in 4gb 8gb 16gb; do
+	assert_cmd "$profile service profile is packaged" \
+		assert_file "usr/libexec/lite-nas/configs/performance-profiles/$profile/systemd/lite-nas-auth.service"
+	assert_cmd "$profile sensor launcher is packaged" \
+		assert_file "usr/libexec/lite-nas/configs/performance-profiles/$profile/libexec/sensor-monitor-container"
+done
+assert_cmd "performance profile selector is packaged" \
+	assert_executable usr/libexec/lite-nas/scripts/runtime/set-lite-nas-performance-profile.sh
+assert_cmd "postinst runtime applies the saved performance profile" \
+	assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh \
+	'/usr/sbin/set-lite-nas-performance-profile --configured'
+assert_cmd "performance selection is backed up" \
+	assert_file_contains "$packaged_config_root/lite-nas/backup.d/performance-profile.conf" \
+	'path=/etc/lite-nas/profile.conf'
+
 assert_cmd "ARC service is packaged under its existing unit name" \
 	assert_file_contains "$packaged_config_root/systemd/system/zfs-arc-limits.service" '/etc/lite-nas/zfs/arc.env'
 assert_cmd "zram service is packaged" \

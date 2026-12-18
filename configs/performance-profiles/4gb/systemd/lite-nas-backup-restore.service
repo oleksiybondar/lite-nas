@@ -1,0 +1,91 @@
+[Unit]
+Description=LiteNAS backup and restore service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-before-startup.service lite-nas-backup-nats.service
+Wants=network-online.target
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-backup-nats.service
+Requires=system-lite_nas_backup_restore.slice
+After=system-lite_nas_backup_restore.slice
+AssertSecurity=apparmor
+
+[Service]
+MemorySwapMax=0
+Type=simple
+EnvironmentFile=/etc/lite-nas/backup-restore.env
+# UFW and iptables share their locks with host tools.
+ExecStartPre=/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/lite-nas-backup-restore.conf
+# Read-only mounts provide startup configuration, recipes, and service certificates.
+# Restore creates temporary siblings and renames files atomically under /etc.
+# The writable state mounts cover the snapshot store, AIDE, LiteNAS state, and mail.
+# AppArmor confines host-file access to the backup and restore paths.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-backup-restore \
+    --cgroup-parent=system-lite_nas_backup_restore.slice \
+    --memory=36m \
+    --memory-swap=72m \
+    --cpus=1 \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network host \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CHOWN \
+    --cap-add=DAC_OVERRIDE \
+    --cap-add=FOWNER \
+    --cap-add=NET_ADMIN \
+    --cap-add=NET_RAW \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-backup-restore-container \
+    --security-opt=no-new-privileges \
+    --security-opt=systempaths=unconfined \
+    --user=${BACKUP_RESTORE_UID}:${BACKUP_RESTORE_GID} \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m \
+    --mount type=bind,src=/run/lite-nas-backup-nats,dst=/run/lite-nas-backup-nats,readonly \
+    --mount type=bind,src=/etc/lite-nas/backup-restore.conf,dst=/etc/lite-nas/backup-restore.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/backup.d,dst=/etc/lite-nas/backup.d,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-backup-restore,dst=/etc/lite-nas/certificates/transport/lite-nas-backup-restore,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/etc,dst=/mnt/host/etc \
+    --mount type=bind,src=/var/lib,dst=/mnt/host/var/lib,bind-recursive=disabled \
+    --mount type=bind,src=/var/lib/lite-nas,dst=/mnt/host/var/lib/lite-nas \
+    --mount type=bind,src=/var/spool,dst=/mnt/host/var/spool \
+    --mount type=bind,src=/var/mail,dst=/mnt/host/var/mail \
+    --mount type=bind,src=/run/ufw.lock,dst=/mnt/host/lib/ufw/ufw.lock \
+    --mount type=bind,src=/run/xtables.lock,dst=/run/xtables.lock \
+    --mount type=bind,src=/var/log/lite-nas/backup-restore.log,dst=/var/log/backup-restore.log \
+    ${BACKUP_RESTORE_IMAGE}
+ExecStop=/usr/bin/docker stop --time 60 lite-nas-backup-restore
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-backup-restore
+TimeoutStopSec=75s
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ReadWritePaths=/run
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

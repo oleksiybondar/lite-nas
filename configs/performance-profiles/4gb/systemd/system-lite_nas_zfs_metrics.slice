@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS zfs-metrics container resource controls
+
+[Slice]
+CPUWeight=25
+CPUQuota=20%
+MemoryHigh=24M
+MemoryMax=28M
+MemorySwapMax=28M

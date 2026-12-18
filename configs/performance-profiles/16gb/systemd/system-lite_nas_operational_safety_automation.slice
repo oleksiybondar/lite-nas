@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS operational safety automation container resource controls
+
+[Slice]
+CPUWeight=200
+CPUQuota=50%
+MemoryHigh=96M
+MemoryMax=109M
+MemorySwapMax=28M

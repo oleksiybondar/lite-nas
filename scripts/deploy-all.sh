@@ -1349,4 +1349,11 @@ if deploy.hasUsableSystemd; then
 	deploy.liteNAS.deployOptionalTunnels "${tunnel_flags[@]}"
 fi
 
+log.pushTask "Installing and applying the configured performance profile"
+bash "$ENTRYPOINT_DIR/deploy/performance-profiles.sh"
+profile_flags=(--configured)
+if [ "$should_start" = 0 ]; then profile_flags+=(--no-restart); fi
+/usr/sbin/set-lite-nas-performance-profile "${profile_flags[@]}"
+log.popTask
+
 log.info "LiteNAS local deployment completed."
