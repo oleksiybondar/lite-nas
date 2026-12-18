@@ -7,6 +7,10 @@ source "$SCRIPT_DIR/../helpers/common.sh"
 
 cd "$LITE_NAS_REPO_ROOT"
 
+log.pushTask "Validating performance profiles and deployment selector"
+bash "$SCRIPT_DIR/test-performance-profiles.sh"
+log.popTask
+
 package_roots=(
 	"packaging/debian/lite-nas"
 )
