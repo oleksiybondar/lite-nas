@@ -16,8 +16,14 @@ deployment settings, ports, and enrollment.
 
 After Deploy All or Debian installation, check the ARC and zram unit status
 with `systemctl status zfs-arc-limits.service lite-nas-zram-manager.service`.
-Use `swapon --show` to verify active swap. The zram unit preserves an existing
-configured zram device. The ARC unit applies limits when the ZFS kernel
+Use `swapon --show` to verify active swap. LiteNAS writes a persistent
+`/etc/systemd/zram-generator.conf.d/90-litenas.conf` from
+`/etc/lite-nas/zram.env`. When the system generator already activated
+`zram0`, LiteNAS leaves live swap intact. After editing the environment file,
+restart `lite-nas-zram-manager.service` to stage the change, then reboot
+and verify the size and compression with `zramctl`. Other local generator
+configuration or independently configured devices cause staging to be skipped.
+Check the service journal for the reason. The ARC unit applies limits when the ZFS kernel
 parameters are available.
 
 ## Operator Workflow

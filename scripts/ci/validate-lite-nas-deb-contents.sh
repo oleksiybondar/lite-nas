@@ -591,6 +591,7 @@ for script in update.sh network.sh run-logged.sh cloudflared/wait-online.sh tail
 	assert_cmd "optional Docker $script executable" assert_executable "$optional_container_root/$script"
 done
 for service in cloudflared tailscale; do
+	assert_cmd "$service image archive packaged" assert_file "usr/libexec/lite-nas/$service-image.tar"
 	assert_cmd "$service updater unit available for opt-in deployment" assert_file "$optional_container_root/$service/systemd/$service-update.service"
 	assert_cmd "$service updater omitted from default deployment" assert_file_absent "usr/libexec/lite-nas/configs/etc/systemd/system/$service-update.service"
 done
@@ -974,7 +975,7 @@ done
 assert_cmd "Samba image archive packaged" assert_file usr/libexec/lite-nas/samba-image.tar
 assert_cmd "NFS image archive packaged" assert_file usr/libexec/lite-nas/nfs-image.tar
 assert_cmd "Sharing deploy entry point packaged" assert_file usr/libexec/lite-nas/scripts/deploy-share-managers.sh
-assert_cmd "Sharing source broker packaged" assert_file usr/libexec/lite-nas/share-sources
+assert_cmd "Sharing source broker packaged" assert_executable usr/libexec/lite-nas/share-sources
 assert_cmd "Share bridge preparation unit packaged" \
 	assert_file "$packaged_config_root/systemd/system/lite-nas-share-network.service"
 assert_cmd "Share bridge firewall packaged" \

@@ -9,8 +9,8 @@ ENV LITE_NAS_CAPTION_MODEL_DIR=/usr/local/lib/lite-nas/moments/smolvlm-model
 
 USER 0:0
 # hadolint ignore=DL3008
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y python3-pil \
+RUN timeout -k 10s 900s apt-get update \
+    && timeout -k 10s 900s apt-get install --no-install-recommends -y python3-pil \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && /opt/lite-nas-models/bin/python -c 'import PIL, onnxruntime, transformers'

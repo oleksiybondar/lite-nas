@@ -23,6 +23,7 @@ Type=exec
 User=root
 Group=root
 
+EnvironmentFile=-/etc/lite-nas/tailscale-standalone.env
 EnvironmentFile=/etc/lite-nas/tailscale-container.env
 
 RuntimeDirectory=tailscale-docker
@@ -71,7 +72,7 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh tailsc
     --stop-signal=SIGTERM \
     --stop-timeout=30 \
     \
-    ${SERVICE_IMAGE}
+    ${SERVICE_IMAGE} $FLAGS
 
 ExecStartPost=/usr/libexec/lite-nas/configs/optional-containers/tailscale/wait-daemon.sh
 

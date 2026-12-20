@@ -5,9 +5,11 @@ umask 0077
 bundle="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 service="${1:-}"
 no_restart=0
+stage_adoption=0
 case "${2:-}" in
 "") ;;
 --no-restart) no_restart=1 ;;
+--stage-adoption) stage_adoption=1 ;;
 *) exit 2 ;;
 esac
 [[ $# -le 2 ]] || exit 2
@@ -34,6 +36,7 @@ esac
 exec 9>/run/lock/lite-nas-optional-update.lock
 flock 9
 
+archive="${LITE_NAS_TUNNEL_ARCHIVE:-}"
 image="lite-nas/$service"
 read -r version <"$bundle/image-version"
 if [[ ! "$version" =~ ^[0-9][A-Za-z0-9_.-]{0,117}$ ]]; then
@@ -41,9 +44,14 @@ if [[ ! "$version" =~ ^[0-9][A-Za-z0-9_.-]{0,117}$ ]]; then
 	exit 1
 fi
 env_file="/etc/lite-nas/$service-container.env"
-selected="$(sed -n 's/^SERVICE_IMAGE=//p' "$env_file")"
+selected=""
+if ((stage_adoption)); then
+	[[ ! -e "$env_file" ]]
+else
+	selected="$(sed -n 's/^SERVICE_IMAGE=//p' "$env_file")"
+fi
 previous=""
-if [[ -z "$selected" ]] && systemctl is-active --quiet "$unit"; then
+if ((!stage_adoption)) && [[ -z "$selected" ]] && systemctl is-active --quiet "$unit"; then
 	# Recover the image selection for units installed before SERVICE_IMAGE.
 	selected="$(docker container inspect --format '{{.Image}}' "$container_name")"
 fi
@@ -51,7 +59,7 @@ if [[ -n "$selected" ]]; then
 	previous="$(docker image inspect --format '{{.Id}}' "$selected" 2>/dev/null || true)"
 fi
 production="$image:$version"
-if [[ -n "$previous" ]]; then
+if [[ -n "$previous" && -z "$archive" ]]; then
 	production="$image:$version-updated"
 fi
 candidate="$image:$version-candidate"
@@ -116,24 +124,30 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-# Stage a clean OS every time. The installer receives code only, with no host
-# mounts, container socket, runtime state, credentials, or network privileges.
-docker pull ubuntu:26.04
-container="$(docker create --user=0:0 --security-opt=no-new-privileges \
-	--entrypoint=/bin/bash ubuntu:26.04 /tmp/install-lite-nas-image.sh "$service")"
-docker cp "$bundle/install-image.sh" "$container:/tmp/install-lite-nas-image.sh"
-if [[ "$service" == tailscale ]]; then
-	docker cp "$bundle/tailscale/image" "$container:/tmp/litenas-image"
+if [[ -n "$archive" ]]; then
+	# Debian deployments use the package version even on an offline host.
+	docker load --input "$archive"
+	docker tag "$production" "$candidate"
+else
+	# Stage a clean OS every time. The installer receives code only, with no host
+	# mounts, container socket, runtime state, credentials, or network privileges.
+	docker pull ubuntu:26.04
+	container="$(docker create --user=0:0 --security-opt=no-new-privileges \
+		--entrypoint=/bin/bash ubuntu:26.04 /tmp/install-lite-nas-image.sh "$service")"
+	docker cp "$bundle/install-image.sh" "$container:/tmp/install-lite-nas-image.sh"
+	if [[ "$service" == tailscale ]]; then
+		docker cp "$bundle/tailscale/image" "$container:/tmp/litenas-image"
+	fi
+	docker start --attach "$container"
+	[[ "$(docker inspect --format '{{.State.ExitCode}}' "$container")" == 0 ]]
+	docker commit --change "ENTRYPOINT [\"$entrypoint\"]" --change 'CMD []' \
+		--change "USER $runtime_user" --change 'WORKDIR /' "$container" "$candidate"
 fi
-docker start --attach "$container"
-[[ "$(docker inspect --format '{{.State.ExitCode}}' "$container")" == 0 ]]
-docker commit --change "ENTRYPOINT [\"$entrypoint\"]" --change 'CMD []' \
-	--change "USER $runtime_user" --change 'WORKDIR /' "$container" "$candidate"
 
 probe=(--rm --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges)
 docker run "${probe[@]}" "${version_command[@]}" "$candidate" --version
 if [[ "$service" == tailscale ]]; then
-	docker run "${probe[@]}" --cap-add=NET_ADMIN --entrypoint=/bin/bash "$candidate" -ec '
+	docker run "${probe[@]}" --user=0:0 --cap-add=NET_ADMIN --entrypoint=/bin/bash "$candidate" -ec '
 		{
 			echo "define HOST_IP = 172.30.77.1"
 			cat /etc/nftables.d/{00-definitions,10-filter,20-nat}.nft
@@ -142,6 +156,11 @@ if [[ "$service" == tailscale ]]; then
 		nft list table ip ts_container_nat'
 fi
 
+# Leave the standalone unit running while the replacement is built and tested.
+if ((stage_adoption)); then
+	docker tag "$candidate" "$production"
+	exit 0
+fi
 systemctl is-active --quiet "$unit" && active=1
 if ((no_restart && active)); then
 	exit 0

@@ -185,7 +185,7 @@ fi
 
 if [ "$initialize" = 1 ]; then deploy.sharing.initialize; fi
 
-install -D -m 0755 -- "$share_sources" /usr/libexec/lite-nas/share-sources
+deploy.installExecutable "$share_sources" /usr/libexec/lite-nas/share-sources
 for helper in share-network.sh share-listeners.sh; do
 	if [ "$LITE_NAS_REPO_ROOT" != /usr/libexec/lite-nas ]; then
 		install -D -m 0755 "$LITE_NAS_REPO_ROOT/scripts/deploy/$helper" "/usr/libexec/lite-nas/scripts/deploy/$helper"

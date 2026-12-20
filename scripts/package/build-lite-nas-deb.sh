@@ -876,6 +876,12 @@ docker build --platform "linux/$package_arch" --tag "lite-nas/users-manager:$ima
 docker save --output "$users_manager_image_archive_path" "lite-nas/users-manager:$image_version"
 rm -rf "$users_manager_image_build_dir"
 
+for tunnel in cloudflared tailscale; do
+	docker build --platform "linux/$package_arch" --tag "lite-nas/$tunnel:$image_version" \
+		--file "$LITE_NAS_REPO_ROOT/docker/$tunnel/Dockerfile" "$LITE_NAS_REPO_ROOT/configs/optional-containers"
+	docker save --output "$output_dir/${package_name}-${package_arch}/$tunnel-image.tar" "lite-nas/$tunnel:$image_version"
+done
+
 network_management_build_dir="$output_dir/${package_name}-${package_arch}/network-management"
 GOARCH="$package_arch" "$LITE_NAS_REPO_ROOT/scripts/build-network-management.sh" "$network_management_build_dir"
 for containerized_service in litenas-integrity usb-manager journal-manager network-manager firewall-manager; do
@@ -1100,7 +1106,7 @@ install -D -m 0755 -- "$LITE_NAS_REPO_ROOT/scripts/deploy-share-managers.sh" \
 install -D -m 0644 -- "$postfix_image_archive_path" "$package_root/usr/libexec/lite-nas/postfix-image.tar"
 install -D -m 0755 -- "$usb_manager_binary_path" "$package_root/usr/libexec/lite-nas/usb-manager-host"
 install -D -m 0644 -- "$antivirus_image_archive_path" "$package_root/usr/libexec/lite-nas/antivirus-image.tar"
-for containerized_service in litenas-integrity usb-manager journal-manager; do
+for containerized_service in litenas-integrity usb-manager journal-manager cloudflared tailscale; do
 	install -D -m 0644 -- \
 		"$output_dir/${package_name}-${package_arch}/${containerized_service}-image.tar" \
 		"$package_root/usr/libexec/lite-nas/${containerized_service}-image.tar"
@@ -1176,6 +1182,11 @@ find "$package_root/usr" -type d -exec chmod 0755 {} +
 find "$package_root/usr" -type f -exec chmod 0644 {} +
 # Keep executable mode on real binaries and scripts only; the usr/bin entries are symlinks.
 chmod 0755 \
+	"$package_root/usr/libexec/lite-nas/usb-manager-host" \
+	"$package_root/usr/libexec/lite-nas/share-sources" \
+	"$package_root/usr/libexec/lite-nas/nats-cli-relay" \
+	"$package_root/usr/libexec/lite-nas/web-ingress" \
+	"$package_root/usr/libexec/lite-nas/moments-geocoder" \
 	"$package_root/usr/libexec/lite-nas/zfs-manager" \
 	"$package_root/usr/libexec/lite-nas/users-manager" \
 	"$package_root/usr/libexec/lite-nas/network-managers" \

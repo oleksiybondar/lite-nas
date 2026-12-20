@@ -43,12 +43,11 @@ with `rslave` and rely on their AppArmor profiles to deny writes below
 read-only mounts but hide host mounts added after the container starts.
 
 The shared Ubuntu base installs a host-independent APT policy with 30-second
-HTTP/HTTPS transport timeouts and three fetch retries. Every APT update and
-install step in the LiteNAS image chain also has a 900-second wall-clock
-deadline. This prevents an indefinitely stalled build, including a connection
-that remains active but transfers data too slowly; it cannot make a slow or
-unavailable Ubuntu mirror fast. Retry a failed build after network recovery;
-its successfully completed layers remain cached.
+HTTP/HTTPS transport timeouts and seven fetch retries. If any index still
+fails to download, APT stops before package installation. Each APT update
+and install step has a 900-second wall-clock deadline, including retries.
+If DNS or mirror access remains unavailable, retry the build after network
+recovery. Docker can reuse completed layers.
 
 The units also use `--read-only` to prevent normal writes to the container
 root filesystem. This does not make writable host mounts or Docker's storage
@@ -1009,8 +1008,35 @@ installations leave both units disabled and stopped. The bridges appear
 in Docker inventory before the tunnels are configured. The tunnel units
 install their host firewall rules and routes when started. Upgrades keep the
 existing enablement and host configuration, and restart only running
-LiteNAS-managed tunnels. Externally managed tunnels keep their existing
-deployment. Deploy All with `--no-start` also leaves running tunnels alone.
+LiteNAS-managed tunnels. The Debian installer automatically migrates the
+standalone `local/tailscale-docker:latest` and `local/cloudflared-docker:latest`
+units with matching network scripts. It reads the uplink from the standalone
+firewall rules and checks the Tailscale host address against that interface.
+Enabled standalone units start even if previously stopped. Disabled inactive
+units stay stopped. Other external services retain their existing deployment.
+Deploy All with `--no-start` leaves running tunnels alone.
+
+To manually migrate standalone Docker units installed under `/etc/systemd/system`,
+use a LAN or console session independent of both tunnels. Confirm the uplink
+and LAN address first. Run each command separately and verify connectivity
+before migrating the next tunnel.
+
+```bash
+sudo /usr/libexec/lite-nas/scripts/deploy/optional-container.sh --adopt cloudflared HOST_UPLINK
+sudo /usr/libexec/lite-nas/scripts/deploy/optional-container.sh --adopt tailscale HOST_UPLINK HOST_IPV4
+```
+
+Migration requires the standalone network scripts under
+`/var/lib/<service>-docker/scripts` and the existing token or node state.
+It stages and probes the image before stopping the old service, saves the
+units, AppArmor profile and identity in a private directory under
+`/var/backups`, and restarts a previously active tunnel. A failed cutover
+attempts to restore those files and the old service. For a stopped tunnel,
+use `--adopt --start` to start it and check readiness during migration.
+This leaves boot enablement unchanged. Tailscale migration requires
+`PORT=41641` and reuses `FLAGS` from `/etc/default/tailscaled` through
+`/etc/lite-nas/tailscale-standalone.env`. Protect the backup as
+a credential. Subsequent upgrades manage the migrated tunnels automatically.
 
 The following commands configure each tunnel for its host. On a source
 deployment, use `scripts/deploy/optional-container.sh` in place of the
@@ -1064,7 +1090,13 @@ peer UDP from source port 41641. Both agents use the host user namespace to
 match ownership of
 their bind-mounted credentials or state.
 
-Each update pulls a clean Ubuntu 26.04 base and starts a disposable installer
+The Debian build uses `docker/cloudflared/Dockerfile` and
+`docker/tailscale/Dockerfile` with the shared LiteNAS base.
+Installation, upgrades and adoption load the versioned `cloudflared-image.tar`
+and `tailscale-image.tar` archives and run the image probes locally.
+A missing archive fails deployment without starting an online build.
+
+Each explicit updater service pulls a clean Ubuntu 26.04 base and starts a disposable installer
 container. The Ubuntu base is used directly so the update works on packaged
 hosts without a separately installed LiteNAS build base. The installer uses
 the vendor's signed APT repository, and receives no live service mounts or

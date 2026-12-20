@@ -24,12 +24,30 @@ def test_lite_nas_base_bounds_apt_fetch_retries(cli_client: CLIClient) -> None:
     - Read the effective HTTP/HTTPS timeout and retry settings in the image.
 
     Expected result:
-    - APT uses 30-second transport timeouts and retries failed fetches three times.
+    - APT uses 30-second transport timeouts and retries failed fetches seven times.
     """
     cli_client.execute("docker run --rm --read-only lite-nas/lite-nas-base:1.0.0 apt-config dump")
     cli_client.assert_output_contains('Acquire::http::Timeout "30";')
     cli_client.assert_output_contains('Acquire::https::Timeout "30";')
-    cli_client.assert_output_contains('Acquire::Retries "3";')
+    cli_client.assert_output_contains('Acquire::Retries "7";')
+
+
+@pytest.mark.infra
+@pytest.mark.Docker
+def test_lite_nas_base_rejects_partial_apt_updates(cli_client: CLIClient) -> None:
+    """Test case: APT must reject incomplete repository indexes during builds.
+
+    Preparation:
+    - Build the shared LiteNAS base image.
+
+    Action:
+    - Inspect the effective APT update error policy in the image.
+
+    Expected result:
+    - Any index fetch failure after retries makes the update fail.
+    """
+    cli_client.execute("docker run --rm --read-only lite-nas/lite-nas-base:1.0.0 apt-config dump")
+    cli_client.assert_output_contains('APT::Update::Error-Mode "any";')
 
 
 @pytest.mark.infra

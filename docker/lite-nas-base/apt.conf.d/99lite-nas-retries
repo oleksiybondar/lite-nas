@@ -1,3 +1,4 @@
 Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
-Acquire::Retries "3";
+Acquire::Retries "7";
+APT::Update::Error-Mode "any";

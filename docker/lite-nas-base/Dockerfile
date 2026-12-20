@@ -10,7 +10,7 @@ ENV HOME=/tmp
 
 COPY apt.conf.d/99lite-nas-retries /etc/apt/apt.conf.d/99lite-nas-retries
 
-RUN timeout -k 10s 900s apt-get update -o Acquire::Retries=3 \
+RUN timeout -k 10s 900s apt-get update \
     && timeout -k 10s 900s apt-get install --no-install-recommends -y ca-certificates \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
