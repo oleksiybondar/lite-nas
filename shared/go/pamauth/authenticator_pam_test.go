@@ -108,3 +108,12 @@ func TestAccountErrorsOnlyRequirePasswordChangeForThePAMExpiryStatus(t *testing.
 		})
 	}
 }
+
+// TestVerificationCodePromptDoesNotUsePassword checks factor separation.
+func TestVerificationCodePromptDoesNotUsePassword(t *testing.T) {
+	conversation := newAuthenticateConversation(AuthenticateRequest{Username: "alice", Password: "password", VerificationCode: "012345"})
+	response, _ := conversation.respond(pam.PromptEchoOff, "LiteNAS verification code: ")
+	if response != "012345" {
+		t.Fatal("PAM did not receive the verification code")
+	}
+}

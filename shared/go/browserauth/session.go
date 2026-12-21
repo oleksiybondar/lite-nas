@@ -55,6 +55,7 @@ type AuthService interface {
 	Refresh(ctx context.Context, now time.Time, refreshToken string, requestContext AuthRequestContext) (Session, error)
 	Logout(ctx context.Context, now time.Time, refreshToken string, requestContext AuthRequestContext) (Session, error)
 	Me(now time.Time, accessToken string) (Session, error)
+	ManageMFA(context.Context, string, authcontract.MFAInput) (authcontract.MFAResponse, error)
 }
 
 // PasswordResult is either an issued session or the next PAM prompt.
@@ -139,6 +140,21 @@ func (s authService) BeginLogin(ctx context.Context, now time.Time, login string
 	return s.passwordResult(now, response)
 }
 
+// ManageMFA forwards a settings operation scoped to the signed-in user.
+func (s authService) ManageMFA(ctx context.Context, token string, input authcontract.MFAInput) (authcontract.MFAResponse, error) {
+	if _, err := s.Me(time.Now(), token); err != nil {
+		return authcontract.MFAResponse{}, err
+	}
+	var response authcontract.MFAResponse
+	if err := s.client.Request(ctx, authcontract.MFARPCSubject, authcontract.MFARequest{AccessToken: token, Input: input}, &response); err != nil {
+		return response, err
+	}
+	if response.Status == authcontract.StatusServiceUnavailable {
+		return response, ErrAuthServiceUnavailable
+	}
+	return response, nil
+}
+
 // BeginPasswordChange verifies the existing access token at auth-service and
 // starts PAM; the current session remains active.
 func (s authService) BeginPasswordChange(ctx context.Context, accessToken string) (PasswordResult, error) {
@@ -173,9 +189,6 @@ func (s authService) passwordResult(now time.Time, response authcontract.LoginRe
 	result := PasswordResult{Status: response.Status, Username: response.Username, Conversation: response.Conversation, Messages: response.Messages}
 	if response.Status == authcontract.StatusServiceUnavailable {
 		return result, ErrAuthServiceUnavailable
-	}
-	if response.Status == authcontract.StatusPasswordChangeRequired && response.Conversation != nil {
-		return result, nil
 	}
 	if response.Status != authcontract.StatusAuthenticated {
 		return result, nil

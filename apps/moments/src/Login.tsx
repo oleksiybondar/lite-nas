@@ -26,6 +26,7 @@ export const Login = ({ onSuccess }: { onSuccess: (me: Me) => void }): ReactElem
     navigate,
     signInError: getLabel("common.signInFailed"),
     passwordError: getLabel("common.passwordChangeFailed"),
+    otpError: getLabel("common.mfaLoginFailed"),
   });
   return (
     <MomentsLayout header={<MomentsPublicHeader />}>
@@ -61,6 +62,7 @@ type LoginFormOptions = {
   navigate: ReturnType<typeof useNavigate>;
   signInError: string;
   passwordError: string;
+  otpError: string;
 };
 
 /** Form inputs and state updates shared by the two PAM requests. */
@@ -136,7 +138,7 @@ const useLoginActions = (options: LoginActionOptions) => {
     await run(
       () => replyPasswordChange(conversation, answer),
       applyAnswerResult,
-      options.passwordError,
+      conversation.otp ? options.otpError : options.passwordError,
     );
   };
   return { onSubmit, onAnswer };
@@ -165,7 +167,9 @@ const applyAnswerResult = async (result: AuthFlow, options: LoginActionOptions):
   if (!result.authenticated) {
     options.setConversation(null);
     options.setError(
-      result.messages?.map((message) => message.text).join(" ") || options.passwordError,
+      options.conversation?.otp
+        ? options.otpError
+        : result.messages?.map((message) => message.text).join(" ") || options.passwordError,
     );
     return;
   }

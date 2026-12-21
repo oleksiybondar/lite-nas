@@ -535,3 +535,8 @@ func TestMomentsRunFailsBeforeListenerOnInvalidCertificate(t *testing.T) {
 		})
 	}
 }
+
+// ManageMFA provides a default unused response for the test router.
+func (authStub) ManageMFA(context.Context, string, authcontract.MFAInput) (authcontract.MFAResponse, error) {
+	return authcontract.MFAResponse{}, nil
+}

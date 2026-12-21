@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -74,23 +75,28 @@ type applicationSettings struct {
 	db     *sql.DB
 	client messaging.Client
 	// modelClient reaches the model workers over the auxiliary NATS connection.
-	modelClient messaging.Client
-	verifier    authtoken.Verifier
-	log         logger.Logger
-	changes     sync.Mutex
-	modes       sync.Map
-	pending     map[string]string
+	modelClient      messaging.Client
+	verifier         authtoken.Verifier
+	log              logger.Logger
+	changes          sync.Mutex
+	modes            sync.Map
+	pending          map[string]string
+	aiStartRequested atomic.Bool
 }
 
 func newApplicationSettings(ctx context.Context, db *sql.DB, client messaging.Client, verifier authtoken.Verifier, log logger.Logger) (*applicationSettings, error) {
 	settings := &applicationSettings{db: db, client: client, verifier: verifier, log: log, pending: make(map[string]string, len(auxiliarySettings))}
-	for _, setting := range auxiliarySettings {
+	for index, setting := range auxiliarySettings {
 		var value string
 		if err := db.QueryRowContext(ctx, `SELECT value FROM settings WHERE name=?`, setting.name).Scan(&value); err != nil {
 			return nil, err
 		}
 		settings.modes.Store(setting.name, value)
-		settings.pending[setting.unit] = auxiliaryServiceAction(value)
+		action := auxiliaryServiceAction(value)
+		if index < 3 {
+			action = "stop"
+		}
+		settings.pending[setting.unit] = action
 	}
 	for _, policy := range modelPolicySettings {
 		var value string
@@ -197,7 +203,10 @@ type auxiliaryMessaging struct {
 
 func (client auxiliaryMessaging) Request(ctx context.Context, subject string, request, response any) error {
 	for _, service := range auxiliarySettings {
-		if strings.HasPrefix(subject, "moments."+service.rpcModule+".rpc.") && !client.settings.local(service.name) {
+		if !strings.HasPrefix(subject, "moments."+service.rpcModule+".rpc.") {
+			continue
+		}
+		if !client.settings.local(service.name) || (service.rpcModule != "media" && !client.settings.aiStartRequested.Load()) {
 			return errAuxiliaryServiceDisabled
 		}
 	}
@@ -243,7 +252,7 @@ func (s *applicationSettings) update(ctx context.Context, request contract.Setti
 	}
 	s.changes.Lock()
 	defer s.changes.Unlock()
-	for _, service := range auxiliarySettings {
+	for index, service := range auxiliarySettings {
 		if service.name != request.Name {
 			continue
 		}
@@ -254,13 +263,86 @@ func (s *applicationSettings) update(ctx context.Context, request contract.Setti
 		}
 		s.modes.Store(item.Name, item.Value)
 		action := auxiliaryServiceAction(item.Value)
+		if index < 3 && !s.aiStartRequested.Load() {
+			action = "stop"
+		}
 		s.pending[service.unit] = action
 		if err := s.apply(ctx, service.unit, action); err != nil {
+			if index < 3 && action == "start" {
+				delete(s.pending, service.unit)
+				return item, huma.Error503ServiceUnavailable("setting saved; AI service start requires a manual retry")
+			}
 			return item, huma.Error503ServiceUnavailable("setting saved; service action will be retried")
 		}
 		return item, nil
 	}
 	return contract.Setting{}, huma.Error422UnprocessableEntity("unknown auxiliary service setting")
+}
+
+// startAIModels starts only enabled AI services and keeps the start permission in memory.
+func (s *applicationSettings) startAIModels(ctx context.Context) ([]string, error) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.aiStartRequested.Store(true)
+	started := make([]string, 0, len(auxiliarySettings[:3]))
+	var failures []error
+	for _, service := range auxiliarySettings[:3] {
+		if !s.local(service.name) {
+			continue
+		}
+		s.pending[service.unit] = "start"
+		if err := s.apply(ctx, service.unit, "start"); err != nil {
+			delete(s.pending, service.unit)
+			failures = append(failures, fmt.Errorf("start %s: %w", service.name, err))
+			continue
+		}
+		started = append(started, service.name)
+	}
+	return started, errors.Join(failures...)
+}
+
+// restartAIModel stops and starts one saved-enabled model without scheduling retries.
+func (s *applicationSettings) restartAIModel(ctx context.Context, id string) error {
+	unit := ""
+	for _, service := range auxiliarySettings[:3] {
+		if aiModelID(service.name) == id {
+			unit = service.unit
+			if !s.local(service.name) {
+				return errors.New("AI model service is disabled")
+			}
+			break
+		}
+	}
+	if unit == "" {
+		return errors.New("unknown AI model")
+	}
+
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.aiStartRequested.Store(false)
+	delete(s.pending, unit)
+	if err := s.apply(ctx, unit, "stop"); err != nil {
+		return fmt.Errorf("stop %s: %w", unit, err)
+	}
+	if err := s.apply(ctx, unit, "start"); err != nil {
+		return fmt.Errorf("start %s: %w", unit, err)
+	}
+	s.aiStartRequested.Store(true)
+	return nil
+}
+
+// aiModelID maps a saved AI setting to its public model status identifier.
+func aiModelID(setting string) string {
+	switch setting {
+	case "ai.captions":
+		return "caption"
+	case "ai.vectors":
+		return "embedding"
+	case "ai.translate":
+		return "translate"
+	default:
+		return ""
+	}
 }
 
 // updateModelPolicy persists an administrator policy before applying runtime changes.
@@ -407,6 +489,67 @@ func (s *applicationSettings) mountHTTP(api huma.API) {
 		}
 		return &settingsHTTPUpdateOutput{Body: item}, nil
 	})
+	huma.Post(api, "/api/settings/ai/start", func(ctx context.Context, input *settingsAIStartInput) (*settingsAIStartOutput, error) {
+		if err := s.authorize(ctx, accessToken(input.Authorization, input.AccessToken)); err != nil {
+			return nil, err
+		}
+		started, err := s.startAIModels(ctx)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable("AI model start failed; retry manually")
+		}
+		return &settingsAIStartOutput{Body: settingsAIStartResponse{Started: started}}, nil
+	})
+	huma.Post(api, "/api/ai-metadata/cleanup", func(ctx context.Context, input *settingsAIMetadataCleanupInput) (*settingsAIMetadataCleanupOutput, error) {
+		token := accessToken(input.Authorization, input.AccessToken)
+		if err := s.authorize(ctx, token); err != nil {
+			return nil, err
+		}
+		requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		var response contract.AIMetadataCleanupResponse
+		err := s.client.Request(
+			requestCtx,
+			contract.AIMetadataCleanupRPCSubject,
+			contract.AIMetadataCleanupRequest{AccessToken: token},
+			&response,
+		)
+		if err != nil {
+			s.log.Error("Moments AI metadata cleanup RPC failed", "error", err)
+			return nil, huma.Error503ServiceUnavailable("AI metadata cleanup failed")
+		}
+		if response.Deleted < 0 {
+			s.log.Error("Moments AI metadata cleanup returned an invalid count")
+			return nil, huma.Error500InternalServerError("AI metadata cleanup response was invalid")
+		}
+		return &settingsAIMetadataCleanupOutput{Body: response}, nil
+	})
+}
+
+// settingsAIStartInput authenticates the explicit administrator model-start action.
+type settingsAIStartInput struct {
+	GalleryAuth
+	Body struct{}
+}
+
+// settingsAIStartResponse lists the persisted-enabled AI services started by the action.
+type settingsAIStartResponse struct {
+	Started []string `json:"started"`
+}
+
+// settingsAIStartOutput returns the models started by the explicit action.
+type settingsAIStartOutput struct {
+	Body settingsAIStartResponse
+}
+
+// settingsAIMetadataCleanupInput authenticates the destructive cleanup action.
+type settingsAIMetadataCleanupInput struct {
+	GalleryAuth
+	Body struct{}
+}
+
+// settingsAIMetadataCleanupOutput reports the generated metadata rows removed.
+type settingsAIMetadataCleanupOutput struct {
+	Body contract.AIMetadataCleanupResponse
 }
 
 func (places *cityIndex) permitsModel(kind string) bool {

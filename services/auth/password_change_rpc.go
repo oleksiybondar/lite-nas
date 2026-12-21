@@ -41,11 +41,15 @@ func handlePasswordChangeReplyRPC(ctx context.Context, deps authRuntime, envelop
 // loginResponseForConversation issues a session only after PAM has completed.
 func loginResponseForConversation(deps authRuntime, event passwordEvent, flow *passwordFlow) authcontract.LoginResponse {
 	if event.prompt != nil {
+		status := authcontract.StatusPasswordChangeRequired
+		if event.prompt.OTP {
+			status = authcontract.StatusMFARequired
+		}
 		return authcontract.LoginResponse{
-			Status:            authcontract.StatusPasswordChangeRequired,
+			Status:            status,
 			Username:          flow.login.Username,
-			CanChangePassword: true,
-			Conversation:      &authcontract.PasswordConversation{ID: flow.id, Sequence: flow.sequence.Load(), Prompt: event.prompt.Text, Secret: event.prompt.Secret, ExpiresAt: flow.expiresAt, Messages: authMessagesFromPAM(event.prompt.Messages)},
+			CanChangePassword: !event.prompt.OTP,
+			Conversation:      &authcontract.PasswordConversation{ID: flow.id, Sequence: flow.sequence.Load(), Prompt: event.prompt.Text, Secret: event.prompt.Secret, OTP: event.prompt.OTP, ExpiresAt: flow.expiresAt, Messages: authMessagesFromPAM(event.prompt.Messages)},
 		}
 	}
 	result := event.result

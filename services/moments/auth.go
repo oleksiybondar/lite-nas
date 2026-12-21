@@ -159,6 +159,18 @@ func (c authController) login(ctx context.Context, input *loginInput) (*sessionO
 	return output, nil
 }
 
+// manageMFA accepts an authenticated user's own OTP settings operation.
+func (c authController) manageMFA(ctx context.Context, input *mfaInput) (*mfaOutput, error) {
+	token := accessToken(input.Authorization, input.AccessToken)
+	result, err := c.service.ManageMFA(ctx, token, authcontract.MFAInput{
+		Action: input.Body.Action, Password: input.Body.Password, Code: input.Body.Code,
+	})
+	if err != nil {
+		return nil, authError(err)
+	}
+	return &mfaOutput{CacheControl: "no-store", Body: result}, nil
+}
+
 // startPasswordChange starts a PAM change for the verified access-token user.
 func (c authController) startPasswordChange(ctx context.Context, input *passwordChangeStartInput) (*sessionOutput, error) {
 	result, err := c.service.BeginPasswordChange(ctx, accessToken(input.Authorization, input.AccessToken))

@@ -61,6 +61,17 @@ deploy.authService.requireTools() {
 	done
 }
 
+# Install the host PAM module on source deployments that lack the Debian dependency.
+deploy.authService.ensureMFADependency() {
+	local status
+	status="$(dpkg-query -W -f='${db:Status-Status}' libpam-google-authenticator 2>/dev/null)" || status=
+	if [ "$status" = installed ]; then
+		return 0
+	fi
+	log.info "Installing the Google Authenticator PAM module"
+	apt-get update && apt-get install -y libpam-google-authenticator
+}
+
 deploy.authService.ensureConfigGroup() {
 	if getent group "$LITE_NAS_AUTH_CONFIG_GROUP" >/dev/null 2>&1; then
 		return 0
@@ -129,7 +140,8 @@ deploy.authService.installStateTarget() {
 		log.error "Expected a real auth-service state directory."
 		return 1
 	fi
-	install -d -m 0700 -o root -g root /var/lib/lite-nas-auth
+	install -d -m 0700 -o root -g root /var/lib/lite-nas-auth \
+		/var/lib/lite-nas-auth/mfa /var/lib/lite-nas-auth/mfa-pending
 }
 
 # The image carries the Go process and PAM modules; the host supplies policy.
@@ -199,6 +211,11 @@ deploy.authService.installPAMService() {
 		exit 1
 	fi
 
+	local service
+	for service in litenas-mfa-enroll litenas-mfa-settings; do
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/pam.d/$service" \
+			"${LITE_NAS_AUTH_PAM_TARGET%/*}/$service" || return 1
+	done
 	install -D -m 0644 "$LITE_NAS_AUTH_PAM_TEMPLATE" "$LITE_NAS_AUTH_PAM_TARGET"
 }
 
@@ -206,7 +223,7 @@ deploy.authService.installPAMService() {
 # managed PAM profiles and installs the shared password and lockout settings.
 deploy.authService.installPAMPolicy() {
 	local profile
-	for profile in lite-nas-faillock-preauth lite-nas-faillock-authfail; do
+	for profile in lite-nas-faillock-preauth lite-nas-faillock-authfail lite-nas-google-authenticator; do
 		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/usr/share/pam-configs/$profile" \
 			"$LITE_NAS_AUTH_PAM_PROFILE_DIR/$profile"
 	done
@@ -215,13 +232,59 @@ deploy.authService.installPAMPolicy() {
 	install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/etc/security/faillock.conf" \
 		"$LITE_NAS_AUTH_SECURITY_DIR/faillock.conf"
 	install -d -o root -g root -m 0755 /var/lib/faillock
-	pam-auth-update --package --enable lite-nas-faillock-preauth lite-nas-faillock-authfail
+	pam-auth-update --package --enable lite-nas-faillock-preauth lite-nas-faillock-authfail lite-nas-google-authenticator
 	if ! grep -Fq 'pam_faillock.so preauth' /etc/pam.d/common-auth ||
 		! grep -Fq 'pam_faillock.so authfail' /etc/pam.d/common-auth ||
+		! grep -Fq 'required pam_google_authenticator.so' /etc/pam.d/common-auth ||
 		! grep -Fq 'pam_faillock.so' /etc/pam.d/common-account ||
 		! grep -Fq 'pam_pwquality.so' /etc/pam.d/common-password; then
 		log.error "PAM policy was not installed in the host common stacks"
 		exit 1
+	fi
+}
+
+# Existing password-capable SSH setups need the multi-prompt PAM protocol.
+# Preserve a keys-only server and respect an operator's explicit methods policy.
+deploy.authService.configureSSH() {
+	local should_start="$1"
+	local target=/etc/ssh/sshd_config.d/00-lite-nas-mfa.conf
+	local settings changed=0
+	if ! command -v sshd >/dev/null 2>&1 || [ ! -f /etc/ssh/sshd_config ]; then
+		return 0
+	fi
+	install -d -o root -g root -m 0755 /run/sshd || return 1
+	settings="$(sshd -T)" || return 1
+	if [ ! -e "$target" ] && grep -Fxq 'authenticationmethods publickey' <<<"$settings"; then
+		return 0
+	fi
+	if grep -Fxq 'passwordauthentication yes' <<<"$settings"; then
+		if ! grep -Fxq 'authenticationmethods any' <<<"$settings" ||
+			! grep -Fxq 'usepam yes' <<<"$settings"; then
+			log.error "SSH password authentication must use keyboard-interactive PAM for LiteNAS MFA. Review the existing SSH authentication policy."
+			return 1
+		fi
+		if [ -e "$target" ]; then
+			log.error "The existing SSH MFA drop-in is not effective."
+			return 1
+		fi
+		install -D -m 0644 "$LITE_NAS_REPO_ROOT/configs/ssh/00-lite-nas-mfa.conf" "$target" || return 1
+		changed=1
+	fi
+	if [ -f "$target" ]; then
+		if ! sshd -t || ! settings="$(sshd -T)" ||
+			! grep -Fxq 'passwordauthentication no' <<<"$settings" ||
+			! grep -Fxq 'kbdinteractiveauthentication yes' <<<"$settings" ||
+			! grep -Fxq 'usepam yes' <<<"$settings"; then
+			if [ "$changed" = 1 ]; then rm -f "$target"; fi
+			log.error "SSH MFA configuration did not pass validation."
+			return 1
+		fi
+		if [ "$should_start" = 1 ] && systemctl is-active --quiet ssh.service; then
+			if ! systemctl reload ssh.service; then
+				if [ "$changed" = 1 ]; then rm -f "$target"; fi
+				return 1
+			fi
+		fi
 	fi
 }
 
@@ -234,6 +297,7 @@ deploy.authService.deploy() {
 	local should_start="${2:-1}"
 	local image_archive="${3:-}"
 
+	deploy.authService.ensureMFADependency || return 1
 	deploy.authService.ensureConfigGroup || return 1
 	deploy.authService.ensureServiceAccount || return 1
 	deploy.authService.installConfig || return 1
@@ -241,6 +305,7 @@ deploy.authService.deploy() {
 	deploy.authService.installStateTarget || return 1
 	deploy.authService.installUnitFile || return 1
 	deploy.authService.installPAMService || return 1
+	deploy.authService.configureSSH "$should_start" || return 1
 	deploy.authService.installPAMPolicy || return 1
 	deploy.authService.installContainer "$source_binary" "$should_start" "$image_archive" || return 1
 	deploy.containerizedGoService.removeHostBinary "$LITE_NAS_AUTH_BINARY_TARGET" || return 1

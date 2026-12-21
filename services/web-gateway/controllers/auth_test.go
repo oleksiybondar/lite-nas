@@ -557,3 +557,8 @@ func TestClearCookiesSetExpiredState(t *testing.T) {
 		}
 	}
 }
+
+// ManageMFA provides a default unused response for the test router.
+func (stubAuthService) ManageMFA(context.Context, string, authcontract.MFAInput) (authcontract.MFAResponse, error) {
+	return authcontract.MFAResponse{}, nil
+}

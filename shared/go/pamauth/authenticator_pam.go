@@ -74,6 +74,12 @@ func newAuthenticateConversation(request AuthenticateRequest) *authenticateConve
 func (c *authenticateConversation) respond(style pam.Style, msg string) (string, error) {
 	switch style {
 	case pam.PromptEchoOff:
+		if isVerificationCodePrompt(msg) {
+			if c.request.VerificationCode == "" {
+				return "", pam.ErrConv
+			}
+			return c.request.VerificationCode, nil
+		}
 		return c.request.Password, nil
 	default:
 		return c.respondCommon(style, msg)

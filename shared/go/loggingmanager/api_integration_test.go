@@ -632,3 +632,13 @@ func mustGetSingleActiveEvent(t *testing.T, core *Core) model.Event {
 	}
 	return active[0]
 }
+
+// TestMFADisabledEventCannotBeNormalized preserves the one-shot security record.
+func TestMFADisabledEventCannotBeNormalized(t *testing.T) {
+	rig := newRunningCoreRig(t)
+	eventID := mustCreateEvent(t, rig, "mfa_disabled")
+	err := rig.core.SetState(dto.SetStateInput{EventID: eventID, Status: enum.StatusNormal})
+	if !errors.Is(err, errMFADisabledNormalization) {
+		t.Fatalf("normalizing MFA disabled alert returned %v", err)
+	}
+}

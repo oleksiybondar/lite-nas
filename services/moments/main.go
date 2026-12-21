@@ -287,6 +287,9 @@ func run(ctx context.Context, path string) error {
 	if err := scans.registerQueueRPC(infra.Server, infra.Client, verifier); err != nil {
 		return err
 	}
+	if err := scans.registerAIMetadataCleanupRPC(infra.Server, infra.Client, verifier); err != nil {
+		return err
+	}
 	if err := scans.resumeGrantJobs(ctx); err != nil {
 		return err
 	}
@@ -402,6 +405,7 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 	huma.Post(authRoutes, "/api/auth/refresh", controller.refresh)
 	huma.Post(authRoutes, "/api/auth/logout", controller.logout)
 	huma.Get(authRoutes, "/api/auth/me", controller.me)
+	huma.Post(authRoutes, "/api/auth/mfa", controller.manageMFA)
 	huma.Get(taggedAPI(api, "config"), "/api/config", controller.config(workingDir))
 	if store != nil {
 		mountGalleryRoutes(api, galleryController{auth: auth, store: store, files: files, scans: scans, thumbnailDir: thumbnailDir, workingDir: workingDir, users: users})
@@ -414,6 +418,7 @@ func newRouterWithScanManager(auth browserauth.AuthService, cookieDomain string,
 		modelRoutes := taggedAPI(api, "ai-models")
 		huma.Get(modelRoutes, "/api/ai-models", models.list)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/reload", models.reload)
+		huma.Post(modelRoutes, "/api/ai-models/{modelId}/restart", models.restart)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/upgrade", models.upgrade)
 		huma.Post(modelRoutes, "/api/ai-models/{modelId}/unload", models.unload)
 	}

@@ -780,3 +780,8 @@ func TestRouterServiceMetricsHistoryReturnsJSONWhenAuthenticated(t *testing.T) {
 
 	assertAuthenticatedRouteStatus(t, routerFixture(nil), http.MethodGet, "/api/service-metrics/history", nil, http.StatusOK)
 }
+
+// ManageMFA provides a default unused response for the test router.
+func (routeAuthService) ManageMFA(context.Context, string, authcontract.MFAInput) (authcontract.MFAResponse, error) {
+	return authcontract.MFAResponse{}, nil
+}

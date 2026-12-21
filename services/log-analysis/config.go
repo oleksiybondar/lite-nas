@@ -124,6 +124,7 @@ type instanceSpec struct {
 	Type          string `json:"type"`
 	Threshold     int    `json:"threshold"`
 	Window        string `json:"window"`
+	OneShot       bool   `json:"one_shot,omitempty"`
 	Cooldown      string `json:"cooldown"` // Quiet period that ends correlation of one occurrence burst.
 	Idle          string `json:"idle"`
 	KeyBy         string `json:"key_by"`
@@ -337,7 +338,7 @@ func (spec instanceSpec) pluginConfig(eventIDPrefix string) (plugins.Config, err
 	return plugins.Config{
 		ID: spec.ID, Type: spec.Type, Threshold: spec.Threshold, Window: window,
 		Cooldown: cooldown, Idle: idle, KeyBy: spec.KeyBy, MaxKeys: spec.MaxKeys,
-		EventIDPrefix: eventIDPrefix,
+		EventIDPrefix: eventIDPrefix, OneShot: spec.OneShot,
 	}, nil
 }
 

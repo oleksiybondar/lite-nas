@@ -6,6 +6,7 @@ export const passwordConversationSchema = z.object({
   sequence: z.number().int().positive(),
   prompt: z.string(),
   secret: z.boolean(),
+  otp: z.boolean().optional(),
   expires_at: z.string(),
   messages: z
     .array(z.object({ level: z.enum(["info", "warn", "error"]), text: z.string() }))
@@ -17,7 +18,13 @@ export const authFlowSchema = z.object({
   data: z.object({
     authenticated: z.boolean(),
     status: z
-      .enum(["authenticated", "password_change_required", "denied", "service_unavailable"])
+      .enum([
+        "authenticated",
+        "password_change_required",
+        "mfa_required",
+        "denied",
+        "service_unavailable",
+      ])
       .default("authenticated"),
     user: z.object({ id: z.string() }),
     redirect_to: z.string().max(2048).optional(),

@@ -1,6 +1,6 @@
 // biome-ignore-all lint/complexity/noExcessiveCognitiveComplexity: tab content and its feedback stay together in the settings screen.
 
-import { PasswordChangePanel } from "@lite-nas/authentication";
+import { MFASettingsPanel, PasswordChangePanel } from "@lite-nas/authentication";
 import { useLanguage } from "@lite-nas/language";
 import { ProfilePreferencesPanel, writeProfileAvatar } from "@lite-nas/profile";
 import { PreferencesPageHeader, PreferencesTabs } from "@lite-nas/settings";
@@ -23,7 +23,13 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 import { z } from "zod";
 import { AuxiliaryServicesSettings } from "./AuxiliaryServicesSettings";
-import { replyPasswordChange, request, startPasswordChange } from "./api";
+import {
+  momentsMFAEndpoint,
+  refreshSession,
+  replyPasswordChange,
+  request,
+  startPasswordChange,
+} from "./api";
 import { SearchCalibration } from "./SearchCalibration";
 import {
   carouselMaxPreviewsSchema,
@@ -207,6 +213,7 @@ export const Settings = ({
           {view === "security" && (
             <Stack spacing={3} data-testid="moments-security-settings">
               <Typography variant="h5">{getLabel("moments.settings.security")}</Typography>
+              <MFASettingsPanel endpoint={momentsMFAEndpoint} refreshSession={refreshSession} />
               <PasswordChangePanel onStart={startPasswordChange} onReply={replyPasswordChange} />
             </Stack>
           )}

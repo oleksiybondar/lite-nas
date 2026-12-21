@@ -35,9 +35,10 @@ type Message struct {
 // AuthenticateRequest defines the input for a PAM-backed authentication
 // attempt.
 type AuthenticateRequest struct {
-	Username string
-	Password string
-	ClientIP string
+	Username         string
+	Password         string
+	ClientIP         string
+	VerificationCode string
 }
 
 // Result captures the normalized auth outcome returned by the PAM adapter.

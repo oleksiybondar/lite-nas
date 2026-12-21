@@ -110,6 +110,10 @@ func newLogRecord(source sourceSpec, record rsyslogRecord, at time.Time) (logRec
 	normalized := logRecord{SourceID: source.ID, Format: source.Format, KernelTrusted: record.Input == "imklog", Message: record.Message, At: at}
 	switch source.Format {
 	case formatAuth:
+		switch record.Program {
+		case "sshd(pam_google_auth)", "login(pam_google_auth)", "su(pam_google_auth)", "su-l(pam_google_auth)", "litenas-auth(pam_google_auth)":
+			normalized.Message = record.Program + ": " + strings.TrimSpace(record.Message)
+		}
 		extractAuthFields(&normalized)
 	case formatKernel:
 		extractKernelFields(&normalized)

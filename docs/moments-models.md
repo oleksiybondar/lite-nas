@@ -102,10 +102,12 @@ task may load the model again immediately; this action does not pause the queue.
 
 Translation loads only the direction pairs it needs, retaining their encoders
 and decoders until the shared idle deadline. Its language detector follows the
-same lifecycle. Translation allows 96 MiB RAM
-and 1024 MiB swap (1120 MiB combined); the parent model slice allows 1280 MiB RAM
-and 6 GiB swap across workers. These are limits, not reservations; actual peak
-usage depends on the direction mix and requires validation on the target host.
+same lifecycle. Translation allows 96 MiB RAM and 1024 MiB swap (1120 MiB
+combined); the parent model slice allows 1280 MiB RAM and 512 MiB aggregate
+swap in the 4 GB profile. The parent RAM limit scales with larger profiles;
+the aggregate swap cap does not. These are limits, not reservations; actual
+peak usage depends on the direction mix and requires validation on the target
+host.
 Unloading makes model allocations reclaimable but does not empty the host's
 filesystem cache or remove the Python interpreter and imported libraries.
 
@@ -372,22 +374,28 @@ transliteration matching: `демо` finds `Demo` even if the model is unavailab
 ## Resource and storage limits
 
 The Moments API remains a systemd service. The captions container has 128 MiB
-of RAM and up to 2 GiB of swap; the host must have sufficient swap available.
+of RAM and a Docker-configured allowance of up to 2 GiB of swap.
 Translation and vectors each have 96 MiB of RAM and up to 1024 MiB of swap.
 Docker sets `--memory=96m --memory-swap=1120m`; their slices set
 `MemoryMax=97M` and `MemorySwapMax=1025M`. Captions' slice allows
 129 MiB RAM and 2049 MiB swap, one MiB above each Docker allowance.
-Its peak depends on image size. Docker launchers remain outside these
-container slices. The configured limits require target-host workload
-validation; sufficient swap alone does not guarantee model loading.
-Each model container
-has a one-CPU limit, no added capabilities, a read-only root filesystem,
-and a 128 MiB private `/tmp`. The shared Moments model lock
+The model parent slice caps aggregate RAM at 1280 MiB and swap at 512 MiB in
+the 4 GB profile, so workers cannot consume their individual Docker swap
+allowances simultaneously. It also caps aggregate CPU at 100% and uses an I/O
+weight of 10. A positive Docker OOM score adjustment makes model processes
+preferred victims under host-wide memory exhaustion. Docker launchers remain
+outside these container slices. The configured limits require target-host
+workload validation; sufficient swap alone does not guarantee model loading.
+The model workers share an aggregate one-CPU quota. Each container has no
+added capabilities, a read-only root filesystem, and a 128 MiB private `/tmp`.
+The shared Moments model lock
 serializes caption and vector inference. Model weights remain at their existing
 host paths; captions mounts them read-only, while vectors can write only inside
 its E5 model directory for validated upgrades. Caption bytes travel through
 memory and NATS, not disk. SQLite stores derived captions, vectors, job state,
-and the fixed caption source list on persistent storage.
+and the fixed caption source list on persistent storage. Model workers do not
+restart automatically after a failure; resolve the cause before starting a
+worker again.
 
 For a failed job, inspect its scan status and the Moments service journal:
 

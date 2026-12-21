@@ -1,6 +1,7 @@
 import { useLanguage } from "@lite-nas/language";
 import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
 import EjectRoundedIcon from "@mui/icons-material/EjectRounded";
+import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -16,17 +17,11 @@ import { useMomentsOperations } from "./MomentsOperationsContext";
 export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }): ReactElement => {
   const { getLabel } = useLanguage();
   const {
-    models,
     modelsLoadingFailed: loadFailed,
     actionFailed: reloadFailed,
     upgradeFailed,
-    reloading,
-    upgrading,
-    reload,
-    upgrade,
-    unloading,
     unloadFailed,
-    unload,
+    restartFailed,
   } = useMomentsOperations();
 
   return (
@@ -47,39 +42,54 @@ export const AIModelsPage = ({ isAdministrator }: { isAdministrator: boolean }):
           isAdministrator={isAdministrator}
           loadFailed={loadFailed}
           reloadFailed={reloadFailed}
+          restartFailed={restartFailed}
           upgradeFailed={upgradeFailed}
         />
         {isAdministrator && unloadFailed && (
           <Alert severity="error">{getLabel("moments.aiModels.unloadFailed")}</Alert>
         )}
-        {isAdministrator &&
-          models.map((model) => (
-            <ModelCard
-              key={model.id}
-              model={model}
-              reloading={reloading}
-              upgrading={upgrading}
-              reload={reload}
-              upgrade={upgrade}
-              unloading={unloading}
-              unload={unload}
-            />
-          ))}
+        {isAdministrator && <ModelCards />}
       </Stack>
     </Box>
   );
 };
+
+/** Renders the model cards with the current operation state. */
+function ModelCards(): ReactElement {
+  const { models, reloading, upgrading, reload, upgrade, unloading, unload, restarting, restart } =
+    useMomentsOperations();
+  return (
+    <>
+      {models.map((model) => (
+        <ModelCard
+          key={model.id}
+          model={model}
+          reloading={reloading}
+          upgrading={upgrading}
+          reload={reload}
+          upgrade={upgrade}
+          unloading={unloading}
+          unload={unload}
+          restarting={restarting}
+          restart={restart}
+        />
+      ))}
+    </>
+  );
+}
 
 /** Displays access and request errors for the administrator model page. */
 function ModelPageAlerts({
   isAdministrator,
   loadFailed,
   reloadFailed,
+  restartFailed,
   upgradeFailed,
 }: {
   isAdministrator: boolean;
   loadFailed: boolean;
   reloadFailed: boolean;
+  restartFailed: boolean;
   upgradeFailed: boolean;
 }): ReactElement | null {
   const { getLabel } = useLanguage();
@@ -89,6 +99,9 @@ function ModelPageAlerts({
     <>
       {loadFailed && <Alert severity="error">{getLabel("moments.aiModels.loadFailed")}</Alert>}
       {reloadFailed && <Alert severity="error">{getLabel("moments.aiModels.reloadFailed")}</Alert>}
+      {restartFailed && (
+        <Alert severity="error">{getLabel("moments.aiModels.restartFailed")}</Alert>
+      )}
       {upgradeFailed && (
         <Alert severity="error">{getLabel("moments.aiModels.upgradeFailed")}</Alert>
       )}
@@ -105,6 +118,8 @@ function ModelCard({
   upgrade,
   unloading,
   unload,
+  restarting,
+  restart,
 }: {
   model: ReturnType<typeof useMomentsOperations>["models"][number];
   reloading: string | null;
@@ -113,6 +128,8 @@ function ModelCard({
   upgrade: () => Promise<void>;
   unloading: string | null;
   unload: ReturnType<typeof useMomentsOperations>["unload"];
+  restarting: string | null;
+  restart: ReturnType<typeof useMomentsOperations>["restart"];
 }): ReactElement {
   const { getLabel } = useLanguage();
   return (
@@ -135,6 +152,12 @@ function ModelCard({
                 unloading === model.id ? "moments.aiModels.unloading" : "moments.aiModels.unload",
               )}
             </Button>
+            <ModelRestartButton
+              model={model}
+              restarting={restarting}
+              restart={restart}
+              busy={reloading !== null || upgrading !== null || unloading !== null}
+            />
             <ModelReloadButton
               model={model}
               reloading={reloading}
@@ -155,6 +178,37 @@ function ModelCard({
         </Stack>
       </CardContent>
     </Card>
+  );
+}
+
+/** Restarts one configured service and shows its pending state. */
+function ModelRestartButton({
+  model,
+  restarting,
+  restart,
+  busy,
+}: {
+  model: ReturnType<typeof useMomentsOperations>["models"][number];
+  restarting: string | null;
+  restart: ReturnType<typeof useMomentsOperations>["restart"];
+  busy: boolean;
+}): ReactElement {
+  const { getLabel } = useLanguage();
+  return (
+    <Button
+      data-test-class="ai-model-service-restart-button"
+      data-test-name={model.id}
+      disabled={!model.configured || restarting !== null || busy}
+      onClick={() => void restart(model.id)}
+      startIcon={<RestartAltRoundedIcon />}
+      variant="outlined"
+    >
+      {getLabel(
+        restarting === model.id
+          ? "moments.aiModels.restartingService"
+          : "moments.aiModels.restartService",
+      )}
+    </Button>
   );
 }
 
@@ -227,8 +281,7 @@ function ModelReloadButton({
 }): ReactElement | null {
   const { getLabel } = useLanguage();
   const modelId = model.id;
-  if (modelId === "translate") return null;
-  const action = model.status === "failed" ? "start" : "reload";
+  if (modelId === "translate" || model.status === "failed") return null;
   return (
     <Button
       data-test-class="ai-model-reload-button"
@@ -238,7 +291,7 @@ function ModelReloadButton({
       startIcon={<AutorenewRoundedIcon />}
       variant="outlined"
     >
-      {getLabel(`moments.aiModels.${reloading === model.id ? "reloading" : action}`)}
+      {getLabel(`moments.aiModels.${reloading === model.id ? "reloading" : "reload"}`)}
     </Button>
   );
 }

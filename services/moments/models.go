@@ -53,9 +53,24 @@ type aiModelReloadInput struct {
 	Body          struct{}
 }
 
+// aiModelRestartInput selects one enabled model worker for an explicit process restart.
+type aiModelRestartInput struct {
+	Authorization string `header:"Authorization"`
+	AccessToken   string `cookie:"lite-nas-at"`
+	ModelID       string `path:"modelId" enum:"caption,embedding,translate"`
+	Body          struct{}
+}
+
 type aiModelsOutput struct {
 	Body struct {
 		Models []aiModelStatus `json:"models"`
+	}
+}
+
+// aiModelRestartOutput acknowledges a completed manual worker restart.
+type aiModelRestartOutput struct {
+	Body struct {
+		Restarted bool `json:"restarted"`
 	}
 }
 
@@ -162,6 +177,22 @@ func (c aiModelsController) reload(ctx context.Context, input *aiModelReloadInpu
 	}
 	output := &aiModelReloadOutput{}
 	output.Body.Model = status
+	return output, nil
+}
+
+// restart manually stops and starts one saved-enabled AI service.
+func (c aiModelsController) restart(ctx context.Context, input *aiModelRestartInput) (*aiModelRestartOutput, error) {
+	if err := c.authorize(&aiModelsInput{Authorization: input.Authorization, AccessToken: input.AccessToken}); err != nil {
+		return nil, err
+	}
+	if c.places == nil || c.places.settings == nil {
+		return nil, huma.Error503ServiceUnavailable("AI service control is unavailable")
+	}
+	if err := c.places.settings.restartAIModel(ctx, input.ModelID); err != nil {
+		return nil, huma.Error503ServiceUnavailable("AI service restart failed")
+	}
+	output := &aiModelRestartOutput{}
+	output.Body.Restarted = true
 	return output, nil
 }
 

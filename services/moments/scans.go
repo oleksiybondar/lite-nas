@@ -103,8 +103,10 @@ type scanManager struct {
 	files        fileServiceClient
 	grants       subjectLookup
 	mu           sync.Mutex
+	batchMu      sync.Mutex
 	active       map[string]*activeScan
 	queue        []queuedTask
+	cleaningAI   bool
 	queueChanged chan struct{}
 	// backgroundModels tracks model kinds dispatched since their last acknowledged unload.
 	backgroundModels      map[string]bool

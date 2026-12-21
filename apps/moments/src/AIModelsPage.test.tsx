@@ -3,12 +3,13 @@ import { LanguageProvider } from "@lite-nas/language";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AIModelsPage } from "./AIModelsPage";
-import { loadAIModels, unloadAIModel } from "./api";
+import { loadAIModels, restartAIModel, unloadAIModel } from "./api";
 import { MomentsOperationsProvider } from "./MomentsOperationsContext";
 import type { AIModelStatus } from "./schemas";
 
 vi.mock("./api", () => ({
   loadAIModels: vi.fn(),
+  restartAIModel: vi.fn(),
   unloadAIModel: vi.fn(),
   reloadAIModel: vi.fn(),
   upgradeAIModel: vi.fn(),
@@ -64,6 +65,13 @@ test("IR-005: a failed manual offload is visible", async () => {
 test("IR-005: a non-administrator has no offload control", () => {
   renderModel("caption", false);
   expect(screen.queryByRole("button", { name: "Offload model" })).toBeNull();
+});
+
+test("AI model cards allow administrators to manually restart a worker service", async () => {
+  vi.mocked(restartAIModel).mockResolvedValue();
+  renderModel();
+  fireEvent.click(await screen.findByRole("button", { name: "Start / restart service" }));
+  await waitFor(() => expect(restartAIModel).toHaveBeenCalledWith("caption"));
 });
 
 test.each(["Offloading…", "Reload model"])("IR-005: unload progress disables %s", async (name) => {

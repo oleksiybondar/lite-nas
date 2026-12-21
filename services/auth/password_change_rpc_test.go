@@ -148,3 +148,11 @@ func TestPasswordConversationStartHandlesUnavailablePAM(t *testing.T) {
 		t.Fatalf("conversation accepted = %t, result = %+v", accepted, event.result)
 	}
 }
+
+// TestOTPConversationReturnsMFAStatus checks the app-facing continuation status.
+func TestOTPConversationReturnsMFAStatus(t *testing.T) {
+	response := loginResponseForConversation(authRuntime{}, passwordEvent{prompt: &pamauth.Prompt{Secret: true, OTP: true}}, &passwordFlow{})
+	if response.Status != authcontract.StatusMFARequired {
+		t.Fatalf("OTP continuation status = %q", response.Status)
+	}
+}

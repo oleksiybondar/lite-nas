@@ -21,6 +21,7 @@ import (
 type AuthService interface {
 	Login(context.Context, time.Time, string, string, services.AuthRequestContext) (services.Session, error)
 	BeginLogin(context.Context, time.Time, string, string, services.AuthRequestContext) (browserauth.PasswordResult, error)
+	ManageMFA(context.Context, string, authcontract.MFAInput) (authcontract.MFAResponse, error)
 	BeginPasswordChange(context.Context, string) (browserauth.PasswordResult, error)
 	ReplyPasswordChange(context.Context, time.Time, string, int32, string) (browserauth.PasswordResult, error)
 	Refresh(context.Context, time.Time, string, services.AuthRequestContext) (services.Session, error)
@@ -65,6 +66,18 @@ func (c AuthController) Login(
 		return nil, huma.Error401Unauthorized("invalid login or password")
 	}
 	return c.passwordOutput(now, result, browserauth.RedirectPath(input.RedirectTo)), nil
+}
+
+// ManageMFA enrolls or removes OTP for the signed-in account.
+func (c AuthController) ManageMFA(ctx context.Context, input *authdto.MFAInput) (*authdto.MFAOutput, error) {
+	token := resolveAccessToken(input.Authorization, input.AccessTokenCookie)
+	result, err := c.service.ManageMFA(ctx, token, authcontract.MFAInput{
+		Action: input.Body.Action, Password: input.Body.Password, Code: input.Body.Code,
+	})
+	if err != nil {
+		return nil, mapAuthError(err, "MFA authentication failed")
+	}
+	return &authdto.MFAOutput{CacheControl: "no-store", Body: result}, nil
 }
 
 // StartPasswordChange begins a PAM conversation for the signed-in principal.

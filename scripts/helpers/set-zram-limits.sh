@@ -59,7 +59,7 @@ for local_config in /etc/systemd/zram-generator.conf /etc/systemd/zram-generator
 		fi
 		# Earlier LiteNAS packages wrote this drop-in under /run.
 		if [ "$local_config" = /run/systemd/zram-generator.conf.d/90-litenas.conf ] &&
-			grep -Fxq 'compression-algorithm = lz4hc(level=3)' "$local_config"; then
+			grep -Eq '^compression-algorithm = lz4hc\(level=(2|3)\)$' "$local_config"; then
 			continue
 		fi
 	fi
@@ -75,7 +75,7 @@ $marker
 [zram0]
 zram-size = $ZRAM_SIZE_MIB
 zram-resident-limit = $ZRAM_RESIDENT_LIMIT_MIB
-compression-algorithm = lz4hc(level=3)
+compression-algorithm = lz4hc(level=2)
 swap-priority = 100
 EOF
 if [ "$active" = 1 ]; then
@@ -97,4 +97,4 @@ systemctl daemon-reload
 systemctl start "$swap_unit"
 
 apply_vm_settings
-echo "Activated LiteNAS zram swap: ${ZRAM_SIZE_MIB} MiB with LZ4HC level 3 and a ${ZRAM_RESIDENT_LIMIT_MIB} MiB resident limit"
+echo "Activated LiteNAS zram swap: ${ZRAM_SIZE_MIB} MiB with LZ4HC level 2 and a ${ZRAM_RESIDENT_LIMIT_MIB} MiB resident limit"

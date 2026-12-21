@@ -20,6 +20,7 @@ export const PasswordPromptForm = ({
 }): ReactElement => {
   const { getLabel } = useLanguage();
   const [answer, setAnswer] = useState("");
+  const input = promptInput(conversation, getLabel);
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     await onAnswer(answer);
@@ -27,7 +28,7 @@ export const PasswordPromptForm = ({
   };
   return (
     <Stack component="form" onSubmit={(event) => void submit(event)} spacing={2}>
-      <Typography variant="h1">{getLabel("common.passwordChange")}</Typography>
+      <Typography variant="h1">{input.title}</Typography>
       {keyMessages(conversation.messages)?.map(({ key, message }) => (
         <Typography key={key} color={message.level === "error" ? "error" : "text.primary"}>
           {message.text}
@@ -36,10 +37,12 @@ export const PasswordPromptForm = ({
       <TextField
         autoFocus
         data-testid="pam-prompt-answer"
-        label={conversation.prompt || getLabel("common.passwordPrompt")}
+        label={input.label}
+        autoComplete={input.autoComplete}
+        slotProps={{ htmlInput: { inputMode: input.inputMode } }}
         onChange={(event) => setAnswer(event.target.value)}
         required
-        type={conversation.secret ? "password" : "text"}
+        type={input.type}
         value={answer}
       />
       {error ? <Typography color="error">{error}</Typography> : null}
@@ -48,6 +51,27 @@ export const PasswordPromptForm = ({
       </Button>
     </Stack>
   );
+};
+
+/** Supplies the localized label and browser input hints for the PAM step. */
+const promptInput = (
+  conversation: PasswordConversation,
+  getLabel: ReturnType<typeof useLanguage>["getLabel"],
+) => {
+  if (conversation.otp) {
+    return {
+      title: getLabel("common.mfaTitle"),
+      label: getLabel("common.mfaCode"),
+      type: "text",
+      autoComplete: "one-time-code",
+      inputMode: "numeric" as const,
+    };
+  }
+  return {
+    title: getLabel("common.passwordChange"),
+    label: conversation.prompt || getLabel("common.passwordPrompt"),
+    type: conversation.secret ? "password" : "text",
+  };
 };
 
 /** Gives repeated PAM messages stable keys without relying on array positions. */

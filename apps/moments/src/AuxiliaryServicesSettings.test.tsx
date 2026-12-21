@@ -3,10 +3,17 @@ import { LanguageProvider } from "@lite-nas/language";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuxiliaryServicesSettings } from "./AuxiliaryServicesSettings";
-import { loadApplicationSettings, updateApplicationSetting } from "./api";
+import {
+  cleanupAIMetadata,
+  loadApplicationSettings,
+  startAIModels,
+  updateApplicationSetting,
+} from "./api";
 
 vi.mock("./api", () => ({
+  cleanupAIMetadata: vi.fn(),
   loadApplicationSettings: vi.fn(),
+  startAIModels: vi.fn(),
   updateApplicationSetting: vi.fn(),
 }));
 
@@ -70,9 +77,51 @@ test("IR-004: offload save failures are visible", async () => {
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
 
+test("AI service start failures are reported as manual rather than automatic retries", async () => {
+  vi.mocked(updateApplicationSetting).mockRejectedValue(new Error("503"));
+  vi.mocked(loadApplicationSettings).mockResolvedValue([
+    { name: "ai.captions", value: "local", description: "" },
+  ]);
+  render(
+    <LanguageProvider>
+      <AuxiliaryServicesSettings models />
+    </LanguageProvider>,
+  );
+  await waitFor(() => expect(loadApplicationSettings).toHaveBeenCalled());
+  fireEvent.click(await screen.findByRole("switch", { name: "Image captions" }));
+  expect(
+    await screen.findByText(
+      "The setting was saved, but the AI service action failed. Check its status; failed starts require a manual retry.",
+    ),
+  ).toBeTruthy();
+});
+
 test("IR-004: offloading is not shown among non-AI auxiliary services", async () => {
   await renderSettings("true", false);
   expect(screen.queryByRole("switch", { name: "Enable model offloading" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start AI models" })).toBeNull();
+});
+
+test("AI settings start enabled models through the explicit action", async () => {
+  vi.mocked(startAIModels).mockResolvedValue(["ai.captions"]);
+  await renderSettings();
+  fireEvent.click(await screen.findByRole("button", { name: "Start AI models" }));
+  await waitFor(() => expect(startAIModels).toHaveBeenCalledOnce());
+  expect(await screen.findByText("Enabled AI services have been started.")).toBeTruthy();
+});
+
+test("AI metadata cleanup requires typed confirmation and reports the removed record count", async () => {
+  vi.mocked(cleanupAIMetadata).mockResolvedValue(17);
+  await renderSettings();
+  fireEvent.click(await screen.findByRole("button", { name: "Clean AI metadata" }));
+  const confirm = await screen.findByTestId("confirm-action-submit");
+  expect((confirm as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Type yes to confirm" }), {
+    target: { value: "yes" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(cleanupAIMetadata).toHaveBeenCalledOnce());
+  expect(await screen.findByText("Removed 17 AI-generated metadata records.")).toBeTruthy();
 });
 
 test.each(["true", "false"] as const)(

@@ -63,6 +63,26 @@ for profile in 4gb 8gb 16gb; do
 	done
 done
 
+# Keep model workers from consuming unbounded CPU/swap or reloading endlessly
+# after an OOM; systemd and session resources remain prioritized separately.
+model_slice="$root/configs/etc/systemd/system/system-lite_nas_moments_models.slice"
+assert_equal "100%" "$(sed -n 's/^CPUQuota=//p' "$model_slice")" "Moments model CPU quota"
+assert_equal "512M" "$(sed -n 's/^MemorySwapMax=//p' "$model_slice")" "Moments model swap cap"
+assert_equal "10" "$(sed -n 's/^IOWeight=//p' "$model_slice")" "Moments model I/O weight"
+for profile in 4gb 8gb 16gb; do
+	assert_equal "100%" "$(sed -n 's/^CPUQuota=//p' "$root/configs/performance-profiles/$profile/systemd/system-lite_nas_moments_models.slice")" "$profile model CPU quota"
+	assert_equal "10" "$(sed -n 's/^IOWeight=//p' "$root/configs/performance-profiles/$profile/systemd/system-lite_nas_moments_models.slice")" "$profile model I/O weight"
+	assert_equal "512M" "$(sed -n 's/^MemorySwapMax=//p' "$root/configs/performance-profiles/$profile/systemd/system-lite_nas_moments_models.slice")" "$profile model swap cap"
+	for worker in captions translate vectors; do
+		unit="$root/configs/performance-profiles/$profile/systemd/lite-nas-moments-$worker.service"
+		assert_equal "no" "$(sed -n 's/^Restart=//p' "$unit")" "$profile $worker restart policy"
+		assert_equal "1" "$(grep -Fc -- '--oom-score-adj=500' "$unit")" "$profile $worker OOM priority"
+	done
+done
+assert_equal "1000" "$(sed -n 's/^CPUWeight=//p' "$root/configs/etc/systemd/system/user.slice.d/50-lite-nas-recovery.conf")" "SSH session CPU priority"
+assert_equal "128M" "$(sed -n 's/^MemoryMin=//p' "$root/configs/etc/systemd/system/user.slice.d/50-lite-nas-recovery.conf")" "SSH session memory reserve"
+assert_equal "32M" "$(sed -n 's/^MemoryMin=//p' "$root/configs/etc/systemd/system/ssh.service.d/50-lite-nas-recovery.conf")" "SSH daemon memory reserve"
+
 # Keep CLI execution completely inside a fixture tree, including root-only paths.
 fixture="$temporary/host"
 mkdir -p "$fixture"/{etc/lite-nas,etc/systemd/system,usr/libexec/lite-nas,var/lib/lite-nas,run/lock,bin}

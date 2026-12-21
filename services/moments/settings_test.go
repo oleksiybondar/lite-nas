@@ -21,8 +21,12 @@ import (
 type settingsTestClient struct {
 	messagingtest.RecordingClient
 	action       contract.AuxiliaryServiceRequest
+	actions      []contract.AuxiliaryServiceRequest
 	offloads     map[string]bool
 	offloadError error
+	cleanupCalls int
+	actionError  error
+	failAction   string
 }
 
 func (client *settingsTestClient) Request(ctx context.Context, subject string, request, response any) error {
@@ -41,10 +45,22 @@ func (client *settingsTestClient) Request(ctx context.Context, subject string, r
 		}
 		return json.Unmarshal(data, response)
 	}
+	if subject == contract.AIMetadataCleanupRPCSubject {
+		client.cleanupCalls++
+		data, err := json.Marshal(contract.AIMetadataCleanupResponse{Deleted: 3})
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(data, response)
+	}
 	if subject != contract.AuxiliaryServiceRPCSubject {
 		return client.RecordingClient.Request(ctx, subject, request, response)
 	}
 	client.action = request.(contract.AuxiliaryServiceRequest)
+	client.actions = append(client.actions, client.action)
+	if client.actionError != nil && (client.failAction == "" || client.action.Action == client.failAction) {
+		return client.actionError
+	}
 	response.(*services.ActionResponse).Completed = true
 	return nil
 }
@@ -58,7 +74,7 @@ func mustSettingsRouter(t *testing.T, roles []string) (http.Handler, *applicatio
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := authStub{session: browserauth.Session{UserID: "alice"}}
+	auth := authStub{session: browserauth.Session{UserID: "alice", Roles: roles}}
 	scans := newScanManager(store, auth, fileServiceClient{}, &cityIndex{settings: settings})
 	return newRouterWithScanManager(auth, "", store, fileServiceClient{}, "", "", nil, scans), settings, client, token
 }
@@ -294,7 +310,7 @@ func TestSettingsRPCControlsOnlySelectedModel(t *testing.T) {
 	if err := settings.registerRPC(server); err != nil {
 		t.Fatal(err)
 	}
-	for mode, action := range map[string]string{"local": "start", "disabled": "stop"} {
+	for mode, action := range map[string]string{"local": "stop", "disabled": "stop"} {
 		t.Run(mode, func(t *testing.T) {
 			payload := []byte(`{"access_token":"` + token + `","name":"ai.vectors","value":"` + mode + `"}`)
 			if _, err := server.Handlers[contract.SettingsUpdateRPCSubject](t.Context(), messaging.Envelope{Payload: payload}); err != nil {
@@ -305,6 +321,126 @@ func TestSettingsRPCControlsOnlySelectedModel(t *testing.T) {
 				t.Fatalf("action = %+v, want %+v", client.action, want)
 			}
 		})
+	}
+}
+
+func TestSettingsAIStartIsExplicitAndInMemory(t *testing.T) {
+	router, settings, client, token := mustSettingsRouter(t, []string{"admin"})
+	if _, err := settings.update(t.Context(), contract.SettingsUpdateRequest{Name: "ai.captions", Value: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if settings.aiStartRequested.Load() {
+		t.Fatal("saving an enabled AI setting unexpectedly granted the start permission")
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/settings/ai/start", strings.NewReader("{}"))
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Started []string `json:"started"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Started) != 1 || result.Started[0] != "ai.captions" {
+		t.Fatalf("started = %v, want only enabled captions", result.Started)
+	}
+	if len(client.actions) != 2 || client.actions[0].Action != "stop" || client.actions[1].Action != "start" {
+		t.Fatalf("service actions = %+v, want stop before explicit start", client.actions)
+	}
+	var value string
+	if err := settings.db.QueryRow(`SELECT value FROM settings WHERE name='ai.captions'`).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if value != "local" {
+		t.Fatalf("saved AI mode = %q, want local", value)
+	}
+	restarted, err := newApplicationSettings(t.Context(), settings.db, client, settings.verifier, logger.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.aiStartRequested.Load() {
+		t.Fatal("AI start permission persisted across service restart")
+	}
+	if restarted.pending["lite-nas-moments-captions.service"] != "stop" {
+		t.Fatal("enabled AI service was not held stopped after restart")
+	}
+}
+
+func TestSettingsManualAIModelRestartStopsThenStartsEnabledModel(t *testing.T) {
+	_, settings, client, _ := mustSettingsRouter(t, []string{"admin"})
+	if _, err := settings.update(t.Context(), contract.SettingsUpdateRequest{Name: "ai.captions", Value: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	client.actions = nil
+	if err := settings.restartAIModel(t.Context(), "caption"); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.actions) != 2 || client.actions[0].Action != "stop" || client.actions[1].Action != "start" {
+		t.Fatalf("service actions = %+v, want explicit stop then start", client.actions)
+	}
+	if !settings.aiStartRequested.Load() {
+		t.Fatal("manual service restart did not open the in-memory AI start gate")
+	}
+}
+
+func TestSettingsManualAIModelRestartFailureDoesNotRetry(t *testing.T) {
+	_, settings, client, _ := mustSettingsRouter(t, []string{"admin"})
+	if _, err := settings.update(t.Context(), contract.SettingsUpdateRequest{Name: "ai.captions", Value: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	client.actions = nil
+	client.actionError = errors.New("service manager unavailable")
+	client.failAction = "start"
+	if err := settings.restartAIModel(t.Context(), "caption"); err == nil {
+		t.Fatal("manual restart unexpectedly succeeded")
+	}
+	if len(client.actions) != 2 || client.actions[0].Action != "stop" || client.actions[1].Action != "start" {
+		t.Fatalf("service actions = %+v, want explicit stop then failed start", client.actions)
+	}
+	if settings.aiStartRequested.Load() {
+		t.Fatal("failed manual restart left AI calls enabled")
+	}
+	if _, exists := settings.pending["lite-nas-moments-captions.service"]; exists {
+		t.Fatal("failed manual restart was retained for automatic retry")
+	}
+}
+
+func TestSettingsExplicitAIStartFailureDoesNotRetryAutomatically(t *testing.T) {
+	_, settings, client, _ := mustSettingsRouter(t, []string{"admin"})
+	if _, err := settings.update(t.Context(), contract.SettingsUpdateRequest{Name: "ai.captions", Value: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	client.actionError = errors.New("service manager unavailable")
+	client.failAction = "start"
+	if _, err := settings.startAIModels(t.Context()); err == nil {
+		t.Fatal("explicit AI start unexpectedly succeeded")
+	}
+	if _, exists := settings.pending["lite-nas-moments-captions.service"]; exists {
+		t.Fatal("failed explicit AI start was retained for automatic retry")
+	}
+}
+
+func TestAIModelRestartHTTPStartsEnabledServiceManually(t *testing.T) {
+	router, settings, client, token := mustSettingsRouter(t, []string{"admin"})
+	if _, err := settings.update(t.Context(), contract.SettingsUpdateRequest{Name: "ai.captions", Value: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	client.actions = nil
+	request := httptest.NewRequest(http.MethodPost, "/api/ai-models/caption/restart", strings.NewReader("{}"))
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if len(client.actions) != 2 || client.actions[0].Action != "stop" || client.actions[1].Action != "start" {
+		t.Fatalf("service actions = %+v, want explicit stop then start", client.actions)
 	}
 }
 

@@ -28,6 +28,27 @@ The auth service does not own:
 - reverse proxy concerns
 - general domain authorization decisions for unrelated services
 
+## Multi-factor Authentication
+
+Users can open **Security** in Admin Panel or Moments to enroll a
+time-based Google Authenticator account. Setup requires the current Unix
+password and a verification code. Disabling MFA requires both factors
+and creates a security error alert that can be acknowledged but cannot
+be normalized.
+
+The PAM policy requires a verification code for enrolled accounts on
+password-authenticated console, SSH, and LiteNAS sign-ins. It also applies
+when `sudo` authenticates a password. SSH keys, cached sudo credentials,
+and existing `NOPASSWD` rules remain available. On a standard Ubuntu host
+that allows SSH password sign-in, deployment switches that sign-in to
+keyboard-interactive PAM so OpenSSH can ask for both factors.
+
+The host and auth container share root-owned enrollment records under
+`/var/lib/lite-nas-auth/mfa`. These records contain authenticator keys.
+The auth container sends PAM diagnostics to the host through the
+`/dev/log` socket so Log Analysis can report denied web OTP verifications
+alongside console and SSH failures.
+
 ## Deployment Context
 
 The expected deployment model is:

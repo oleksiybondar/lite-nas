@@ -27,7 +27,9 @@ export const LoginPage = (): ReactElement => {
       passwordConversation: passwordConversation ?? null,
       destination,
       onAuthenticated: (returned) => {
-        void navigate(authDestination(returned ?? destination), { replace: true });
+        void navigate(authDestination(returned ?? destination), {
+          replace: true,
+        });
       },
     });
 
@@ -87,51 +89,64 @@ const useLoginForm = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
-  const reply =
-    replyPasswordChange ?? (() => Promise.reject(new Error("Password change unavailable.")));
+  const run = loginRequestRunner(setError, setIsSubmitting);
 
-  const onSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const onSubmit = (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    setError(null);
-    setIsSubmitting(true);
-
-    try {
-      const response = await login(username, password, destination);
-      await handleLoginFormResponse(
-        response,
-        onAuthenticated,
-        setError,
-        getLabel("admin.loginFailed"),
-      );
-    } catch {
-      setError(getLabel("admin.loginFailed"));
-    } finally {
-      setIsSubmitting(false);
-    }
+    return run(
+      async () =>
+        handleLoginFormResponse(
+          await login(username, password, destination),
+          onAuthenticated,
+          setError,
+          getLabel("admin.loginFailed"),
+        ),
+      () => setError(getLabel("admin.loginFailed")),
+    );
   };
 
   const onAnswer = async (answer: string): Promise<void> => {
-    if (!passwordConversation) return;
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const response = await reply(passwordConversation, answer);
-      await handlePasswordAnswerResponse({
-        response,
-        onAuthenticated,
-        setError,
-        destination,
-        failureMessage: getLabel("common.passwordChangeFailed"),
-      });
-    } catch {
-      setError(getLabel("common.passwordChangeFailed"));
-    } finally {
-      setIsSubmitting(false);
-    }
+    if (!passwordConversation || !replyPasswordChange) return;
+    const onError = (messages?: { text: string }[]) =>
+      setError(passwordAnswerError(messages, passwordConversation.otp, getLabel));
+    await run(
+      async () =>
+        handlePasswordAnswerResponse({
+          response: await replyPasswordChange(passwordConversation, answer),
+          onAuthenticated,
+          onError,
+          destination,
+        }),
+      onError,
+    );
   };
 
-  return { error, isSubmitting, onSubmit, onAnswer, password, setPassword, setUsername, username };
+  return {
+    error,
+    isSubmitting,
+    onSubmit,
+    onAnswer,
+    password,
+    setPassword,
+    setUsername,
+    username,
+  };
 };
+
+/** Shares submission and failure feedback across the two login steps. */
+const loginRequestRunner =
+  (setError: (message: string | null) => void, setSubmitting: (submitting: boolean) => void) =>
+  async (send: () => Promise<void>, onError: () => void): Promise<void> => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await send();
+    } catch {
+      onError();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
 /** Applies a completed login response to the form. */
 const handleLoginFormResponse = async (
@@ -152,31 +167,37 @@ const handleLoginFormResponse = async (
 const handlePasswordAnswerResponse = async ({
   response,
   onAuthenticated,
-  setError,
+  onError,
   destination,
-  failureMessage,
 }: {
   response: Response;
   onAuthenticated: (redirectTo?: string) => void;
-  setError: (message: string) => void;
+  onError: (messages?: { text: string }[]) => void;
   destination: string;
-  failureMessage: string;
 }): Promise<void> => {
   if (!response.ok) {
-    setError(failureMessage);
+    onError();
     return;
   }
   const { data } = authFlowSchema.parse(await response.clone().json());
   if (data.status === "denied") {
-    setError(passwordAnswerError(data.messages, failureMessage));
+    onError(data.messages);
     return;
   }
   if (data.authenticated && !data.conversation) onAuthenticated(data.redirect_to ?? destination);
 };
 
 /** Chooses a PAM failure message while retaining localized fallback text. */
-const passwordAnswerError = (messages: { text: string }[] | undefined, fallback: string): string =>
-  messages?.map((message) => message.text).join(" ") || fallback;
+const passwordAnswerError = (
+  messages: { text: string }[] | undefined,
+  otp: boolean | undefined,
+  getLabel: ReturnType<typeof useLanguage>["getLabel"],
+): string => {
+  if (otp) return getLabel("common.mfaLoginFailed");
+  return (
+    messages?.map((message) => message.text).join(" ") || getLabel("common.passwordChangeFailed")
+  );
+};
 
 /** Reads the echoed path while preserving login links across older gateway deployments. */
 const readLoginRedirect = async (response: Response): Promise<string | undefined> => {

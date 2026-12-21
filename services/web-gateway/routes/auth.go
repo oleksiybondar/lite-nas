@@ -29,5 +29,6 @@ func mountAuthRouter(
 	protected := huma.NewGroup(authGroup)
 	protected.UseMiddleware(middlewares.RequireAuthentication(api, authentication))
 	huma.Get(protected, "/me", controller.Me)
+	huma.Post(protected, "/mfa", controller.ManageMFA)
 	huma.Post(protected, "/password/start", controller.StartPasswordChange)
 }

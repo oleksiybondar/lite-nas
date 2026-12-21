@@ -5,6 +5,7 @@ import {
   loadAIModels,
   loadMomentsQueue,
   reloadAIModel,
+  restartAIModel,
   unloadAIModel,
   upgradeAIModel,
 } from "./api";
@@ -21,12 +22,37 @@ interface MomentsOperationsValue {
   upgradeFailed: boolean;
   unloading: string | null;
   unloadFailed: boolean;
+  restarting: string | null;
+  restartFailed: boolean;
   cleared: number | null;
   refresh: () => Promise<void>;
   reload: (id: "caption" | "embedding") => Promise<void>;
   upgrade: () => Promise<void>;
   unload: (id: AIModelStatus["id"]) => Promise<void>;
+  restart: (id: AIModelStatus["id"]) => Promise<void>;
   clearQueue: () => Promise<void>;
+}
+
+/** Owns progress and failure feedback for explicit AI worker service restarts. */
+function useModelRestart(refresh: () => Promise<void>) {
+  const [restarting, setRestarting] = useState<string | null>(null);
+  const [restartFailed, setRestartFailed] = useState(false);
+  const restart = useCallback(
+    async (id: AIModelStatus["id"]): Promise<void> => {
+      setRestarting(id);
+      setRestartFailed(false);
+      try {
+        await restartAIModel(id);
+        await refresh();
+      } catch {
+        setRestartFailed(true);
+      } finally {
+        setRestarting(null);
+      }
+    },
+    [refresh],
+  );
+  return { restarting, restartFailed, restart };
 }
 
 const emptyQueue: MomentsQueue = { items: [] };
@@ -70,7 +96,15 @@ function useOperationsActions(actions: {
   setCleared: Dispatch<SetStateAction<number | null>>;
 }): Pick<
   MomentsOperationsValue,
-  "reload" | "upgrade" | "clearQueue" | "unload" | "unloading" | "unloadFailed"
+  | "reload"
+  | "upgrade"
+  | "clearQueue"
+  | "unload"
+  | "unloading"
+  | "unloadFailed"
+  | "restart"
+  | "restarting"
+  | "restartFailed"
 > {
   const {
     refresh,
@@ -121,7 +155,8 @@ function useOperationsActions(actions: {
     }
   }, [refresh, setActionFailed, setCleared]);
   const modelUnload = useModelUnload(refresh);
-  return { reload, upgrade, clearQueue, ...modelUnload };
+  const modelRestart = useModelRestart(refresh);
+  return { reload, upgrade, clearQueue, ...modelUnload, ...modelRestart };
 }
 
 /** Owns explicit offload progress and feedback independently of reload and upgrade actions. */

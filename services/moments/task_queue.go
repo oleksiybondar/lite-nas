@@ -95,7 +95,7 @@ func (m *scanManager) peekQueuedTask(unavailable map[string]bool) (queuedTask, b
 	defer m.mu.Unlock()
 	for index := range m.queue {
 		task := m.queue[index]
-		if unavailable[task.job.Kind] {
+		if unavailable[task.job.Kind] || (m.cleaningAI && isModelTask(task.job.Kind)) {
 			continue
 		}
 		if _, running := m.active[task.job.GalleryID]; running {
@@ -203,10 +203,19 @@ func (m *scanManager) popQueuedTask(id string) (queuedTask, bool) {
 	defer m.mu.Unlock()
 	for index, task := range m.queue {
 		if task.job.ID == id {
+			if m.cleaningAI && isModelTask(task.job.Kind) {
+				return queuedTask{}, false
+			}
 			if _, running := m.active[task.job.GalleryID]; running {
 				return queuedTask{}, false
 			}
 			m.queue = append(m.queue[:index], m.queue[index+1:]...)
+			if isModelTask(task.job.Kind) {
+				if m.active == nil {
+					m.active = make(map[string]*activeScan)
+				}
+				m.active[task.job.GalleryID] = &activeScan{jobID: task.job.ID, kind: task.job.Kind}
+			}
 			return task, true
 		}
 	}
@@ -263,6 +272,14 @@ func (m *scanManager) signalQueue() {
 func (m *scanManager) enqueueTask(task queuedTask) (scanJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.cleaningAI && isModelTask(task.job.Kind) {
+		if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
+			m.deleteQueuedJob(task.job)
+		} else {
+			m.discardPreparedJob(task.job.ID)
+		}
+		return scanJob{}, errors.New("AI metadata cleanup is in progress")
+	}
 	if active := m.active[task.job.GalleryID]; active != nil {
 		if active.kind == task.job.Kind {
 			if task.job.Kind == "VECTOR" || task.job.Kind == "TRANSLATION" {
@@ -341,6 +358,9 @@ func (m *scanManager) executeQueuedTask(ctx context.Context, task queuedTask, re
 	m.mu.Lock()
 	if !reserved {
 		m.seats <- struct{}{}
+	}
+	if isModelTask(task.job.Kind) && m.cleaningAI {
+		cancel()
 	}
 	m.active[task.job.GalleryID] = &activeScan{jobID: task.job.ID, kind: task.job.Kind, automatic: task.auto, followVector: task.follow, cancel: cancel}
 	m.mu.Unlock()

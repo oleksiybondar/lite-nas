@@ -8,6 +8,7 @@ type PasswordConversation struct {
 	Sequence  int32     `json:"sequence"`
 	Prompt    string    `json:"prompt"`
 	Secret    bool      `json:"secret"`
+	OTP       bool      `json:"otp,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Messages  []Message `json:"messages,omitempty"`
 }

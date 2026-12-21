@@ -230,3 +230,25 @@ func TestReadableEventID(t *testing.T) {
 		t.Fatalf("unexpected event ID: %q", got)
 	}
 }
+
+// TestOneShotPluginCreatesSeparateIncidents checks that immediate actions do not merge.
+func TestOneShotPluginCreatesSeparateIncidents(t *testing.T) {
+	output := make(chan Detection, 2)
+	plugin, err := NewImmediate(Config{
+		ID: "one_shot", OneShot: true, Window: time.Minute,
+		Cooldown: time.Minute, Idle: 2 * time.Minute, KeyBy: "global", MaxKeys: 1,
+	}, output, sharedlogger.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		plugin.process(t.Context(), authObservation("alice"))
+	}
+	if len(output) != 2 {
+		t.Fatalf("one-shot alerts = %d, want 2", len(output))
+	}
+	first, second := <-output, <-output
+	if first.EventID == second.EventID {
+		t.Fatalf("separate observations reused alert %q", first.EventID)
+	}
+}

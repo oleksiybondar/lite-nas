@@ -59,7 +59,7 @@ const notifySessionExpired = (): void => {
 /** Rotates cookies once and rejects unavailable or malformed renewal responses. */
 let pendingRefresh: Promise<boolean> | null = null;
 
-const refreshSession = (): Promise<boolean> => {
+export const refreshSession = (): Promise<boolean> => {
   if (pendingRefresh) return pendingRefresh;
   pendingRefresh = (async () => {
     try {
@@ -149,6 +149,32 @@ export const loadAIModels = async () => {
   return aiModelsSchema.parse(await response.json()).models;
 };
 
+/** Starts currently enabled AI services without changing their saved settings. */
+export const startAIModels = async (): Promise<string[]> => {
+  const response = await request(momentsApiPath("/api/settings/ai/start"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI model start failed (${response.status}).`);
+  return z
+    .object({
+      started: z.array(z.enum(["ai.captions", "ai.vectors", "ai.translate"])),
+    })
+    .parse(await response.json()).started;
+};
+
+/** Removes current model-generated metadata through the administrator cleanup RPC. */
+export const cleanupAIMetadata = async (): Promise<number> => {
+  const response = await request(momentsApiPath("/api/ai-metadata/cleanup"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI metadata cleanup failed (${response.status}).`);
+  return z.object({ deleted: z.number().int().nonnegative() }).parse(await response.json()).deleted;
+};
+
 /** Requests a reload for one validated model worker identifier. */
 export const reloadAIModel = async (modelId: "caption" | "embedding") => {
   const response = await request(momentsApiPath(`/api/ai-models/${modelId}/reload`), {
@@ -158,6 +184,18 @@ export const reloadAIModel = async (modelId: "caption" | "embedding") => {
   });
   if (!response.ok) throw new Error(`AI model reload failed (${response.status}).`);
   return aiModelStatusSchema.parse((await response.json()).model);
+};
+
+/** Manually starts or restarts one enabled AI worker service. */
+export const restartAIModel = async (modelId: AIModelStatus["id"]): Promise<void> => {
+  const id = aiModelStatusSchema.shape.id.parse(modelId);
+  const response = await request(momentsApiPath(`/api/ai-models/${id}/restart`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) throw new Error(`AI service restart failed (${response.status}).`);
+  z.object({ restarted: z.literal(true) }).parse(await response.json());
 };
 
 /** Releases cached model resources without stopping the worker or changing its policies. */
@@ -245,6 +283,9 @@ export const beginLogin = async (
   if (!response.ok) throw new Error(localLabel("common.signInFailed"));
   return authFlowSchema.parse(await response.json()).data;
 };
+
+/** Auth settings endpoint under the active Moments API prefix. */
+export const momentsMFAEndpoint = momentsApiPath("/api/auth/mfa");
 
 /** Starts a password change for the current signed-in user. */
 export const startPasswordChange = async (): Promise<AuthFlow> => {

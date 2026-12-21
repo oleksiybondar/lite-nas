@@ -61,7 +61,17 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	enrollmentVerifier, err := pamauth.NewAuthenticator("litenas-mfa-enroll")
+	if err != nil {
+		return err
+	}
+	settingsVerifier, err := pamauth.NewAuthenticator("litenas-mfa-settings")
+	if err != nil {
+		return err
+	}
+
 	runtimeDeps := authRuntime{
+		MFA:               &mfaEnrollment{verify: enrollmentVerifier, reauthenticate: settingsVerifier},
 		Auth:              authModule,
 		Tokens:            tokenRuntime,
 		RefreshStore:      newRefreshStore(infra.Config.AuthTokens),
@@ -100,6 +110,7 @@ func run(ctx context.Context) error {
 }
 
 type authRuntime struct {
+	MFA               *mfaEnrollment
 	Auth              modules.Auth
 	Tokens            authTokenRuntime
 	RefreshStore      *sessions.Store
@@ -227,6 +238,9 @@ func registerRPCHandlers(server messaging.Server, runtimeDeps authRuntime) error
 }
 
 func registerUserRPCHandlers(server messaging.Server, runtimeDeps authRuntime) error {
+	if err := registerMFARPC(server, runtimeDeps); err != nil {
+		return err
+	}
 	if err := server.RegisterRPC(authcontract.LoginRPCSubject, func(ctx context.Context, envelope messaging.Envelope) (any, error) {
 		return handleLoginRPCWithContext(ctx, runtimeDeps, envelope)
 	}); err != nil {

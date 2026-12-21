@@ -11,7 +11,12 @@ upgrade)
 		systemctl stop lite-nas-service-watchdog.service
 	fi
 	;;
-remove | deconfigure | failed-upgrade)
+remove)
+	if [ -f /usr/share/pam-configs/lite-nas-google-authenticator ]; then
+		pam-auth-update --package --remove lite-nas-google-authenticator
+	fi
+	;;
+deconfigure | failed-upgrade)
 	;;
 *)
 	echo "prerm called with unsupported argument: $1" >&2

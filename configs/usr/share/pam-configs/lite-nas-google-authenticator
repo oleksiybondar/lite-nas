@@ -1,0 +1,6 @@
+Name: LiteNAS per-user verification code
+Default: no
+Priority: 1024
+Auth-Type: Additional
+Auth:
+	required pam_google_authenticator.so user=root secret=/var/lib/lite-nas-auth/mfa/${USER}/secret nullok noskewadj [authtok_prompt=LiteNAS verification code: ]

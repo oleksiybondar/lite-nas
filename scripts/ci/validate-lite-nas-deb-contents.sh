@@ -215,6 +215,8 @@ assert_cmd "zram resident limit is packaged" \
 	assert_file_contains usr/libexec/lite-nas/scripts/config/zram.env 'ZRAM_RESIDENT_LIMIT_MIB=2048'
 assert_cmd "ARC helper is executable" assert_executable usr/libexec/lite-nas/scripts/helpers/set-zfs-arc-limits.sh
 assert_cmd "zram helper is executable" assert_executable usr/libexec/lite-nas/scripts/helpers/set-zram-limits.sh
+assert_cmd "zram uses LZ4HC level 2" \
+	assert_file_contains usr/libexec/lite-nas/scripts/helpers/set-zram-limits.sh 'compression-algorithm = lz4hc(level=2)'
 
 assert_cmd "auth-service host binary omitted" assert_file_absent usr/libexec/lite-nas/auth-service
 assert_cmd "auth-service image packaged" assert_file usr/libexec/lite-nas/auth-service-image.tar

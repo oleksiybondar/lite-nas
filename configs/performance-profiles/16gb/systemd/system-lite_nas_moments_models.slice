@@ -3,6 +3,7 @@ Description=LiteNAS Moments model resource controls
 
 [Slice]
 CPUWeight=25
-CPUQuota=200%
+CPUQuota=100%
+IOWeight=10
 MemoryMax=5120M
-MemorySwapMax=6G
+MemorySwapMax=512M

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  cleanupAIMetadata,
   loadAIModels,
   loadGallerySettings,
   loadMe,
@@ -9,8 +10,10 @@ import {
   momentsApiPath,
   reloadAIModel,
   request,
+  restartAIModel,
   saveGallerySettings,
   saveSharedMode,
+  startAIModels,
   unloadAIModel,
   updateApplicationSetting,
 } from "./api";
@@ -144,6 +147,45 @@ test("caption reload uses the current model API identifier", async () => {
   await reloadAIModel("caption");
   expect(fetchMock.mock.calls[0][0]).toBe("/api/ai-models/caption/reload");
 });
+
+test("AI model start action returns enabled services without saving settings", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ started: ["ai.captions"] }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(startAIModels()).resolves.toEqual(["ai.captions"]);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/settings/ai/start",
+    expect.objectContaining({ method: "POST", body: "{}" }),
+  );
+});
+
+test("AI metadata cleanup uses the authenticated route and validates its count", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ deleted: 17 }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(cleanupAIMetadata()).resolves.toBe(17);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/ai-metadata/cleanup",
+    expect.objectContaining({ method: "POST", body: "{}" }),
+  );
+});
+
+test.each(["caption", "embedding", "translate"] as const)(
+  "AI service restart sends the validated %s model identifier",
+  async (id) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ restarted: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(restartAIModel(id)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/ai-models/${id}/restart`,
+      expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+  },
+);
 
 test("Moments picker configuration accepts a clean absolute working directory", async () => {
   vi.stubGlobal(

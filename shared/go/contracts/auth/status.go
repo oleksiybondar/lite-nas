@@ -7,6 +7,7 @@ type Status string
 const (
 	StatusAuthenticated          Status = "authenticated"
 	StatusDenied                 Status = "denied"
+	StatusMFARequired            Status = "mfa_required"
 	StatusPasswordChangeRequired Status = "password_change_required"
 	StatusServiceUnavailable     Status = "service_unavailable"
 )

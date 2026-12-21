@@ -86,6 +86,12 @@ Under contention it receives a smaller share than a sibling with the default
 weight of 100. I/O weighting depends on the storage stack. Scans may take
 longer on a busy host. Their schedule, coverage and 200% CPU quota stay the same.
 
+Recovery access has higher relative CPU and I/O weights. `ssh.service` has a
+32 MiB memory minimum and a negative OOM score adjustment; `user.slice` has a
+128 MiB memory minimum for interactive sessions. These cgroup protections
+improve recovery odds under pressure but cannot guarantee access during kernel,
+hardware, network, or storage failures.
+
 ### Container memory budgets
 
 Docker `--memory` limits container RAM. Docker `--memory-swap` is the
@@ -103,9 +109,13 @@ cap. PostgreSQL remains swap-free at both boundaries. Antivirus retains its
 Docker RAM and implicit swap allowances, with a 1200 MiB slice reclaim
 threshold; its scanner and updater share one aggregate slice budget.
 The user-facing parent slice allows 512 MiB RAM and 481 MiB swap across
-its children. The model parent retains its 1280 MiB RAM and 6 GiB swap
-ceilings. Aggregate parent slices do not correspond to one Docker command
-and therefore do not use the single-container formula.
+its children. In the 4 GB profile, the model parent allows 1280 MiB RAM and
+512 MiB aggregate swap; its RAM cap scales with larger profiles, while its
+swap cap remains fixed. Model workers share a 100% CPU quota and I/O weight
+of 10. Their Docker OOM score adjustment makes them preferred victims under
+host-wide memory exhaustion. Workers do not restart automatically after
+failure. Aggregate parent slices do not correspond to one Docker command and
+therefore do not use the single-container formula.
 
 Translation and vectors each allow 96 MiB RAM and 1024 MiB swap:
 `--memory=96m --memory-swap=1120m`, with slice maxima of 97 MiB RAM
@@ -120,10 +130,10 @@ The default `4gb` profile is the Raspberry Pi 4 GB baseline. The `8gb` and
 `16gb` profiles multiply container RAM limits by two and four respectively;
 `16gb` also suits larger hosts, leaving their remaining RAM for auxiliary
 services. These are limits, not reservations or workload capacity guarantees.
-Container swap-only allowances, slice swap limits, host swap, and zram settings
-stay unchanged. Docker combined RAM-plus-swap limits are recalculated accordingly.
-Slice reclaim thresholds and aggregate RAM caps scale with the profile;
-individual slice RAM caps retain their one-MiB margin.
+Docker combined RAM-plus-swap limits are recalculated accordingly. The model
+parent's aggregate swap cap remains 512 MiB across profiles; host swap and zram
+settings are unchanged. Slice reclaim thresholds and aggregate RAM caps scale
+with the profile; individual slice RAM caps retain their one-MiB margin.
 
 Run `sudo set-lite-nas-performance-profile 8gb` to switch, or omit the profile
 to select it interactively. The command replaces installed managed service and

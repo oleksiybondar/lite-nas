@@ -28,6 +28,8 @@ vi.mock("./api", () => ({
   loadGallerySettings: vi.fn(),
   loadMe: vi.fn(),
   beginLogin: vi.fn(),
+  momentsMFAEndpoint: "/api/auth/mfa",
+  refreshSession: vi.fn(),
   logout: vi.fn(),
   startPasswordChange: vi.fn(),
   replyPasswordChange: vi.fn(),
@@ -127,6 +129,26 @@ test("successful sign in opens the authenticated Moments home", async () => {
   renderMomentsApp();
   await submitLogin();
   expect(await screen.findByTestId("moments-home")).toBeTruthy();
+});
+
+test("sign in displays the authenticator code prompt when MFA is required", async () => {
+  vi.mocked(loadMe).mockResolvedValue(null);
+  vi.mocked(beginLogin).mockResolvedValue({
+    authenticated: false,
+    status: "mfa_required",
+    user: { id: "" },
+    conversation: {
+      id: "mfa-pending",
+      sequence: 1,
+      prompt: "LiteNAS verification code:",
+      secret: true,
+      otp: true,
+      expires_at: "2026-12-21T16:00:00Z",
+    },
+  });
+  renderMomentsApp();
+  await submitLogin();
+  expect(await screen.findByRole("textbox", { name: /Verification code/ })).toBeTruthy();
 });
 
 test("an anonymous gallery link keeps its destination on the login URL", async () => {

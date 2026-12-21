@@ -64,6 +64,7 @@ type Config struct {
 	Idle          time.Duration `json:"-"`
 	KeyBy         string        `json:"key_by"`
 	MaxKeys       int           `json:"max_keys"`
+	OneShot       bool          `json:"one_shot,omitempty"`
 }
 
 type (
@@ -139,6 +140,9 @@ func New(cfg Config, output chan<- Detection, log sharedlogger.Logger) (*Plugin,
 	}
 	if len(cfg.EventIDPrefix) > 8 || !isAlphaNumeric(cfg.EventIDPrefix) {
 		return nil, errors.New("invalid event ID prefix")
+	}
+	if cfg.OneShot && cfg.Type != "immediate" {
+		return nil, errors.New("one-shot alerts require an immediate detector")
 	}
 	if cfg.Type == "immediate" {
 		cfg.Threshold = 1
@@ -349,6 +353,12 @@ func (p *Plugin) newMachine() (*fsm.Machine[state, input, instanceData, Detectio
 			return instanceData{}, nil, nil
 		},
 	}
+	if p.cfg.OneShot {
+		actions["create_once"] = func(_ context.Context, data instanceData, _ input) (instanceData, []Detection, error) {
+			data.EventID = newEventID(p.cfg.EventIDPrefix)
+			return instanceData{}, []Detection{p.detection(data, "create")}, nil
+		}
+	}
 	rows := []fsm.Row[state, input]{
 		{From: idle, On: observed, Guard: "one", To: cooldown, Action: "detect"},
 		{From: idle, On: observed, Guard: "many", To: counting, Action: "start"},
@@ -357,6 +367,9 @@ func (p *Plugin) newMachine() (*fsm.Machine[state, input, instanceData, Detectio
 		{From: counting, On: windowExpired, Guard: "window_due", To: idle, Action: "window_reset"},
 		{From: cooldown, On: observed, To: cooldown, Action: "touch"},
 		{From: cooldown, On: cooldownExpired, Guard: "cooldown_due", To: idle, Action: "cooldown_reset"},
+	}
+	if p.cfg.OneShot {
+		rows[0] = fsm.Row[state, input]{From: idle, On: observed, Guard: "one", To: idle, Action: "create_once"}
 	}
 	for _, from := range []state{idle, counting, cooldown} {
 		rows = append(rows, fsm.Row[state, input]{From: from, On: idleExpired, Guard: "idle_due", To: idle, Action: "forget"})

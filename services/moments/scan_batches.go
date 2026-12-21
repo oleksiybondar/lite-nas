@@ -376,6 +376,9 @@ func (m *scanManager) cleanupBatchGrants(ctx context.Context) error {
 
 // advanceBatch submits the next step only after its predecessor is terminal.
 func (m *scanManager) advanceBatch(ctx context.Context, id string) error {
+	m.batchMu.Lock()
+	defer m.batchMu.Unlock()
+
 	var galleryID, user, grant, expiry string
 	if err := m.store.db.QueryRowContext(ctx, `SELECT gallery_id,requested_by,COALESCE(grant_token,''),expires_at FROM scan_batches WHERE id=?`, id).Scan(&galleryID, &user, &grant, &expiry); err != nil {
 		return err

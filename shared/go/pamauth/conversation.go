@@ -2,14 +2,21 @@ package pamauth
 
 import (
 	"errors"
+	"strings"
 
 	pam "github.com/msteinert/pam/v2"
 )
+
+// isVerificationCodePrompt matches the stable prompt configured by LiteNAS PAM.
+func isVerificationCodePrompt(text string) bool {
+	return strings.TrimSpace(text) == "LiteNAS verification code:"
+}
 
 // Prompt is one request for input from the host PAM conversation.
 type Prompt struct {
 	Text     string
 	Secret   bool
+	OTP      bool
 	Messages []Message
 }
 
@@ -44,8 +51,8 @@ func RunConversation(serviceName string, request AuthenticateRequest, onDemand b
 			return "", nil
 		case pam.PromptEchoOff:
 			if !changing {
-				if onDemand {
-					answer, err := ask(Prompt{Text: text, Secret: true, Messages: messages})
+				if otp := isVerificationCodePrompt(text); onDemand || otp {
+					answer, err := ask(Prompt{Text: text, Secret: true, OTP: otp, Messages: messages})
 					messages = nil
 					return answer, err
 				}
