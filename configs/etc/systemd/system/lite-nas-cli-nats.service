@@ -9,8 +9,10 @@ AssertSecurity=apparmor
 Type=exec
 EnvironmentFile=/etc/lite-nas/nats-server.env
 RuntimeDirectory=lite-nas-cli-nats
-RuntimeDirectoryMode=0755
-ExecStartPre=/usr/bin/chown ${NATS_UID}:${NATS_GID} /run/lite-nas-cli-nats
+# systemd restores the service owner's directory mode before ExecStart.
+# Keep the ACL mask writable for NATS while the owning group stays read-only.
+RuntimeDirectoryMode=0775
+ExecStartPre=/usr/bin/setfacl -m u:${NATS_UID}:rwx,g::r-x /run/lite-nas-cli-nats
 ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-cli-nats \

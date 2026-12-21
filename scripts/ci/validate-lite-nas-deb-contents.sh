@@ -595,6 +595,12 @@ for service in cloudflared tailscale; do
 	assert_cmd "$service updater unit available for opt-in deployment" assert_file "$optional_container_root/$service/systemd/$service-update.service"
 	assert_cmd "$service updater omitted from default deployment" assert_file_absent "usr/libexec/lite-nas/configs/etc/systemd/system/$service-update.service"
 done
+assert_cmd "Cloudflare profile permits the legacy PATH-resolved executable" \
+	assert_file_contains "$optional_container_root/cloudflared/apparmor/cloudflared-docker" \
+	"/usr/bin/cloudflared rixm,"
+assert_cmd "Cloudflare profile permits the packaged executable" \
+	assert_file_contains "$optional_container_root/cloudflared/apparmor/cloudflared-docker" \
+	"/usr/local/bin/cloudflared rixm,"
 assert_cmd "service-admin kill helper packaged" assert_executable usr/libexec/lite-nas/scripts/helpers/lite-nas-kill-pid.sh
 assert_cmd "deploy configs installs service-admin kill helper" assert_file_contains usr/libexec/lite-nas/scripts/deploy-configs.sh "kill_helper_target=\"\${LITE_NAS_KILL_HELPER_TARGET:-/usr/libexec/lite-nas/lite-nas-kill-pid}\""
 assert_cmd "package deploy applies configs with NATS preservation option" assert_file_contains usr/libexec/lite-nas/scripts/deploy/lite-nas.sh "\"\$LITE_NAS_REPO_ROOT/scripts/deploy-configs.sh\" \"\${config_deploy_args[@]}\""
@@ -968,7 +974,13 @@ assert_cmd "Consolidated NATS unit packaged" assert_file "$packaged_config_root/
 assert_cmd "NATS bridge setup packaged" assert_file usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
 assert_cmd "Host CLI NATS relay packaged" assert_executable usr/libexec/lite-nas/nats-cli-relay
 assert_cmd "Host CLI NATS relay unit packaged" assert_file "$packaged_config_root/systemd/system/lite-nas-cli-nats.service"
+assert_cmd "CLI relay directory keeps a writable ACL mask" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-cli-nats.service" "RuntimeDirectoryMode=0775"
+assert_cmd "CLI relay grants socket creation to the mapped NATS user" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-cli-nats.service" \
+	"ExecStartPre=/usr/bin/setfacl -m u:\${NATS_UID}:rwx,g::r-x /run/lite-nas-cli-nats"
 assert_cmd "Host CLI NATS relay profile packaged" assert_file "$packaged_config_root/apparmor.d/lite-nas-cli-nats"
+assert_cmd "CLI relay can read the listener backlog" assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-cli-nats" "/proc/sys/net/core/somaxconn r,"
 for nats_role in operational security ai; do
 	assert_cmd "NATS $nats_role configuration packaged" assert_file "$packaged_config_root/nats-server/accounts/$nats_role.conf"
 done

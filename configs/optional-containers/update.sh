@@ -120,6 +120,33 @@ cleanup() {
 	fi
 	exit "$status"
 }
+
+cleanup_obsolete_images() {
+	local tagged_image current_id remaining_tags
+	while IFS= read -r tagged_image; do
+		[[ -n "$tagged_image" && "$tagged_image" != "$production" ]] || continue
+		if [[ -n "$(docker container ls --all --quiet --filter "ancestor=$tagged_image")" ]]; then
+			echo "Keeping $tagged_image because a container still references it." >&2
+			continue
+		fi
+		if ! docker image rm "$tagged_image" >/dev/null; then
+			echo "Could not remove obsolete image tag $tagged_image." >&2
+		fi
+	done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "$image")
+
+	[[ -n "$previous" ]] || return 0
+	current_id="$(docker image inspect --format '{{.Id}}' "$production")"
+	[[ "$previous" != "$current_id" ]] || return 0
+	docker image inspect "$previous" >/dev/null 2>&1 || return 0
+	remaining_tags="$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$previous")"
+	[[ -z "$remaining_tags" ]] || return 0
+	if [[ -n "$(docker container ls --all --quiet --filter "ancestor=$previous")" ]]; then
+		echo "Keeping untagged image $previous because a container still references it." >&2
+	elif ! docker image rm "$previous" >/dev/null; then
+		echo "Could not remove obsolete image $previous." >&2
+	fi
+}
+
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
@@ -189,6 +216,7 @@ docker tag "$candidate" "$production"
 select_image "$production"
 # Promotion stages even an unconfigured tunnel. Only a running unit is restarted.
 if ((!active)); then
+	cleanup_obsolete_images
 	exit 0
 fi
 systemctl start "$unit"
@@ -204,3 +232,4 @@ if [[ "$(docker container inspect --format '{{.Image}}' "$container_name")" != "
 fi
 
 systemctl is-active --quiet "$unit"
+cleanup_obsolete_images

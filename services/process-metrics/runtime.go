@@ -42,11 +42,8 @@ func run(ctx context.Context) error {
 	}
 
 	channels := modules.NewChannelsModule(1)
-	workerModule, err := modules.NewWorkersModule(
-		infra.Config.ProcessMetrics,
-		channels,
-		modules.SourcePaths{ProcRoot: sharedconfig.HostPath(infra.Config.ProcessMetrics.HostPrefix, procRootPath)},
-	)
+	paths := modules.SourcePaths{ProcRoot: sharedconfig.HostPath(infra.Config.ProcessMetrics.HostPrefix, procRootPath)}
+	workerModule, err := modules.NewWorkersModule(infra.Config.ProcessMetrics, channels, paths)
 	if err != nil {
 		return err
 	}

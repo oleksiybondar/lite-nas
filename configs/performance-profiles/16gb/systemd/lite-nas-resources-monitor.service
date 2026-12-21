@@ -17,8 +17,8 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-resources-monitor \
     --cgroup-parent=system-lite_nas_resources_monitor.slice \
-    --memory=44m \
-    --memory-swap=55m \
+    --memory=72m \
+    --memory-swap=90m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-operational \

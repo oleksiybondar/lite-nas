@@ -11,6 +11,7 @@ type HistoryStore struct {
 	mu        sync.RWMutex
 	snapshots []metrics.NetworkMetricsSnapshot
 	capacity  int
+	oldest    int
 	latest    metrics.NetworkMetricsSnapshot
 	hasLatest bool
 }
@@ -39,7 +40,9 @@ func (s *HistoryStore) Add(snapshot metrics.NetworkMetricsSnapshot) {
 	}
 
 	if len(s.snapshots) == s.capacity {
-		s.snapshots = append(s.snapshots[1:], snapshot)
+		// Replace the oldest entry in place so its interface data can be freed.
+		s.snapshots[s.oldest] = snapshot
+		s.oldest = (s.oldest + 1) % s.capacity
 		return
 	}
 
@@ -64,7 +67,8 @@ func (s *HistoryStore) List() []metrics.NetworkMetricsSnapshot {
 	defer s.mu.RUnlock()
 
 	result := make([]metrics.NetworkMetricsSnapshot, len(s.snapshots))
-	copy(result, s.snapshots)
+	written := copy(result, s.snapshots[s.oldest:])
+	copy(result[written:], s.snapshots[:s.oldest])
 
 	return result
 }

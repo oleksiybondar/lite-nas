@@ -102,13 +102,14 @@ func buildProcessedProcessSnapshot(
 // during CPU percentage calculation.
 func indexProcessesByPID(
 	previous *metrics.ProcessMetricsSnapshot,
-) map[int]metrics.ProcessMetric {
+) map[int]*metrics.ProcessMetric {
 	if previous == nil {
 		return nil
 	}
 
-	processesByPID := make(map[int]metrics.ProcessMetric, len(previous.Processes))
-	for _, process := range previous.Processes {
+	processesByPID := make(map[int]*metrics.ProcessMetric, len(previous.Processes))
+	for i := range previous.Processes {
+		process := &previous.Processes[i]
 		processesByPID[process.PID] = process
 	}
 
@@ -131,7 +132,7 @@ func resolveSystemDeltaTicks(
 // resolvePreviousProcess returns the matching previous process sample when the
 // PID and start time identify the same process instance.
 func resolvePreviousProcess(
-	previousProcessesByPID map[int]metrics.ProcessMetric,
+	previousProcessesByPID map[int]*metrics.ProcessMetric,
 	current metrics.ProcessMetric,
 ) *metrics.ProcessMetric {
 	if previousProcessesByPID == nil {
@@ -139,11 +140,11 @@ func resolvePreviousProcess(
 	}
 
 	previous, ok := previousProcessesByPID[current.PID]
-	if !ok || !isSameProcessInstance(previous, current) {
+	if !ok || !isSameProcessInstance(*previous, current) {
 		return nil
 	}
 
-	return &previous
+	return previous
 }
 
 // isSameProcessInstance checks whether two PID samples describe the same live

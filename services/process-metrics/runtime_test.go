@@ -193,7 +193,7 @@ func testServeSnapshotsLogsPollErrors(t *testing.T) {
 	defer cancel()
 
 	input := make(chan metrics.ProcessMetricsSnapshot)
-	pollErrors := make(chan error, 1)
+	pollErrors := make(chan error)
 	log := &metricsruntimetest.RecordingLogger{}
 	done := make(chan error, 1)
 	go func() {
@@ -207,12 +207,18 @@ func testServeSnapshotsLogsPollErrors(t *testing.T) {
 		)
 	}()
 
-	pollErrors <- errors.New("poll failed")
-	waitForRecordedErrorLog(t, log)
+	select {
+	case pollErrors <- errors.New("poll failed"):
+	case <-time.After(time.Second):
+		t.Fatal("poll error was not consumed")
+	}
 	cancel()
 
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("serveSnapshots() error = %v, want context.Canceled", err)
+	}
+	if len(log.Errors) != 1 {
+		t.Fatalf("Error logs = %d, want 1", len(log.Errors))
 	}
 }
 
@@ -292,19 +298,4 @@ func createMinimalProcRoot(t *testing.T) string {
 	}
 
 	return procRoot
-}
-
-func waitForRecordedErrorLog(t *testing.T, log *metricsruntimetest.RecordingLogger) {
-	t.Helper()
-
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if len(log.Errors) == 1 {
-			return
-		}
-
-		time.Sleep(time.Millisecond)
-	}
-
-	t.Fatalf("Error logs = %d, want 1", len(log.Errors))
 }

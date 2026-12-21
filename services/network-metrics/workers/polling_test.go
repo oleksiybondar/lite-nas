@@ -2,6 +2,7 @@ package workers
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lite-nas/shared/metrics"
@@ -178,5 +179,16 @@ func TestParseProtocolCounterGroupsSkipsNegativeValues(t *testing.T) {
 	}
 	if _, ok := tcpGroup["MaxConn"]; ok {
 		t.Fatal("Tcp.MaxConn should be omitted for negative values")
+	}
+}
+
+// Requirements: network-metrics-svc/FR-002
+func TestReadOptionalStringKeepsLongSysfsValues(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "uevent")
+	value := strings.Repeat("x", 256) + "\nDEVTYPE=vlan"
+	fstest.MustWriteFile(t, path, value+"\n", 0o750, 0o600)
+	if got := readOptionalString(path); got != value {
+		t.Fatalf("sysfs value = %q, want %q", got, value)
 	}
 }

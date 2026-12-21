@@ -290,6 +290,39 @@ restore_standalone() {
 	exit "$status"
 }
 
+retire_legacy_cloudflared_container() {
+	local old_container image state mounts
+	local -a legacy_containers=()
+	mapfile -t legacy_containers < <(
+		docker container ls --all --filter 'name=cloudflared-legacy-' --format '{{.Names}}'
+	)
+	for old_container in "${legacy_containers[@]}"; do
+		image="$(docker container inspect --format '{{.Config.Image}}' "$old_container")"
+		state="$(docker container inspect --format '{{.State.Status}}' "$old_container")"
+		mounts="$(docker container inspect --format \
+			'{{range .Mounts}}{{printf "%s|%s|%s|%t\n" .Type .Source .Destination .RW}}{{end}}' "$old_container")"
+		if [[ "$image" != cloudflare/cloudflared:latest ||
+			"$mounts" != 'bind|/etc/cloudflared/token|/etc/cloudflared/token|false' ]]; then
+			log.warn "Keeping unverified legacy Cloudflared container $old_container."
+			continue
+		fi
+		case "$state" in
+		exited | created | dead) ;;
+		*)
+			log.warn "Keeping Cloudflared container $old_container in state $state."
+			continue
+			;;
+		esac
+		docker container rm "$old_container" || return 1
+	done
+	if [[ -z "$(docker container ls --all --quiet --filter 'ancestor=cloudflare/cloudflared:latest')" ]] &&
+		docker image inspect cloudflare/cloudflared:latest >/dev/null 2>&1; then
+		if ! docker image rm cloudflare/cloudflared:latest >/dev/null; then
+			log.warn "Could not remove the unused cloudflare/cloudflared:latest image."
+		fi
+	fi
+}
+
 profile="$service-docker"
 read -r image_tag <"$bundle/image-version"
 if ((adopt)); then
@@ -348,6 +381,13 @@ if ((adopt)); then
 		expected_id="$(docker image inspect --format '{{.Id}}' "$selected_image")"
 		running_id="$(docker container inspect --format '{{.Image}}' "$container")"
 		[[ -n "$expected_id" && "$expected_id" == "$running_id" ]]
+		if [[ "$service" == cloudflared ]]; then
+			retire_legacy_cloudflared_container
+		fi
+		if [[ -d "$legacy_root" ]]; then
+			mv -- "$legacy_root" "$backup/legacy-source"
+			log.info "Moved the retired $service source tree to $backup/legacy-source."
+		fi
 	fi
 	trap - EXIT
 	exit 0
@@ -355,7 +395,7 @@ fi
 selected_image="$(sed -n 's/^SERVICE_IMAGE=//p' "$env_file")"
 case "$selected_image" in
 "lite-nas/$service:$image_tag" | "lite-nas/$service:$image_tag-updated")
-	if docker image inspect "$selected_image" >/dev/null 2>&1; then
+	if [[ -z "$archive" ]] && docker image inspect "$selected_image" >/dev/null 2>&1; then
 		if ((!no_restart)); then systemctl try-restart "$unit"; fi
 		exit 0
 	fi

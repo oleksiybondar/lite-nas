@@ -530,3 +530,38 @@ func TestParseProcessStatusExtractsPrimaryIDsAndThreads(t *testing.T) {
 		t.Fatalf("parseProcessStatus() = %#v, want %#v", sample, want)
 	}
 }
+
+// Requirements: process-metrics-svc/FR-003
+func TestUsernameLookupIsSharedOnlyWithinOnePoll(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	alpha, beta := alphaProcessFixture(), workerBetaFixture()
+	beta.uid = alpha.uid
+	writePollingFixtureProcesses(t, root, []processFixture{alpha, beta})
+	worker := NewPollingWorker(root, nil, nil, nil)
+	calls := 0
+	worker.lookupUsernameByUID = func(string) (*user.User, error) {
+		calls++
+		if calls == 1 {
+			return nil, os.ErrNotExist
+		}
+		return &user.User{Username: "new-user"}, nil
+	}
+	names := append(mustPollUsernames(t, worker), mustPollUsernames(t, worker)...)
+	if !reflect.DeepEqual(names, []string{"", "", "new-user", "new-user"}) {
+		t.Fatalf("usernames across polls = %q", names)
+	}
+}
+
+func mustPollUsernames(t *testing.T, worker PollingWorker) []string {
+	t.Helper()
+	snapshot, err := worker.poll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(snapshot.Processes))
+	for i, process := range snapshot.Processes {
+		names[i] = process.Username
+	}
+	return names
+}

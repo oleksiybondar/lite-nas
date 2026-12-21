@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	networkstate "lite-nas/services/network-metrics/state"
 	sharedconfig "lite-nas/shared/config"
@@ -180,20 +181,23 @@ func TestServeSnapshotsProcessesPollErrorsAndSnapshots(t *testing.T) {
 	defer cancel()
 
 	input := make(chan metrics.NetworkMetricsSnapshot, 1)
-	pollErrors := make(chan error, 1)
+	pollErrors := make(chan error)
 	store := networkstate.NewHistoryStore(1)
 	client := &metricsruntimetest.RecordingClient{PublishSignal: make(chan struct{}, 1)}
 	log := &metricsruntimetest.RecordingLogger{}
 	snapshot := metrics.NetworkMetricsSnapshot{}
-
-	pollErrors <- errors.New("poll failed")
-	input <- snapshot
 
 	done := make(chan error, 1)
 	go func() {
 		done <- serveSnapshots(ctx, input, pollErrors, store, client, log)
 	}()
 
+	select {
+	case pollErrors <- errors.New("poll failed"):
+	case <-time.After(time.Second):
+		t.Fatal("poll error was not consumed")
+	}
+	input <- snapshot
 	metricsruntimetest.WaitForPublish(t, client)
 	cancel()
 

@@ -9,6 +9,7 @@ profile lite-nas-cli-nats flags=(attach_disconnected,mediate_deleted) {
   signal (receive) set=(term,kill) peer=runc,
 
   /usr/libexec/lite-nas/nats-cli-relay mr,
+  /proc/sys/net/core/somaxconn r,
   /run/lite-nas-cli-nats/ rw,
   /run/lite-nas-cli-nats/broker.sock rw,
 

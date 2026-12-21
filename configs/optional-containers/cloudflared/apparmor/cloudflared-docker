@@ -28,6 +28,8 @@ profile cloudflared-docker flags=(attach_disconnected,mediate_deleted) {
     /usr/lib/** mr,
 
     # Approved executables
+    # The legacy image resolves its PATH entrypoint to /usr/bin.
+    /usr/bin/cloudflared rixm,
     /usr/local/bin/cloudflared rixm,
     /dev/init rixm,
 

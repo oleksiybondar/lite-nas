@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -134,6 +135,7 @@ func (w PollingWorker) collectInterfaces() ([]metrics.NetworkInterfaceSnapshot, 
 		return nil, err
 	}
 
+	// ReadDir already returns names in snapshot order.
 	entries, err := os.ReadDir(w.sysClassNetPath)
 	if err != nil {
 		return nil, fmt.Errorf("read sysfs interfaces: %w", err)
@@ -153,10 +155,6 @@ func (w PollingWorker) collectInterfaces() ([]metrics.NetworkInterfaceSnapshot, 
 		)
 		interfaces = append(interfaces, ifaceSnapshot)
 	}
-
-	sort.Slice(interfaces, func(i int, j int) bool {
-		return interfaces[i].Name < interfaces[j].Name
-	})
 
 	return interfaces, nil
 }
@@ -221,7 +219,13 @@ func collectInterfaceSnapshot(
 	devStats procNetDevStats,
 ) metrics.NetworkInterfaceSnapshot {
 	kind := classifyInterfaceKind(ifacePath, ifaceName)
-	bus := classifyInterfaceBus(filepath.Join(ifacePath, "device"))
+	var bus *string
+	var adapter *metrics.NetworkInterfaceAdapter
+	if hasBackingDevice(ifacePath) {
+		devicePath := filepath.Join(ifacePath, "device")
+		bus = classifyInterfaceBus(devicePath)
+		adapter = collectInterfaceAdapter(devicePath)
+	}
 
 	return metrics.NetworkInterfaceSnapshot{
 		Name:       ifaceName,
@@ -235,7 +239,7 @@ func collectInterfaceSnapshot(
 		TxQueueLen: readOptionalUint(filepath.Join(ifacePath, "tx_queue_len")),
 		Kind:       kind,
 		Bus:        bus,
-		Adapter:    collectInterfaceAdapter(filepath.Join(ifacePath, "device")),
+		Adapter:    adapter,
 		Statistics: collectInterfaceStatistics(filepath.Join(ifacePath, "statistics"), devStats),
 	}
 }
@@ -1146,12 +1150,7 @@ func readOptionalUint(path string) *uint64 {
 // readOptionalUintValue reads one optional decimal file into a plain value and
 // presence flag.
 func readOptionalUintValue(path string) (uint64, bool) {
-	data, err := os.ReadFile(path) // #nosec G304 -- path is configured by the application
-	if err != nil {
-		return 0, false
-	}
-
-	value, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	value, err := strconv.ParseUint(readOptionalString(path), 10, 64)
 	if err != nil {
 		return 0, false
 	}
@@ -1170,14 +1169,35 @@ func readOptionalBool(path string) *bool {
 	return &boolValue
 }
 
-// readOptionalString reads one optional text file into a trimmed string.
+// readOptionalString avoids allocating a page per sysfs attribute. Most counters
+// fit in a few bytes, but multi-line uevent and adapter descriptions can be long.
 func readOptionalString(path string) string {
-	data, err := os.ReadFile(path) // #nosec G304 -- path is configured by the application
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return ""
 	}
+	value := readSysfsText(file)
+	if err := file.Close(); err != nil {
+		return ""
+	}
+	return value
+}
 
-	return strings.TrimSpace(string(data))
+// readSysfsText reads the common short value without a page-sized allocation.
+func readSysfsText(file *os.File) string {
+	var buf [128]byte
+	n, err := io.ReadFull(file, buf[:])
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		return strings.TrimSpace(string(buf[:n]))
+	}
+	if err != nil {
+		return ""
+	}
+	rest, err := io.ReadAll(file)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(buf[:n]) + string(rest))
 }
 
 // readOptionalNamedString reads one optional text file into a pointer string.

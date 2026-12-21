@@ -75,15 +75,9 @@ func (w PollingWorker) pollAndSend(ctx context.Context) {
 	w.sharedWorker().PollAndSend(ctx)
 }
 
-// emitError forwards one collection error when the receiver is ready.
-func (w PollingWorker) emitError(ctx context.Context, err error) {
-	w.sharedWorker().EmitError(ctx, err)
-}
-
 // poll reads procfs and composes one live process snapshot.
 func (w PollingWorker) poll() (metrics.ProcessMetricsSnapshot, error) {
-	bootTime, _ := w.readBootTime()
-	systemTotalCPUTicks, _ := w.readSystemTotalCPUTicks()
+	bootTime, systemTotalCPUTicks := w.readSystemStat()
 
 	entries, err := os.ReadDir(w.procRoot)
 	if err != nil {
@@ -91,11 +85,20 @@ func (w PollingWorker) poll() (metrics.ProcessMetricsSnapshot, error) {
 	}
 
 	processes := make([]metrics.ProcessMetric, 0, len(entries))
+	// Resolve each UID once per snapshot, including accounts absent from passwd.
+	usernames := make(map[uint32]string)
+	var statusBuffer bytes.Buffer
 	for _, entry := range entries {
-		process, ok := w.collectProcess(entry.Name(), bootTime)
+		process, ok := w.collectProcess(entry.Name(), bootTime, &statusBuffer)
 		if !ok {
 			continue
 		}
+		username, found := usernames[process.UID]
+		if !found {
+			username = w.lookupOptionalUsername(process.UID)
+			usernames[process.UID] = username
+		}
+		process.Username = username
 		processes = append(processes, process)
 	}
 
@@ -112,14 +115,14 @@ func (w PollingWorker) poll() (metrics.ProcessMetricsSnapshot, error) {
 
 // collectProcess attempts to collect one process entry and reports whether the
 // PID should be included in the snapshot.
-func (w PollingWorker) collectProcess(pidDirName string, bootTime *time.Time) (metrics.ProcessMetric, bool) {
+func (w PollingWorker) collectProcess(pidDirName string, bootTime *time.Time, statusBuffer *bytes.Buffer) (metrics.ProcessMetric, bool) {
 	pid, err := strconv.Atoi(pidDirName)
 	if err != nil || pid <= 0 {
 		return metrics.ProcessMetric{}, false
 	}
 
 	processPath := filepath.Join(w.procRoot, pidDirName)
-	statSample, statusSample, ok := readProcessSamples(processPath)
+	statSample, statusSample, ok := readProcessSamples(processPath, statusBuffer)
 	if !ok {
 		return metrics.ProcessMetric{}, false
 	}
@@ -147,20 +150,19 @@ func (w PollingWorker) collectProcess(pidDirName string, bootTime *time.Time) (m
 	process.Exe = readOptionalLink(filepath.Join(processPath, "exe"))
 	process.Cwd = readOptionalLink(filepath.Join(processPath, "cwd"))
 	process.OpenFDs = readOptionalFDCount(filepath.Join(processPath, "fd"))
-	process.Username = w.lookupOptionalUsername(process.UID)
 	process.StartTime = deriveStartTime(bootTime, statSample.StartTicks, w.clockTicksPerSecond)
 
 	return process, true
 }
 
 // readProcessSamples loads the required procfs samples for one PID.
-func readProcessSamples(processPath string) (processStatSample, processStatusSample, bool) {
+func readProcessSamples(processPath string, statusBuffer *bytes.Buffer) (processStatSample, processStatusSample, bool) {
 	statSample, err := readProcessStat(filepath.Join(processPath, "stat"))
 	if err != nil {
 		return processStatSample{}, processStatusSample{}, false
 	}
 
-	statusSample, err := readProcessStatus(filepath.Join(processPath, "status"))
+	statusSample, err := readProcessStatus(filepath.Join(processPath, "status"), statusBuffer)
 	if err != nil {
 		return processStatSample{}, processStatusSample{}, false
 	}
@@ -168,14 +170,21 @@ func readProcessSamples(processPath string) (processStatSample, processStatusSam
 	return statSample, statusSample, true
 }
 
-// readBootTime reads the kernel boot time from /proc/stat when available.
-func (w PollingWorker) readBootTime() (*time.Time, error) {
-	data, err := os.ReadFile(filepath.Join(w.procRoot, "stat")) // #nosec G304 -- proc root is runtime-owned configuration.
+// readSystemStat samples both optional fields from the same procfs read.
+// An invalid boot timestamp must not discard a valid CPU counter or vice versa.
+func (w PollingWorker) readSystemStat() (*time.Time, uint64) {
+	data, err := os.ReadFile(filepath.Join(w.procRoot, "stat"))
 	if err != nil {
-		return nil, err
+		return nil, 0
 	}
+	content := string(data)
+	boot, _ := parseBootTime(content)
+	ticks, _ := parseSystemTotalCPUTicks(content)
+	return boot, ticks
+}
 
-	for _, line := range strings.Split(string(data), "\n") {
+func parseBootTime(content string) (*time.Time, error) {
+	for line := range strings.SplitSeq(content, "\n") {
 		if !strings.HasPrefix(line, "btime ") {
 			continue
 		}
@@ -192,17 +201,6 @@ func (w PollingWorker) readBootTime() (*time.Time, error) {
 	return nil, errors.New("missing btime in /proc/stat")
 }
 
-// readSystemTotalCPUTicks reads the aggregate host CPU tick counter from the
-// first cpu line in /proc/stat.
-func (w PollingWorker) readSystemTotalCPUTicks() (uint64, error) {
-	data, err := os.ReadFile(filepath.Join(w.procRoot, "stat")) // #nosec G304 -- proc root is runtime-owned configuration.
-	if err != nil {
-		return 0, err
-	}
-
-	return parseSystemTotalCPUTicks(string(data))
-}
-
 // parseSystemTotalCPUTicks extracts the aggregate host CPU tick counter from
 // the first cpu line in /proc/stat content.
 func parseSystemTotalCPUTicks(content string) (uint64, error) {
@@ -216,7 +214,7 @@ func parseSystemTotalCPUTicks(content string) (uint64, error) {
 
 // findSystemCPULine returns the aggregate cpu line from /proc/stat content.
 func findSystemCPULine(content string) (string, error) {
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		if strings.HasPrefix(line, "cpu ") {
 			return line, nil
 		}
@@ -405,20 +403,28 @@ type processStatusSample struct {
 	Threads int
 }
 
-func readProcessStatus(path string) (processStatusSample, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- procfs file path is derived from runtime-owned proc root.
+// readProcessStatus reuses one scratch buffer across PIDs in the current poll.
+func readProcessStatus(path string, buffer *bytes.Buffer) (processStatusSample, error) {
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return processStatusSample{}, err
 	}
-
-	return parseProcessStatus(string(data))
+	buffer.Reset()
+	_, err = buffer.ReadFrom(file)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return processStatusSample{}, err
+	}
+	return parseProcessStatus(buffer.String())
 }
 
 func parseProcessStatus(data string) (processStatusSample, error) {
 	var sample processStatusSample
 	var fields processStatusFields
 
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		if err := parseProcessStatusLine(line, &sample, &fields); err != nil {
 			return processStatusSample{}, err
 		}
@@ -536,12 +542,16 @@ func readOptionalLink(path string) string {
 }
 
 func readOptionalFDCount(path string) int {
-	entries, err := os.ReadDir(path)
+	dir, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return 0
 	}
-
-	return len(entries)
+	// Counting does not require sorted DirEntry metadata.
+	names, err := dir.Readdirnames(-1)
+	if closeErr := dir.Close(); err != nil || closeErr != nil {
+		return 0
+	}
+	return len(names)
 }
 
 func deriveStartTime(bootTime *time.Time, startTicks uint64, hz uint64) *time.Time {

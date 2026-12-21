@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -56,4 +57,20 @@ func TestHistoryStoreListReturnsCopy(t *testing.T) {
 // generic test helper contract.
 func newHistoryStoreAdapter(capacity int) historytest.Store[metrics.NetworkMetricsSnapshot] {
 	return NewHistoryStore(capacity)
+}
+
+// Requirements: network-metrics-svc/FR-007, network-metrics-svc/FR-009
+func TestHistoryStoreOrdersRepeatedWraps(t *testing.T) {
+	t.Parallel()
+	store := NewHistoryStore(3)
+	for i := range 8 {
+		store.Add(metrics.NetworkMetricsSnapshot{Timestamp: time.Unix(int64(i), 0)})
+	}
+	var got []int64
+	for _, snapshot := range store.List() {
+		got = append(got, snapshot.Timestamp.Unix())
+	}
+	if !slices.Equal(got, []int64{5, 6, 7}) {
+		t.Fatalf("snapshot order = %v, want [5 6 7]", got)
+	}
 }

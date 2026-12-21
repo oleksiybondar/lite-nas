@@ -64,6 +64,7 @@ fi
 
 tag="$(packageVersion.serviceImageTag)"
 image="lite-nas/postgresql:$tag"
+previous_image_id="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)"
 if [[ "$bundle" == "$installed_bundle" ]]; then
 	docker load --input "$archive"
 else
@@ -97,4 +98,28 @@ if ((package_upgrade)); then
 	systemctl try-restart "$unit"
 else
 	printf 'Installed %s. Start it with systemctl enable --now %s after verifying the migration.\n' "$unit" "$unit"
+fi
+
+while IFS= read -r old_image; do
+	[[ -n "$old_image" && "$old_image" != "$image" ]] || continue
+	if [[ -n "$(docker container ls --all --quiet --filter "ancestor=$old_image")" ]]; then
+		log.warn "Keeping obsolete PostgreSQL image $old_image because a container still references it."
+		continue
+	fi
+	if ! docker image rm "$old_image" >/dev/null; then
+		log.warn "Could not remove obsolete PostgreSQL image tag $old_image."
+	fi
+done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' lite-nas/postgresql)
+
+if [[ -n "$previous_image_id" ]] &&
+	[[ "$previous_image_id" != "$(docker image inspect --format '{{.Id}}' "$image")" ]] &&
+	docker image inspect "$previous_image_id" >/dev/null 2>&1; then
+	remaining_tags="$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$previous_image_id")"
+	if [[ -z "$remaining_tags" ]]; then
+		if [[ -n "$(docker container ls --all --quiet --filter "ancestor=$previous_image_id")" ]]; then
+			log.warn "Keeping untagged PostgreSQL image $previous_image_id because a container still references it."
+		elif ! docker image rm "$previous_image_id" >/dev/null; then
+			log.warn "Could not remove obsolete PostgreSQL image $previous_image_id."
+		fi
+	fi
 fi

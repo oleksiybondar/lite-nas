@@ -81,6 +81,11 @@ and stderr. Docker's logging driver may also store those streams separately;
 selecting `journald` as a Docker logging driver is a distinct configuration
 choice.
 
+The integrity scanner has CPU and I/O weights of 25 across all profiles.
+Under contention it receives a smaller share than a sibling with the default
+weight of 100. I/O weighting depends on the storage stack. Scans may take
+longer on a busy host. Their schedule, coverage and 200% CPU quota stay the same.
+
 ### Container memory budgets
 
 Docker `--memory` limits container RAM. Docker `--memory-swap` is the
@@ -1033,7 +1038,11 @@ units, AppArmor profile and identity in a private directory under
 `/var/backups`, and restarts a previously active tunnel. A failed cutover
 attempts to restore those files and the old service. For a stopped tunnel,
 use `--adopt --start` to start it and check readiness during migration.
-This leaves boot enablement unchanged. Tailscale migration requires
+After a successful started migration, the old source tree is moved into that
+private backup. Cloudflare cleanup removes only stopped
+`cloudflared-legacy-*` containers using the legacy image and exact read-only
+token bind mount; the token file is retained. This leaves boot enablement
+unchanged. Tailscale migration requires
 `PORT=41641` and reuses `FLAGS` from `/etc/default/tailscaled` through
 `/etc/lite-nas/tailscale-standalone.env`. Protect the backup as
 a credential. Subsequent upgrades manage the migrated tunnels automatically.
@@ -1090,11 +1099,18 @@ peer UDP from source port 41641. Both agents use the host user namespace to
 match ownership of
 their bind-mounted credentials or state.
 
-The Debian build uses `docker/cloudflared/Dockerfile` and
-`docker/tailscale/Dockerfile` with the shared LiteNAS base.
-Installation, upgrades and adoption load the versioned `cloudflared-image.tar`
-and `tailscale-image.tar` archives and run the image probes locally.
-A missing archive fails deployment without starting an online build.
+The Debian build unconditionally creates and packages the PostgreSQL,
+Cloudflare Tunnel, and Tailscale images, including when those optional services
+are disabled. It uses `docker/postgresql/Dockerfile`,
+`docker/cloudflared/Dockerfile`, and `docker/tailscale/Dockerfile` with the
+shared LiteNAS base. Installation, upgrades and adoption load the versioned
+archives and run the image probes locally; a missing archive fails deployment
+without starting an online build. A package upgrade reloads the tunnel archive
+even when its version tag already exists, so the installed implementation is
+replaced while the existing tunnel identity and configuration remain mounted.
+After a successful promotion, obsolete LiteNAS image tags are removed only
+when no container references them. PostgreSQL's data and configuration
+mounts are retained.
 
 Each explicit updater service pulls a clean Ubuntu 26.04 base and starts a disposable installer
 container. The Ubuntu base is used directly so the update works on packaged
