@@ -145,13 +145,30 @@ func TestDockerAuditRulesSelectTheirContainer(t *testing.T) {
 }
 
 // Requirements: security-monitoring/FR-011.
-// TestMomentsAuditRuleIgnoresUnauthorizedRequests checks that unauthenticated
-// requests, including expired sessions, do not raise a Moments access alert.
-func TestMomentsAuditRuleIgnoresUnauthorizedRequests(t *testing.T) {
+// TestMomentsForbiddenAuditIsNotRouted checks the broad 403 audit remains available
+// in service logs without creating an alert for routine authorization denials.
+func TestMomentsForbiddenAuditIsNotRouted(t *testing.T) {
 	t.Parallel()
-	rule := mustSampleRule(t, "container_moments_security_rejection")
-	if rule.matches("<12>1 now nas lite-nas-moments 1 - - security_audit event=http_access_denied status=401") {
-		t.Fatal("HTTP 401 audit record matched the Moments access alert")
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	var momentsRule *ruleSpec
+	for index := range spec.Rules {
+		if spec.Rules[index].ID == "container_moments_security_rejection" {
+			momentsRule = &spec.Rules[index]
+			break
+		}
+	}
+	if momentsRule == nil {
+		t.Fatal("Moments HTTP 403 rule was not configured")
+	}
+	routes, err := buildRoutes(rulesFile{Rules: []ruleSpec{*momentsRule}}, nil)
+	if err != nil {
+		t.Fatalf("build disabled Moments rule routes: %v", err)
+	}
+	if len(routes[momentsRule.Source]) != 0 {
+		t.Fatal("routine Moments HTTP 403 events were routed to alerting")
 	}
 }
 
