@@ -185,8 +185,9 @@ assert_cmd "package includes postinst maintainer script" test -f "$package_contr
 assert_cmd "postinst invokes package runtime" grep -Fq "\"\$DEPLOY_RUNTIME_SCRIPT\" --mode \"\$mode\" \"\$@\"" "$package_control/postinst"
 
 for profile in 4gb 8gb 16gb; do
-	assert_cmd "$profile service profile is packaged" \
-		assert_file "usr/libexec/lite-nas/configs/performance-profiles/$profile/systemd/lite-nas-auth.service"
+	assert_cmd "$profile packaged Auth Service profile forwards PAM diagnostics" \
+		assert_file_contains "usr/libexec/lite-nas/configs/performance-profiles/$profile/systemd/lite-nas-auth.service" \
+		'--mount type=bind,source=/dev/log,target=/dev/log,readonly'
 	assert_cmd "$profile sensor launcher is packaged" \
 		assert_file "usr/libexec/lite-nas/configs/performance-profiles/$profile/libexec/sensor-monitor-container"
 done

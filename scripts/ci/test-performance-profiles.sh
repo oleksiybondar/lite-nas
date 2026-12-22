@@ -63,6 +63,12 @@ for profile in 4gb 8gb 16gb; do
 	done
 done
 
+# Every installed Auth Service profile must forward PAM diagnostics to the host.
+for profile in 4gb 8gb 16gb; do
+	unit="$root/configs/performance-profiles/$profile/systemd/lite-nas-auth.service"
+	assert_equal 1 "$(grep -Fc -- '--mount type=bind,source=/dev/log,target=/dev/log,readonly' "$unit")" "$profile PAM audit socket"
+done
+
 # Keep model workers from consuming unbounded CPU/swap or reloading endlessly
 # after an OOM; systemd and session resources remain prioritized separately.
 model_slice="$root/configs/etc/systemd/system/system-lite_nas_moments_models.slice"

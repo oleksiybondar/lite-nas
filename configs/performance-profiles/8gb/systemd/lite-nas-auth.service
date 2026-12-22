@@ -31,6 +31,7 @@ ExecStart=/usr/bin/docker run \
     --security-opt=apparmor=lite-nas-auth-container \
     --user=0:0 \
     --volume /etc:/etc:rw \
+    --mount type=bind,source=/dev/log,target=/dev/log,readonly \
     --volume /var/cache/cracklib:/var/cache/cracklib:ro \
     --volume /var/lib/faillock:/var/lib/faillock:rw \
     --volume /var/lib/lite-nas-auth:/var/lib/lite-nas-auth:rw \

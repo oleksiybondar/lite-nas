@@ -16,8 +16,8 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-system-metrics \
     --cgroup-parent=system-lite_nas_system_metrics.slice \
-    --memory=22m \
-    --memory-swap=33m \
+    --memory=44m \
+    --memory-swap=88m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-monitoring \
