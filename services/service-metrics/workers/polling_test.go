@@ -29,6 +29,26 @@ func TestPollingWorkerPollTreatsRemainAfterExitUnitAsActiveExited(t *testing.T) 
 	assertStringPointer(t, delta.SubState, "exited")
 }
 
+// TestPollingWorkerPollSkipsUnresolvableUnits covers unit links whose targets
+// do not exist in the collector's filesystem view.
+// Requirements: service-metrics-svc/FR-002, service-metrics-svc/FR-003
+func TestPollingWorkerPollSkipsUnresolvableUnits(t *testing.T) {
+	t.Parallel()
+
+	fixture := newPollingFixture(t)
+	fstest.MustSymlink(t, "unmounted/beta.service", filepath.Join(fixture.etcSystemd, "beta.service"))
+	fstest.MustSymlink(t, "unmounted/missing.service", filepath.Join(fixture.usrSystemd, "missing.service"))
+	worker := NewPollingWorker([]string{fixture.etcSystemd, fixture.usrSystemd}, fixture.systemSlice, nil, nil, nil)
+
+	snapshot, err := worker.poll()
+	if err != nil {
+		t.Fatalf("poll() error = %v", err)
+	}
+
+	assertServiceSnapshotCount(t, snapshot, 4)
+	assertStringPointer(t, findServiceSnapshot(t, snapshot.Services, "beta.service").Description, "Beta Service")
+}
+
 // mustPollFixtureSnapshot polls one standard fixture using the requested unit roots.
 func mustPollFixtureSnapshot(t *testing.T, roots []string) metrics.ServiceMetricsSnapshot {
 	t.Helper()

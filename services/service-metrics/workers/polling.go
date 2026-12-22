@@ -172,6 +172,9 @@ func recordUnitMetadataEntry(root string, entry fs.DirEntry, units map[string]un
 	}
 
 	metadata, err := readUnitMetadata(filepath.Join(root, name), name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -375,6 +378,9 @@ func markEnabledState(rel string, unitName string, states map[string]string) {
 // collectTopLevelEnabledState records masked top-level units before deeper enablement paths.
 func collectTopLevelEnabledState(path string, unitName string, states map[string]string) error {
 	masked, err := isMaskedUnitPath(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
