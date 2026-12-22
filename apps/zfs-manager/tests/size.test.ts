@@ -12,7 +12,7 @@ test.each([
   expect(formatZFSSize(bytes)).toBe(expected);
 });
 
-test("builds chart segments from valid ZFS usage properties", () => {
+test("uses quota-aware dataset availability from the inventory", () => {
   const item = {
     kind: "dataset" as const,
     used: "3000",
@@ -21,7 +21,7 @@ test("builds chart segments from valid ZFS usage properties", () => {
       usedbydataset: "1000",
       usedbychildren: "0",
       usedbysnapshots: "2000",
-      available: "3000",
+      available: "1800000000000",
       quota: "none",
     },
   };
@@ -31,6 +31,27 @@ test("builds chart segments from valid ZFS usage properties", () => {
     { key: "usedByChildren", bytes: 0 },
     { key: "usedBySnapshots", bytes: 2000 },
     { key: "available", bytes: 3000 },
+  ]);
+});
+
+test("uses logical volume capacity instead of pool availability", () => {
+  expect(
+    getZFSUsageSegments({
+      kind: "volume",
+      used: "10890000000",
+      available: "1810000000000",
+      referenced: "10890000000",
+      volsize: "53690000000",
+      properties: {
+        usedbydataset: "10890000000",
+        usedbychildren: "0",
+        usedbysnapshots: "0",
+        available: "1810000000000",
+      },
+    }),
+  ).toEqual([
+    { key: "used", bytes: 10890000000 },
+    { key: "available", bytes: 42800000000 },
   ]);
 });
 

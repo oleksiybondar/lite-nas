@@ -14,11 +14,15 @@ export type ZFSUsageSegment = {
   bytes: number;
 };
 
+type ZFSUsageItem = Pick<
+  ZFSItem,
+  "kind" | "used" | "available" | "referenced" | "volsize" | "properties"
+>;
+
 const usageProperties: Array<{ key: ZFSUsageKey; property: string }> = [
   { key: "usedByDataset", property: "usedbydataset" },
   { key: "usedByChildren", property: "usedbychildren" },
   { key: "usedBySnapshots", property: "usedbysnapshots" },
-  { key: "available", property: "available" },
 ];
 
 /** Parses one non-negative raw byte count or reports that it is unavailable. */
@@ -44,23 +48,44 @@ export const formatZFSSize = (value: string): string => {
   return `${Number(scaled.toFixed(2))} ${units[unitIndex]}`;
 };
 
-/** Reads pool allocation totals or dataset and volume accounting properties for the chart. */
-export const getZFSUsageSegments = (
-  item: Pick<ZFSItem, "kind" | "used" | "available" | "properties">,
-): ZFSUsageSegment[] => {
-  if (item.kind === "pool") {
-    const used = parseUsageBytes(item.used);
-    const available = parseUsageBytes(item.available);
-    return used === null || available === null
-      ? []
-      : [
-          { key: "used", bytes: used },
-          { key: "available", bytes: available },
-        ];
-  }
+/** Builds allocated and free space segments for a pool. */
+const poolUsageSegments = ({ used, available }: ZFSUsageItem): ZFSUsageSegment[] => {
+  const parsedUsed = parseUsageBytes(used);
+  const parsedAvailable = parseUsageBytes(available);
+  if (parsedUsed === null || parsedAvailable === null) return [];
+  return [
+    { key: "used", bytes: parsedUsed },
+    { key: "available", bytes: parsedAvailable },
+  ];
+};
 
-  return usageProperties.flatMap(({ key, property }) => {
-    const bytes = parseUsageBytes(item.properties[property]);
+/** Builds logical used and free space segments for a volume. */
+const volumeUsageSegments = ({ referenced, volsize }: ZFSUsageItem): ZFSUsageSegment[] => {
+  const size = parseUsageBytes(volsize);
+  const referencedBytes = parseUsageBytes(referenced);
+  if (size === null || referencedBytes === null) return [];
+  const used = Math.min(referencedBytes, size);
+  return [
+    { key: "used", bytes: used },
+    { key: "available", bytes: size - used },
+  ];
+};
+
+/** Builds accounting and quota-aware availability segments for a dataset. */
+const datasetUsageSegments = ({ available, properties }: ZFSUsageItem): ZFSUsageSegment[] => {
+  const accounting = usageProperties.flatMap(({ key, property }) => {
+    const bytes = parseUsageBytes(properties[property]);
     return bytes === null ? [] : [{ key, bytes }];
   });
+  const availableBytes = parseUsageBytes(available);
+  return availableBytes === null
+    ? accounting
+    : [...accounting, { key: "available", bytes: availableBytes }];
+};
+
+/** Builds pool, quota-aware dataset, or logical-volume capacity segments for the chart. */
+export const getZFSUsageSegments = (item: ZFSUsageItem): ZFSUsageSegment[] => {
+  if (item.kind === "pool") return poolUsageSegments(item);
+  if (item.kind === "volume") return volumeUsageSegments(item);
+  return datasetUsageSegments(item);
 };
