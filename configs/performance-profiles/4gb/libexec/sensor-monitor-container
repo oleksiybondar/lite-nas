@@ -32,8 +32,8 @@ exec /usr/bin/docker run \
 	--rm \
 	--name lite-nas-sensor-monitor \
 	--cgroup-parent=system-lite_nas_sensor_monitor.slice \
-	--memory=11m \
-	--memory-swap=22m \
+	--memory=16m \
+	--memory-swap=33m \
 	--label org.lite-nas.origin=lite-nas \
 	--log-driver=none \
 	--network lite-nas-monitoring \

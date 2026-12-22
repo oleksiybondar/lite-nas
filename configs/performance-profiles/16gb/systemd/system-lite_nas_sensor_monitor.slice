@@ -3,7 +3,7 @@ Description=LiteNAS sensor-monitor container resource controls
 
 [Slice]
 CPUWeight=25
-CPUQuota=5%
-MemoryHigh=40M
-MemoryMax=45M
-MemorySwapMax=12M
+CPUQuota=50%
+MemoryHigh=60M
+MemoryMax=65M
+MemorySwapMax=18M
