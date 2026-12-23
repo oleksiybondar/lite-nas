@@ -151,35 +151,49 @@ func TestSemanticQuerySelection(t *testing.T) {
 	}
 }
 
-// TestSemanticRankingKeepsPathIdentity covers per-file result order.
-func TestSemanticRankingKeepsPathIdentity(t *testing.T) {
-	first := make([]float32, 768)
-	first[0] = 1
-	second := make([]float32, 768)
-	second[1] = 1
-	paths := rankSemanticCandidates([]semanticCandidate{
-		{path: "/a.jpg", vector: second},
-		{path: "/b.jpg", vector: first},
-	}, first)
-	if !reflect.DeepEqual(paths, []string{"/b.jpg", "/a.jpg"}) {
-		t.Fatalf("ranked paths = %v", paths)
+// TestSemanticPhotoSearchRanksAndFilters retains hybrid ordering and reports stale vectors in threshold mode.
+func TestSemanticPhotoSearchRanksAndFilters(t *testing.T) {
+	store, router := mustSearchFixture(t)
+	id := mustNamedGallery(t, router, "COLLECTION", "Photos", "")
+	mustSearchRows(t, store,
+		`INSERT INTO media_files(path,media_type) VALUES('/lexical.jpg','IMAGE'),('/semantic.jpg','IMAGE'),('/stale.jpg','IMAGE')`,
+		`INSERT INTO gallery_media(gallery_id,path,media_type) SELECT '`+id+`',path,media_type FROM media_files`,
+		`INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES('/lexical.jpg','forest','forest','test','now')`,
+	)
+	controller := galleryController{store: store, scans: &scanManager{places: &cityIndex{
+		embeddingModel: "e5", embeddingScript: "/model", embeddingWorker: &embeddingWorker{rpc: translationTestClient{}},
+	}}}
+	input := &listGalleryInput{Q: "forest"}
+	candidates, err := controller.semanticCandidates(t.Context(), "alice", input)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestSemanticRankingKeepsWordMatchesFirst covers hybrid phrase relevance.
-func TestSemanticRankingKeepsWordMatchesFirst(t *testing.T) {
-	query := make([]float32, 768)
+	query := make([]float32, 384)
 	query[0] = 1
-	strong := make([]float32, 768)
-	strong[0] = 1
-	weak := make([]float32, 768)
+	weak := make([]float32, 384)
 	weak[1] = 1
-	paths := rankSemanticCandidates([]semanticCandidate{
-		{path: "/semantic.jpg", vector: strong},
-		{path: "/lexical.jpg", vector: weak, lexical: true},
-	}, query)
-	if !reflect.DeepEqual(paths, []string{"/lexical.jpg", "/semantic.jpg"}) {
-		t.Fatalf("hybrid ranked paths = %v", paths)
+	for _, candidate := range candidates {
+		vector := query
+		if candidate.path == "/lexical.jpg" {
+			vector = weak
+		}
+		if err := store.saveScanEmbedding(t.Context(), false, candidate.path, e5Model, candidate.hash, 384, vector); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paths, err := controller.semanticPaths(t.Context(), "alice", input, &query)
+	if err != nil || !reflect.DeepEqual(paths, []string{"/lexical.jpg", "/semantic.jpg", "/stale.jpg"}) {
+		t.Fatalf("hybrid paths = %v, error = %v", paths, err)
+	}
+
+	mustSearchRows(t, store,
+		`INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES('/stale.jpg','New caption','new caption','test','now')`,
+	)
+	input.SearchMode = "semantic"
+	paths, err = controller.semanticPaths(t.Context(), "alice", input, &query)
+	if err != nil || !reflect.DeepEqual(paths, []string{"/semantic.jpg"}) || !input.semanticIncomplete {
+		t.Fatalf("semantic paths = %v, incomplete = %t, error = %v", paths, input.semanticIncomplete, err)
 	}
 }
 

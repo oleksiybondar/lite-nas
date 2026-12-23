@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -14,11 +15,12 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"modernc.org/sqlite"
 
 	"lite-nas/shared/fileaccess"
 )
@@ -33,23 +35,19 @@ func embeddingSettings(_ string) (string, int, string, string) {
 	return e5Model, 384, "query: ", "passage: "
 }
 
-// semanticCandidate holds text and a cached vector for one visible physical image.
+// semanticCandidate holds embedding source text for one visible physical image.
 type semanticCandidate struct {
 	path    string
 	text    string
 	hash    string
-	vector  []float32
-	score   float32
 	lexical bool
 }
 
-// gallerySemanticCandidate holds the metadata and cached vector for one visible gallery.
+// gallerySemanticCandidate holds the embedding source text for one visible gallery.
 type gallerySemanticCandidate struct {
 	id      string
 	text    string
 	hash    string
-	vector  []float32
-	score   float32
 	lexical bool
 }
 
@@ -79,64 +77,19 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 	if len(candidates) > 10000 {
 		return nil, errors.New("semantic search exceeds gallery limit")
 	}
-	modelID, size := plan.modelID, plan.size
-	threshold, err := c.semanticThreshold(ctx, input, model.embeddingModel)
+	sources := make([]semanticVectorSource, 0, len(candidates))
+	for _, candidate := range candidates {
+		sources = append(sources, semanticVectorSource{candidate.id, candidate.hash, candidate.lexical})
+	}
+	matches, incomplete, err := c.matchSemanticVectors(ctx, input, model, plan, queryVector, sources, true)
 	if err != nil {
 		return nil, err
 	}
-	for index := range candidates {
-		candidate := &candidates[index]
-		var modelName, hash string
-		var blob []byte
-		err := c.store.db.QueryRowContext(ctx, `SELECT model,text_hash,vector FROM gallery_embeddings WHERE gallery_id=?`, candidate.id).Scan(&modelName, &hash, &blob)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if err == nil && modelName == modelID && hash == candidate.hash {
-			candidate.vector = decodeVector(blob, size)
-		}
-		if !validEmbeddingVector(candidate.vector, size) {
-			candidate.vector = nil
-			if input.SearchMode == "semantic" {
-				input.semanticIncomplete = true
-				continue
-			}
-			return nil, errors.New("gallery vectors are still being generated")
-		}
+	if incomplete && input.SearchMode != "semantic" {
+		return nil, errors.New("gallery vectors are still being generated")
 	}
-	query := input.Q
-	if input.SearchMode == "" && input.englishQ != "" {
-		query = input.englishQ
-	}
-	vector, err := semanticQueryVector(ctx, model, query, queryVector)
-	if err != nil {
-		return nil, fmt.Errorf("semantic model failed: %w", err)
-	}
-	for index := range candidates {
-		if input.SearchMode == "semantic" {
-			candidates[index].lexical = false
-		}
-		for dimension, value := range candidates[index].vector {
-			candidates[index].score += value * vector[dimension]
-		}
-	}
-	sort.Slice(candidates, func(left, right int) bool {
-		if candidates[left].lexical != candidates[right].lexical {
-			return candidates[left].lexical
-		}
-		if candidates[left].score != candidates[right].score {
-			return candidates[left].score > candidates[right].score
-		}
-		return candidates[left].id < candidates[right].id
-	})
-	ids := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		if input.SearchMode == "semantic" && (len(candidate.vector) != size || float64(candidate.score) < threshold) {
-			continue
-		}
-		ids = append(ids, candidate.id)
-	}
-	return ids, nil
+	input.semanticIncomplete = input.semanticIncomplete || incomplete
+	return matches, nil
 }
 
 // gallerySemanticCandidates applies the gallery list's visibility and filters before embedding metadata.
@@ -275,57 +228,19 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 	if len(candidates) > 10000 {
 		return nil, errors.New("semantic search exceeds image limit")
 	}
-	modelID, size := plan.modelID, plan.size
-	threshold, err := c.semanticThreshold(ctx, input, model.embeddingModel)
+	sources := make([]semanticVectorSource, 0, len(candidates))
+	for _, candidate := range candidates {
+		sources = append(sources, semanticVectorSource{candidate.path, candidate.hash, candidate.lexical})
+	}
+	matches, incomplete, err := c.matchSemanticVectors(ctx, input, model, plan, queryVector, sources, false)
 	if err != nil {
 		return nil, err
 	}
-	for index := range candidates {
-		candidate := &candidates[index]
-		var modelName, hash string
-		var blob []byte
-		err := c.store.db.QueryRowContext(ctx, `SELECT model,text_hash,vector FROM media_embeddings WHERE path=?`, candidate.path).Scan(&modelName, &hash, &blob)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if err == nil && modelName == modelID && hash == candidate.hash {
-			candidate.vector = decodeVector(blob, size)
-		}
-		if !validEmbeddingVector(candidate.vector, size) {
-			candidate.vector = nil
-			if input.SearchMode == "semantic" {
-				input.semanticIncomplete = true
-				continue
-			}
-			return nil, errors.New("image vectors are still being generated")
-		}
+	if incomplete && input.SearchMode != "semantic" {
+		return nil, errors.New("image vectors are still being generated")
 	}
-	query := input.Q
-	if input.SearchMode == "" && input.englishQ != "" {
-		query = input.englishQ
-	}
-	vector, err := semanticQueryVector(ctx, model, query, queryVector)
-	if err != nil {
-		return nil, fmt.Errorf("semantic model failed: %w", err)
-	}
-	if input.SearchMode == "semantic" {
-		filtered := candidates[:0]
-		for _, candidate := range candidates {
-			if len(candidate.vector) != size {
-				continue
-			}
-			candidate.lexical = false
-			for dimension, value := range candidate.vector {
-				candidate.score += value * vector[dimension]
-			}
-			if float64(candidate.score) >= threshold {
-				candidate.score = 0
-				filtered = append(filtered, candidate)
-			}
-		}
-		candidates = filtered
-	}
-	return rankSemanticCandidates(candidates, vector), nil
+	input.semanticIncomplete = input.semanticIncomplete || incomplete
+	return matches, nil
 }
 
 // semanticThreshold reads the model-specific calibration, or the provisional default.
@@ -402,27 +317,93 @@ func acquireSemanticModel(ctx context.Context, model *cityIndex) error {
 	}
 }
 
-// rankSemanticCandidates sorts by cosine similarity of normalized vectors.
-func rankSemanticCandidates(candidates []semanticCandidate, query []float32) []string {
-	for index := range candidates {
-		for dimension, value := range candidates[index].vector {
-			candidates[index].score += value * query[dimension]
+// semanticVectorSource identifies a visible candidate and the text hash its vector must match.
+type semanticVectorSource struct {
+	Key     string `json:"key"`
+	Hash    string `json:"hash"`
+	Lexical bool   `json:"lexical"`
+}
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("moments_vector_score", 2, semanticVectorScore)
+}
+
+// semanticVectorScore computes the float32 dot product of a stored vector and a
+// validated query vector. NULL marks malformed stored vectors as unavailable.
+func semanticVectorScore(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	stored, ok := args[0].([]byte)
+	query, queryOK := args[1].([]byte)
+	if !ok || !queryOK || len(stored) != len(query) || len(stored)%4 != 0 || !validEmbeddingDimensions(len(query)/4) {
+		return nil, nil
+	}
+	var score float32
+	var squaredNorm float64
+	for offset := 0; offset < len(stored); offset += 4 {
+		value := math.Float32frombits(binary.LittleEndian.Uint32(stored[offset:]))
+		queryValue := math.Float32frombits(binary.LittleEndian.Uint32(query[offset:]))
+		score += value * queryValue
+		squaredNorm += float64(value) * float64(value)
+	}
+	if math.IsNaN(squaredNorm) || math.Abs(squaredNorm-1) > 0.001 {
+		return nil, nil
+	}
+	return float64(score), nil
+}
+
+// matchSemanticVectors asks SQLite to score in place and return ranked keys.
+// Missing scores are returned so callers can distinguish partial indexing from weak matches.
+func (c galleryController) matchSemanticVectors(ctx context.Context, input *listGalleryInput, model *cityIndex, plan embeddingPlan, queryVector *[]float32, sources []semanticVectorSource, gallery bool) ([]string, bool, error) {
+	threshold, err := c.semanticThreshold(ctx, input, model.embeddingModel)
+	if err != nil {
+		return nil, false, err
+	}
+	query := input.Q
+	hybrid := input.SearchMode != "semantic"
+	if input.SearchMode == "" && input.englishQ != "" {
+		query = input.englishQ
+	}
+	vector, err := semanticQueryVector(ctx, model, query, queryVector)
+	if err != nil {
+		return nil, false, fmt.Errorf("semantic model failed: %w", err)
+	}
+	candidates, err := json.Marshal(sources)
+	if err != nil {
+		return nil, false, err
+	}
+	join := "media_embeddings e ON e.path=source.value->>'key'"
+	if gallery {
+		join = "gallery_embeddings e ON e.gallery_id=source.value->>'key'"
+	}
+	// Materialize scores so filtering and sorting reuse each dot product.
+	rows, err := c.store.db.QueryContext(ctx, `WITH scored AS MATERIALIZED (
+		SELECT source.value->>'key' AS key, source.value->>'lexical' AS lexical,
+			moments_vector_score(e.vector, ?) AS score
+		FROM json_each(?) source
+		LEFT JOIN `+join+` AND e.model=? AND e.text_hash=source.value->>'hash'
+	)
+	SELECT key, score FROM scored WHERE score IS NULL OR ? OR score >= ?
+	ORDER BY CASE WHEN ? THEN lexical ELSE 0 END DESC, score DESC, key`,
+		encodeVector(vector), string(candidates), plan.modelID, hybrid, threshold, hybrid)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+
+	matches := []string{}
+	incomplete := false
+	for rows.Next() {
+		var key string
+		var score sql.NullFloat64
+		if err := rows.Scan(&key, &score); err != nil {
+			return nil, false, err
+		}
+		if score.Valid {
+			matches = append(matches, key)
+		} else {
+			incomplete = true
 		}
 	}
-	sort.Slice(candidates, func(left, right int) bool {
-		if candidates[left].lexical != candidates[right].lexical {
-			return candidates[left].lexical
-		}
-		if candidates[left].score == candidates[right].score {
-			return candidates[left].path < candidates[right].path
-		}
-		return candidates[left].score > candidates[right].score
-	})
-	paths := make([]string, len(candidates))
-	for index, candidate := range candidates {
-		paths[index] = candidate.path
-	}
-	return paths
+	return matches, incomplete, rows.Err()
 }
 
 // semanticCandidates collects only files in galleries visible to the caller.

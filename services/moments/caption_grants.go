@@ -159,7 +159,7 @@ func (m *scanManager) cleanCaptionGrant(jobID, grant string, deadline time.Time)
 			}
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "moments: caption grant cleanup for job %s will retry: %v\n", jobID, err)
-		time.Sleep(time.Minute)
+		time.Sleep(min(time.Hour, time.Until(deadline)))
 	}
 	// Auth rejects the grant after its seven-day lifetime, even if it was never revoked.
 	if _, err := m.store.db.Exec(`UPDATE media_scan_jobs SET grant_token=NULL WHERE id=? AND grant_token=?`, jobID, grant); err != nil {
