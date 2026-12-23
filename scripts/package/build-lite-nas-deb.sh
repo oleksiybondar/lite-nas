@@ -1176,6 +1176,22 @@ install -D -m 0644 \
 	"$LITE_NAS_REPO_ROOT/packaging/debian/lite-nas-file-explorer/nginx/file-explorer.conf" \
 	"$package_root/usr/share/lite-nas/file-explorer/nginx/file-explorer.conf"
 
+embedded_ui_root="$package_root/usr/share/lite-nas"
+install -d -m 0755 "$embedded_ui_root/nginx"
+for app in backup-restore usbguard security-tasks; do
+	ui_assets_path="$output_dir/${package_name}-${package_arch}/$app-ui"
+	"$LITE_NAS_REPO_ROOT/scripts/build-$app-ui.sh" "--output-dir=$ui_assets_path"
+	if [ ! -f "$ui_assets_path/index.html" ] || [ ! -d "$ui_assets_path/assets" ]; then
+		log.error "Missing $app Vite assets in: $ui_assets_path"
+		exit 1
+	fi
+
+	package.copyTree "$ui_assets_path" "$embedded_ui_root/$app"
+	install -D -m 0644 "$LITE_NAS_REPO_ROOT/apps/$app/nginx/$app.conf" \
+		"$embedded_ui_root/$app/nginx/$app.conf"
+	ln -sfn "../$app/nginx/$app.conf" "$embedded_ui_root/nginx/$app.conf"
+done
+
 find "$package_root/usr/libexec/lite-nas/scripts" -type f -name "*.sh" -exec chmod 0755 {} +
 
 find "$package_root/usr" -type d -exec chmod 0755 {} +

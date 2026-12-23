@@ -452,6 +452,14 @@ assert_cmd "docker-manager backup target packaged" assert_file "$packaged_config
 assert_cmd "docker-manager package deployment wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh "deploy.dockerManager.deploy \"\" 0 \"\$PACKAGE_ROOT/docker-manager-image.tar\""
 assert_cmd "docker-manager package start wired" assert_file_contains usr/libexec/lite-nas/scripts/runtime/deploy-package-runtime.sh 'deploy.enableAndRefreshService "lite-nas-docker-manager.service"'
 assert_cmd "docker-manager Nginx link wired" grep -Fq '/usr/share/lite-nas/nginx/docker-manager.conf' "$package_control/postinst"
+for app in backup-restore usbguard security-tasks; do
+	assert_cmd "$app UI packaged" assert_file "usr/share/lite-nas/$app/index.html"
+	assert_cmd "$app UI assets packaged" assert_dir "usr/share/lite-nas/$app/assets"
+	assert_cmd "$app Nginx snippet packaged" assert_file "usr/share/lite-nas/$app/nginx/$app.conf"
+	assert_cmd "$app Nginx link packaged" assert_symlink_target \
+		"usr/share/lite-nas/nginx/$app.conf" "../$app/nginx/$app.conf"
+done
+
 assert_cmd "users-manager UI packaged" assert_file usr/share/lite-nas/users-manager/index.html
 assert_cmd "users-manager Nginx snippet packaged" assert_file usr/share/lite-nas/users-manager/nginx/users-manager.conf
 assert_cmd "users-manager image packaged" assert_file usr/libexec/lite-nas/users-manager-image.tar
