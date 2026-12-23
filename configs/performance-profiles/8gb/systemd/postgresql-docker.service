@@ -30,8 +30,8 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh postgr
     --security-opt=apparmor=postgresql-docker \
     --stop-signal=SIGINT \
     --stop-timeout=90 \
-    --memory=64m \
-    --memory-swap=64m \
+    --memory=256m \
+    --memory-swap=256m \
     --tmpfs /run/postgresql:rw,nosuid,nodev,noexec,size=1m,mode=0755,uid=${POSTGRES_UID},gid=${POSTGRES_GID} \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=8m,mode=1777 \
     --mount type=bind,src=/var/lib/postgresql-docker,dst=/var/lib/postgresql \

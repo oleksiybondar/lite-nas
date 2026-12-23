@@ -39,11 +39,18 @@ the `postgresql-docker` AppArmor profile. The only writable mount outside
 the data directory is private runtime storage. PostgreSQL logs to stderr
 with its file collector disabled. The host mirrors output to the journal
 and LiteNAS Log Analysis, which matches client authentication rejections.
-Docker caps container memory at 32 MiB. The systemd slice
-`system-lite_nas_postgresql.slice` sets `MemoryHigh=32M` and `MemoryMax=33M`.
-Docker explicitly sets `--memory-swap=32m`, equal to its RAM limit, so no
-container swap is allowed. Systemd also disables swap for the slice and
-the service launcher, which runs outside the container slice.
+The PostgreSQL container RAM cap and its systemd slice limits scale with the
+selected LiteNAS performance profile.
+
+| Profile | Container RAM | Slice `MemoryHigh` | Slice `MemoryMax` |
+| --- | ---: | ---: | ---: |
+| `4gb` | 128 MiB | 128 MiB | 129 MiB |
+| `8gb` | 256 MiB | 256 MiB | 257 MiB |
+| `16gb` | 512 MiB | 512 MiB | 513 MiB |
+
+Docker's combined RAM and swap limit equals its RAM cap in every profile.
+Systemd also disables swap for the slice and the service launcher, which
+runs outside the container slice.
 
 ## Adopt an existing cluster
 
