@@ -1,6 +1,7 @@
 lite-nas (0.88.0) unstable; urgency=medium
 
   * Prune live Docker overlay mounts and work directories from AIDE scans.
+  * Package the Automation frontend and its Nginx route.
 
  -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Wed, 23 Dec 2026 19:28:06 +0100
 

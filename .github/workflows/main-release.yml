@@ -1074,6 +1074,12 @@ jobs:
       - name: Prepare package job dependencies
         run: scripts/ci/install-debian-packaging-dependencies.sh
 
+      - name: Setup Node job
+        uses: ./.github/actions/setup-node-job
+
+      - name: Install Node tooling
+        run: scripts/ci/install-node-dependencies.sh
+
       - name: Prepare Docker buildx for Moments model image
         uses: docker/setup-buildx-action@v3
 

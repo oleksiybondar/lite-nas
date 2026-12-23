@@ -1178,7 +1178,7 @@ install -D -m 0644 \
 
 embedded_ui_root="$package_root/usr/share/lite-nas"
 install -d -m 0755 "$embedded_ui_root/nginx"
-for app in backup-restore usbguard security-tasks; do
+for app in backup-restore usbguard security-tasks automation; do
 	ui_assets_path="$output_dir/${package_name}-${package_arch}/$app-ui"
 	"$LITE_NAS_REPO_ROOT/scripts/build-$app-ui.sh" "--output-dir=$ui_assets_path"
 	if [ ! -f "$ui_assets_path/index.html" ] || [ ! -d "$ui_assets_path/assets" ]; then
