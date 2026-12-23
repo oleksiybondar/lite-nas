@@ -13,6 +13,7 @@ type HistoryStore struct {
 	available bool
 	items     []metrics.SensorSnapshot
 	capacity  int
+	oldest    int
 }
 
 // NewHistoryStore allocates a bounded in-memory snapshot store.
@@ -29,7 +30,8 @@ func (store *HistoryStore) Add(snapshot metrics.SensorSnapshot) {
 		return
 	}
 	if len(store.items) == store.capacity {
-		store.items = append(store.items[1:], snapshot)
+		store.items[store.oldest] = snapshot
+		store.oldest = (store.oldest + 1) % store.capacity
 		return
 	}
 	store.items = append(store.items, snapshot)
@@ -47,6 +49,7 @@ func (store *HistoryStore) List() []metrics.SensorSnapshot {
 	store.mu.RLock()
 	defer store.mu.RUnlock()
 	items := make([]metrics.SensorSnapshot, len(store.items))
-	copy(items, store.items)
+	written := copy(items, store.items[store.oldest:])
+	copy(items[written:], store.items[:store.oldest])
 	return items
 }

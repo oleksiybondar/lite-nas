@@ -175,8 +175,9 @@ Ganesha because server file handles and recovery state may differ.
 
 - For Samba, preserve the existing share names, Unix mappings, and passdb in
   `/etc/samba` and `/var/lib/samba`. Enable `registry shares = yes` so
-  manager-created definitions coexist with file-defined shares. Grant the
-  Samba manager access to the relevant Samba databases.
+  manager-created definitions coexist with file-defined shares. During a
+  standalone migration, deployment grants the Samba manager access to the
+  existing databases at their default paths.
 - For NFS, convert the existing exports into `/etc/ganesha/ganesha.conf`.
   Preserve the client-facing pseudo-paths and client restrictions. Include
   `/var/lib/lite-nas/nfs/exports.conf` and reserve export IDs from 10000
@@ -190,3 +191,39 @@ During the cutover, stop the native share services and repeat the deploy
 command without `--no-start`. Test both protocols from their intended
 clients before removing the native server packages. Keep their configuration
 and state for rollback until the cutover is verified.
+
+## Troubleshoot sharing permissions
+
+If the Samba unit reports `Samba account inventory cannot be read` or
+`Samba manager cannot initialize its share registry`, check the directory
+permissions and the ACLs on the existing databases:
+
+```bash
+sudo namei -l /var/lib/samba/private/passdb.tdb /var/lib/samba/registry.tdb
+sudo getfacl -p /var/lib/samba /var/lib/samba/private \
+  /var/lib/samba/private/passdb.tdb /var/lib/samba/registry.tdb
+```
+
+For an older standalone deployment, grant the manager search access on
+directories it cannot already traverse and read/write access on the two
+existing databases. Confirm the paths are local directories and regular
+files before using these commands. Adapt the checks to the configured
+state and private directories if the deployment uses custom paths.
+
+```bash
+for directory in /var/lib/samba /var/lib/samba/private; do
+  if ! sudo runuser -u lite-nas-samba-manager -g lite-nas-samba-manager -- test -x "$directory"; then
+    sudo setfacl -m u:lite-nas-samba-manager:--x -- "$directory"
+  fi
+done
+sudo setfacl -m u:lite-nas-samba-manager:rw -- \
+  /var/lib/samba/private/passdb.tdb /var/lib/samba/registry.tdb
+sudo systemctl start lite-nas-samba.service
+```
+
+If an NFSv4 mount succeeds but reading a directory fails, compare the
+client's numeric UID and groups from `id` with the NAS directory ACLs from
+`getfacl -n -p`. The client needs search permission on each parent and read
+and search permission to list a directory. Keep root squashing enabled.
+The NFS page lists exports created through the manager. Verify migrated
+exports in `ganesha.conf` by mounting them from an intended client.

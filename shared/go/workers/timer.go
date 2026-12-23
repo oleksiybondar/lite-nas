@@ -15,6 +15,8 @@ var (
 type TimerConfig struct {
 	Interval    time.Duration
 	EmitOnStart bool
+	// SkipBusyTicks drops periodic signals while the consumer cannot receive.
+	SkipBusyTicks bool
 }
 
 // TimerWorker emits periodic tick signals into an output channel.
@@ -62,6 +64,13 @@ func (w TimerWorker) runLoop(ctx context.Context, ticker *time.Ticker) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if w.config.SkipBusyTicks {
+				select {
+				case w.output <- struct{}{}:
+				default:
+				}
+				continue
+			}
 			if !w.emitTick(ctx) {
 				return
 			}

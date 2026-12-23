@@ -39,7 +39,7 @@ type SensorConfig struct {
 func LoadConfig(reader fileio.Reader) (Config, error) {
 	return sharedconfig.LoadConfigWithSharedSections(reader, func(file *ini.File, shared sharedconfig.SharedConfig) (Config, error) {
 		section := file.Section("sensors")
-		interval, err := time.ParseDuration(section.Key("poll_interval").MustString("300ms"))
+		interval, err := time.ParseDuration(section.Key("poll_interval").MustString("500ms"))
 		if err != nil || interval <= 0 {
 			return Config{}, fmt.Errorf("invalid sensors.poll_interval")
 		}

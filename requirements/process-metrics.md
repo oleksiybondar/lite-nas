@@ -47,9 +47,7 @@ process.
 - Each process entry includes `ppid`
 - Each process entry includes `name`
 - Each process entry includes `state`
-- Each process entry includes `uid`
-- Each process entry includes `gid`
-- The service may include `username` when it can be resolved
+- Each process entry includes `threads`
 - Process names containing spaces or parentheses are parsed correctly
 
 ---
@@ -66,23 +64,22 @@ whole snapshot.
 - A single PID read failure does not fail the whole snapshot
 - Disappearing processes are skipped safely
 - Permission-denied reads do not terminate the polling loop
-- Missing `cmdline`, `exe`, or `cwd` data is tolerated
-- Kernel threads with empty command lines remain representable
+- Collection only requires one stat record per process
+- Kernel threads remain representable
 
 ---
 
-### FR-004 Report raw process CPU and memory counters in UNIX-friendly units
+### FR-004 Report live process CPU usage and resident memory
 
 #### FR-004 Description
 
-The service MUST expose raw process CPU and memory counters in stable,
-UNIX-friendly units rather than derived percentages.
+The service MUST expose process CPU usage over the latest sampling interval
+and resident memory in bytes.
 
 #### FR-004 Acceptance Criteria
 
-- CPU counters are reported as raw clock ticks
+- CPU usage is reported as a share of total host CPU capacity
 - Resident memory is reported in bytes
-- Virtual memory size is reported in bytes
 - Process start time is derived from boot time and process start ticks when
   that information is available
 

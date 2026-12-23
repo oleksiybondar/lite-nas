@@ -36,7 +36,7 @@ func registerSamba(p *pipeline, roots []string) error {
 	if err := registerScopedRPC(p, samba.ListSubject, func(r samba.ListRequest) string { return r.AccessToken },
 		func(claims authtoken.AccessClaims, _ samba.ListRequest) bool { return claims.Login != "" },
 		func(ctx context.Context, _ samba.ListRequest, claims authtoken.AccessClaims) (any, error) {
-			response, err := sambaInventory(ctx, roots)
+			response, err := sambaInventory(ctx, roots, sharingAdministrator(claims))
 			response.HostRoot = hostRoot
 			response.SourceBrowser = sourceBrokerAvailable()
 			for index := range response.Shares {
@@ -110,8 +110,8 @@ func visibleSambaInventory(inventory samba.ListResponse, claims authtoken.Access
 	return current
 }
 
-// sambaInventory reads the local registry and passdb without exposing credential fields.
-func sambaInventory(ctx context.Context, roots []string) (samba.ListResponse, error) {
+// sambaInventory reads the registry and passdb and optionally lists the file-based shares for administrators.
+func sambaInventory(ctx context.Context, roots []string, includeConfigured bool) (samba.ListResponse, error) {
 	response := samba.ListResponse{Shares: []samba.Share{}, Roots: roots}
 	var err error
 	response.Users, err = sambaUsers(ctx)
@@ -122,22 +122,63 @@ func sambaInventory(ctx context.Context, roots []string) (samba.ListResponse, er
 	if err != nil {
 		return response, errors.New("Samba share registry cannot be read")
 	}
-	registry, err := ini.Load(data)
+	response.Shares, err = parseSambaShares(data)
 	if err != nil {
 		return response, errors.New("Samba share registry cannot be parsed")
 	}
-	for _, section := range registry.Sections() {
-		if !section.HasKey("path") {
+	if !includeConfigured {
+		return response, nil
+	}
+
+	data, err = exec.CommandContext(ctx, "/usr/bin/testparm", "--suppress-prompt", "--option=registry shares=no", sambaConfig).Output()
+	if err != nil {
+		return response, errors.New("Samba share configuration cannot be read")
+	}
+	configured, err := parseSambaShares(data)
+	if err != nil {
+		return response, errors.New("Samba share configuration cannot be parsed")
+	}
+	response.Shares = mergeSambaShares(response.Shares, configured)
+	return response, nil
+}
+
+// parseSambaShares reads share paths and access settings from registry or testparm output.
+func parseSambaShares(data []byte) ([]samba.Share, error) {
+	config, err := ini.Load(data)
+	if err != nil {
+		return nil, err
+	}
+	shares := []samba.Share{}
+	for _, section := range config.Sections() {
+		if section.Name() == ini.DefaultSection || strings.EqualFold(section.Name(), "global") || !section.HasKey("path") {
 			continue
 		}
-		response.Shares = append(response.Shares, samba.Share{
+		shares = append(shares, samba.Share{
 			Name: section.Name(), Path: section.Key("path").String(),
 			ReadOnly: section.Key("read only").MustBool(true),
 			Guest:    section.Key("guest ok").MustBool(false),
 			Users:    strings.Fields(section.Key("valid users").String()),
 		})
 	}
-	return response, nil
+	return shares, nil
+}
+
+// mergeSambaShares keeps one share per name and gives file definitions Samba's precedence.
+func mergeSambaShares(registry, configured []samba.Share) []samba.Share {
+	positions := make(map[string]int, len(registry)+len(configured))
+	shares := make([]samba.Share, 0, len(registry)+len(configured))
+	for _, source := range [][]samba.Share{registry, configured} {
+		for _, share := range source {
+			name := strings.ToLower(share.Name)
+			if index, exists := positions[name]; exists {
+				shares[index] = share
+				continue
+			}
+			positions[name] = len(shares)
+			shares = append(shares, share)
+		}
+	}
+	return shares
 }
 
 // sambaUsers extracts only Unix names from the local Samba account inventory.
@@ -241,7 +282,7 @@ func createSambaShare(ctx context.Context, roots []string, share samba.Share) er
 	if err != nil || !strings.EqualFold(strings.TrimSpace(string(registryShares)), "yes") {
 		return errors.New("Samba registry shares must be enabled in the host configuration")
 	}
-	inventory, err := sambaInventory(ctx, roots)
+	inventory, err := sambaInventory(ctx, roots, false)
 	if err != nil {
 		return err
 	}

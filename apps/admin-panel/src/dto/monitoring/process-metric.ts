@@ -6,9 +6,6 @@ import type { PaginationActions, PaginationMeta, PaginationState } from "@dto/pa
  */
 export type ProcessMetricCpuDTO = {
   cpu_pct: number;
-  system_ticks: number;
-  total_ticks: number;
-  user_ticks: number;
 };
 
 /**
@@ -16,28 +13,20 @@ export type ProcessMetricCpuDTO = {
  */
 export type ProcessMetricMemoryDTO = {
   rss_bytes: number;
-  vms_bytes: number;
 };
 
 /**
  * One process snapshot row returned by the transport.
  */
 export type ProcessMetricProcessDTO = {
-  cmdline?: string | null;
   cpu: ProcessMetricCpuDTO;
-  cwd?: string | null;
-  exe?: string | null;
-  gid: number;
   memory: ProcessMetricMemoryDTO;
   name: string;
-  open_fds: number;
   pid: number;
   ppid: number;
-  start_time: string;
+  start_time?: string;
   state: string;
   threads: number;
-  uid: number;
-  username?: string | null;
 };
 
 /**
@@ -72,7 +61,7 @@ export type ProcessMetricSnapshotResponseDTO = {
 /**
  * Sortable process columns exposed by the task-manager view.
  */
-export type ProcessMetricSortKey = "cpu" | "gid" | "name" | "pid" | "ram" | "uid" | "username";
+export type ProcessMetricSortKey = "cpu" | "name" | "pid" | "ram";
 
 /**
  * Sort direction for one active process sort column.

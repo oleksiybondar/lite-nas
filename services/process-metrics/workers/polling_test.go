@@ -2,11 +2,8 @@ package workers
 
 import (
 	"context"
-	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,12 +20,17 @@ func TestPollingWorkerPollBuildsLiveProcessSnapshot(t *testing.T) {
 	fixture := newPollingFixture(t)
 	snapshot := mustPollFixtureSnapshot(t, fixture)
 
-	if len(snapshot.Processes) != 6 {
-		t.Fatalf("len(Processes) = %d, want 6", len(snapshot.Processes))
+	if len(snapshot.Processes) != 4 {
+		t.Fatalf("len(Processes) = %d, want 4", len(snapshot.Processes))
 	}
 
 	alpha := findProcessMetric(t, snapshot.Processes, 101)
 	assertAlphaProcessMetric(t, alpha)
+
+	kthread := findProcessMetric(t, snapshot.Processes, 106)
+	if kthread.Name != "kworker/0:1" || kthread.Threads != 1 {
+		t.Fatalf("kernel thread = %+v, want kworker/0:1 with one thread", kthread)
+	}
 }
 
 // Requirements: process-metrics-svc/FR-002
@@ -49,60 +51,12 @@ func TestParseProcessStatSupportsSpacesAndParenthesesInNames(t *testing.T) {
 }
 
 // Requirements: process-metrics-svc/FR-003
-func TestPollingWorkerPollKeepsKernelThreadsWithEmptyCmdline(t *testing.T) {
-	t.Parallel()
-
-	fixture := newPollingFixture(t)
-	snapshot := mustPollFixtureSnapshot(t, fixture)
-	kthread := findProcessMetric(t, snapshot.Processes, 106)
-
-	if kthread.Cmdline != "" {
-		t.Fatalf("Cmdline = %q, want empty", kthread.Cmdline)
-	}
-	if kthread.Exe != "" {
-		t.Fatalf("Exe = %q, want empty", kthread.Exe)
-	}
-	if kthread.Cwd != "" {
-		t.Fatalf("Cwd = %q, want empty", kthread.Cwd)
-	}
-}
-
-// Requirements: process-metrics-svc/FR-003
-func TestPollingWorkerPollKeepsProcessesWhenExeAndCwdAreMissing(t *testing.T) {
-	t.Parallel()
-
-	fixture := newPollingFixture(t)
-	snapshot := mustPollFixtureSnapshot(t, fixture)
-	process := findProcessMetric(t, snapshot.Processes, 103)
-
-	if process.Exe != "" {
-		t.Fatalf("Exe = %q, want empty", process.Exe)
-	}
-	if process.Cwd != "" {
-		t.Fatalf("Cwd = %q, want empty", process.Cwd)
-	}
-}
-
-// Requirements: process-metrics-svc/FR-003
-func TestPollingWorkerPollTreatsUnreadableFDDirectoriesAsZero(t *testing.T) {
-	t.Parallel()
-
-	fixture := newPollingFixture(t)
-	snapshot := mustPollFixtureSnapshot(t, fixture)
-	process := findProcessMetric(t, snapshot.Processes, 104)
-
-	if process.OpenFDs != 0 {
-		t.Fatalf("OpenFDs = %d, want 0", process.OpenFDs)
-	}
-}
-
-// Requirements: process-metrics-svc/FR-003
 func TestPollingWorkerPollSkipsDisappearingProcesses(t *testing.T) {
 	t.Parallel()
 
 	fixture := newPollingFixture(t)
-	if err := os.Remove(filepath.Join(fixture.procRoot, "105", "status")); err != nil {
-		t.Fatalf("Remove(status) error = %v", err)
+	if err := os.Remove(filepath.Join(fixture.procRoot, "105", "stat")); err != nil {
+		t.Fatalf("Remove(stat) error = %v", err)
 	}
 
 	snapshot := mustPollFixtureSnapshot(t, fixture)
@@ -209,12 +163,6 @@ func mustPollFixtureSnapshot(t *testing.T, fixture pollingFixture) metrics.Proce
 	worker := NewPollingWorker(fixture.procRoot, nil, nil, nil)
 	worker.pageSize = 4096
 	worker.clockTicksPerSecond = 100
-	worker.lookupUsernameByUID = func(uid string) (*user.User, error) {
-		if uid == "1000" {
-			return &user.User{Username: "alpha"}, nil
-		}
-		return nil, os.ErrNotExist
-	}
 	worker.now = func() time.Time { return time.Unix(1700000000, 0).UTC() }
 
 	snapshot, err := worker.poll()
@@ -245,47 +193,14 @@ func newPollingFixture(t *testing.T) pollingFixture {
 func assertAlphaProcessMetric(t *testing.T, got metrics.ProcessMetric) {
 	t.Helper()
 
-	assertAlphaIdentity(t, got)
-	assertAlphaPathsAndFDs(t, got)
-	assertAlphaResourceUsage(t, got)
-}
-
-func assertAlphaIdentity(t *testing.T, got metrics.ProcessMetric) {
-	t.Helper()
-
-	if got.Name != "alpha process" {
-		t.Fatalf("Name = %q, want %q", got.Name, "alpha process")
+	if got.Name != "alpha process" || got.PPID != 1 || got.State != "S" || got.Threads != 4 {
+		t.Fatalf("process identity and state = %+v, want alpha process, PPID 1, sleeping, four threads", got)
 	}
-	if got.Cmdline != "/usr/bin/alpha --mode foreground" {
-		t.Fatalf("Cmdline = %q", got.Cmdline)
-	}
-}
-
-func assertAlphaPathsAndFDs(t *testing.T, got metrics.ProcessMetric) {
-	t.Helper()
-
-	if got.Exe != "/usr/bin/alpha" {
-		t.Fatalf("Exe = %q, want /usr/bin/alpha", got.Exe)
-	}
-	if got.Cwd != "/srv/alpha" {
-		t.Fatalf("Cwd = %q, want /srv/alpha", got.Cwd)
-	}
-	if got.OpenFDs != 3 {
-		t.Fatalf("OpenFDs = %d, want 3", got.OpenFDs)
-	}
-}
-
-func assertAlphaResourceUsage(t *testing.T, got metrics.ProcessMetric) {
-	t.Helper()
-
 	if got.CPU.TotalTicks != 30 {
 		t.Fatalf("CPU.TotalTicks = %d, want 30", got.CPU.TotalTicks)
 	}
 	if got.Memory.RSSBytes != 5*4096 {
 		t.Fatalf("Memory.RSSBytes = %d, want %d", got.Memory.RSSBytes, 5*4096)
-	}
-	if got.Memory.VMSBytes != 8192 {
-		t.Fatalf("Memory.VMSBytes = %d, want 8192", got.Memory.VMSBytes)
 	}
 }
 
@@ -301,8 +216,6 @@ func buildPollingProcessFixtures() []processFixture {
 	return []processFixture{
 		alphaProcessFixture(),
 		workerBetaFixture(),
-		goneLinksFixture(),
-		fdDeniedFixture(),
 		disappearingFixture(),
 		kernelWorkerFixture(),
 	}
@@ -320,12 +233,6 @@ func alphaProcessFixture() processFixture {
 		startTick: 250,
 		vsize:     8192,
 		rssPages:  5,
-		uid:       1000,
-		gid:       1000,
-		cmdline:   []string{"/usr/bin/alpha", "--mode", "foreground"},
-		exe:       "/usr/bin/alpha",
-		cwd:       "/srv/alpha",
-		fdCount:   3,
 	}
 }
 
@@ -341,47 +248,6 @@ func workerBetaFixture() processFixture {
 		startTick: 100,
 		vsize:     4096,
 		rssPages:  2,
-		uid:       1001,
-		gid:       1001,
-		cmdline:   []string{"/usr/bin/worker"},
-		fdCount:   1,
-	}
-}
-
-func goneLinksFixture() processFixture {
-	return processFixture{
-		pid:       103,
-		ppid:      1,
-		name:      "gone-links",
-		state:     "S",
-		userTicks: 5,
-		sysTicks:  5,
-		threads:   1,
-		startTick: 50,
-		vsize:     2048,
-		rssPages:  1,
-		uid:       1002,
-		gid:       1002,
-		cmdline:   []string{"/usr/bin/missing-links"},
-	}
-}
-
-func fdDeniedFixture() processFixture {
-	return processFixture{
-		pid:       104,
-		ppid:      1,
-		name:      "fd-denied",
-		state:     "S",
-		userTicks: 3,
-		sysTicks:  4,
-		threads:   1,
-		startTick: 70,
-		vsize:     1024,
-		rssPages:  1,
-		uid:       1003,
-		gid:       1003,
-		cmdline:   []string{"/usr/bin/fd-denied"},
-		fdMode:    0,
 	}
 }
 
@@ -397,9 +263,6 @@ func disappearingFixture() processFixture {
 		startTick: 80,
 		vsize:     1024,
 		rssPages:  1,
-		uid:       1004,
-		gid:       1004,
-		cmdline:   []string{"/usr/bin/disappears"},
 	}
 }
 
@@ -415,9 +278,6 @@ func kernelWorkerFixture() processFixture {
 		startTick: 10,
 		vsize:     0,
 		rssPages:  0,
-		uid:       0,
-		gid:       0,
-		cmdline:   nil,
 	}
 }
 
@@ -432,13 +292,6 @@ type processFixture struct {
 	startTick uint64
 	vsize     uint64
 	rssPages  int64
-	uid       uint32
-	gid       uint32
-	cmdline   []string
-	exe       string
-	cwd       string
-	fdCount   int
-	fdMode    fs.FileMode
 }
 
 func writeProcessFixture(t *testing.T, procRoot string, fixture processFixture) {
@@ -447,27 +300,6 @@ func writeProcessFixture(t *testing.T, procRoot string, fixture processFixture) 
 	processRoot := filepath.Join(procRoot, strconv.Itoa(fixture.pid))
 	fstest.MustMkdirAll(t, processRoot, 0o755)
 	fstest.MustWriteFile(t, filepath.Join(processRoot, "stat"), buildStatFixture(fixture), 0o755, 0o644)
-	fstest.MustWriteFile(t, filepath.Join(processRoot, "status"), buildStatusFixture(fixture), 0o755, 0o644)
-	fstest.MustWriteFile(t, filepath.Join(processRoot, "cmdline"), buildCmdlineFixture(fixture.cmdline), 0o755, 0o644)
-
-	fdRoot := filepath.Join(processRoot, "fd")
-	fstest.MustMkdirAll(t, fdRoot, 0o755)
-	for idx := 0; idx < fixture.fdCount; idx++ {
-		fdPath := filepath.Join(fdRoot, strconv.Itoa(idx))
-		fstest.MustWriteFile(t, fdPath, "", 0o755, 0o644)
-	}
-	if fixture.fdMode != 0 {
-		if err := os.Chmod(fdRoot, fixture.fdMode); err != nil {
-			t.Fatalf("Chmod(%s) error = %v", fdRoot, err)
-		}
-	}
-
-	if fixture.exe != "" {
-		fstest.MustSymlink(t, fixture.exe, filepath.Join(processRoot, "exe"))
-	}
-	if fixture.cwd != "" {
-		fstest.MustSymlink(t, fixture.cwd, filepath.Join(processRoot, "cwd"))
-	}
 }
 
 func buildStatFixture(fixture processFixture) string {
@@ -488,22 +320,6 @@ func buildStatFixture(fixture processFixture) string {
 	return strconv.Itoa(fixture.pid) + " (" + fixture.name + ") " + strings.Join(fields, " ")
 }
 
-func buildStatusFixture(fixture processFixture) string {
-	return "Name:\t" + fixture.name + "\n" +
-		"State:\t" + fixture.state + " (state)\n" +
-		"Uid:\t" + strconv.FormatUint(uint64(fixture.uid), 10) + "\t0\t0\t0\n" +
-		"Gid:\t" + strconv.FormatUint(uint64(fixture.gid), 10) + "\t0\t0\t0\n" +
-		"Threads:\t" + strconv.Itoa(fixture.threads) + "\n"
-}
-
-func buildCmdlineFixture(parts []string) string {
-	if len(parts) == 0 {
-		return ""
-	}
-
-	return strings.Join(parts, "\x00") + "\x00"
-}
-
 func findProcessMetric(t *testing.T, processes []metrics.ProcessMetric, pid int) metrics.ProcessMetric {
 	t.Helper()
 
@@ -515,53 +331,4 @@ func findProcessMetric(t *testing.T, processes []metrics.ProcessMetric, pid int)
 
 	t.Fatalf("pid %d not found", pid)
 	return metrics.ProcessMetric{}
-}
-
-func TestParseProcessStatusExtractsPrimaryIDsAndThreads(t *testing.T) {
-	t.Parallel()
-
-	sample, err := parseProcessStatus("Uid:\t1000\t1000\t1000\t1000\nGid:\t1001\t1001\t1001\t1001\nThreads:\t7\n")
-	if err != nil {
-		t.Fatalf("parseProcessStatus() error = %v", err)
-	}
-
-	want := processStatusSample{UID: 1000, GID: 1001, Threads: 7}
-	if !reflect.DeepEqual(sample, want) {
-		t.Fatalf("parseProcessStatus() = %#v, want %#v", sample, want)
-	}
-}
-
-// Requirements: process-metrics-svc/FR-003
-func TestUsernameLookupIsSharedOnlyWithinOnePoll(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	alpha, beta := alphaProcessFixture(), workerBetaFixture()
-	beta.uid = alpha.uid
-	writePollingFixtureProcesses(t, root, []processFixture{alpha, beta})
-	worker := NewPollingWorker(root, nil, nil, nil)
-	calls := 0
-	worker.lookupUsernameByUID = func(string) (*user.User, error) {
-		calls++
-		if calls == 1 {
-			return nil, os.ErrNotExist
-		}
-		return &user.User{Username: "new-user"}, nil
-	}
-	names := append(mustPollUsernames(t, worker), mustPollUsernames(t, worker)...)
-	if !reflect.DeepEqual(names, []string{"", "", "new-user", "new-user"}) {
-		t.Fatalf("usernames across polls = %q", names)
-	}
-}
-
-func mustPollUsernames(t *testing.T, worker PollingWorker) []string {
-	t.Helper()
-	snapshot, err := worker.poll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, len(snapshot.Processes))
-	for i, process := range snapshot.Processes {
-		names[i] = process.Username
-	}
-	return names
 }

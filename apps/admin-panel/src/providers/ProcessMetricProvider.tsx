@@ -164,16 +164,7 @@ const useMemoProcessMetricContextValue = (
  * Builds the free-text search blob used by the generic filtered-records hook.
  */
 const buildProcessSearchText = (process: ProcessMetricProcessDTO): string => {
-  return [
-    process.name,
-    process.username,
-    process.cmdline,
-    process.state,
-    String(process.pid),
-    String(process.ppid),
-    String(process.uid),
-    String(process.gid),
-  ]
+  return [process.name, process.state, String(process.pid), String(process.ppid)]
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
     .join(" ");
 };
@@ -207,27 +198,14 @@ const resolvePrimaryProcessComparison = (
 ): number => {
   const direction = sortDirection === "asc" ? 1 : -1;
 
-  if (sortKey === "name" || sortKey === "username") {
-    return compareProcessTextValues(first, second, sortKey, direction);
+  if (sortKey === "name") {
+    return (
+      normalizeSortableText(first.name).localeCompare(normalizeSortableText(second.name)) *
+      direction
+    );
   }
 
   return compareProcessNumericValues(first, second, sortKey, direction);
-};
-
-/**
- * Compares two process rows by a text-based sort key.
- */
-const compareProcessTextValues = (
-  first: ProcessMetricProcessDTO,
-  second: ProcessMetricProcessDTO,
-  sortKey: Extract<ProcessMetricSortKey, "name" | "username">,
-  direction: number,
-): number => {
-  return (
-    normalizeSortableText(selectSortableProcessText(first, sortKey)).localeCompare(
-      normalizeSortableText(selectSortableProcessText(second, sortKey)),
-    ) * direction
-  );
 };
 
 /**
@@ -236,7 +214,7 @@ const compareProcessTextValues = (
 const compareProcessNumericValues = (
   first: ProcessMetricProcessDTO,
   second: ProcessMetricProcessDTO,
-  sortKey: Exclude<ProcessMetricSortKey, "name" | "username">,
+  sortKey: Exclude<ProcessMetricSortKey, "name">,
   direction: number,
 ): number => {
   return (
@@ -251,7 +229,7 @@ const compareProcessNumericValues = (
  */
 const selectSortableProcessValue = (
   process: ProcessMetricProcessDTO,
-  sortKey: Exclude<ProcessMetricSortKey, "name" | "username">,
+  sortKey: Exclude<ProcessMetricSortKey, "name">,
 ): number => {
   if (sortKey === "cpu") {
     return process.cpu.cpu_pct;
@@ -262,20 +240,6 @@ const selectSortableProcessValue = (
   }
 
   return process[sortKey];
-};
-
-/**
- * Resolves the text sort value used by one sortable process text column.
- */
-const selectSortableProcessText = (
-  process: ProcessMetricProcessDTO,
-  sortKey: Extract<ProcessMetricSortKey, "name" | "username">,
-): string => {
-  if (sortKey === "username") {
-    return process.username ?? "";
-  }
-
-  return process.name;
 };
 
 /**

@@ -68,9 +68,17 @@ deploy.sharing.configureSambaGuests() {
 	fi
 }
 
-# Repair access to the three Ubuntu standalone Samba databases created by older deployments.
+# Grant the manager access to existing standalone Samba state during migration.
 deploy.sharing.repairSambaEnrollment() {
-	local image="$1" file role
+	local image="$1" file directory role
+	local account=lite-nas-samba-manager
+	local databases=(
+		/var/lib/samba/private/secrets.tdb
+		/var/lib/samba/private/passdb.tdb
+		/var/lib/samba/account_policy.tdb
+		/var/lib/samba/group_mapping.tdb
+		/var/lib/samba/registry.tdb
+	)
 	if [ ! -f /etc/samba/smb.conf ] || [ ! -d /var/lib/samba ]; then
 		return 0
 	fi
@@ -78,8 +86,8 @@ deploy.sharing.repairSambaEnrollment() {
 		log.error "Expected local Samba state directories under /var/lib/samba."
 		return 1
 	fi
-	for file in /var/lib/samba/private/secrets.tdb /var/lib/samba/account_policy.tdb /var/lib/samba/group_mapping.tdb; do
-		if [ -L "$file" ]; then
+	for file in "${databases[@]}"; do
+		if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
 			log.error "Expected a regular standalone Samba database: $file"
 			return 1
 		fi
@@ -96,9 +104,14 @@ deploy.sharing.repairSambaEnrollment() {
 		log.error "Samba enrollment requires a standalone server. Existing domain secrets were left untouched."
 		return 1
 	fi
-	for file in /var/lib/samba/private/secrets.tdb /var/lib/samba/account_policy.tdb /var/lib/samba/group_mapping.tdb; do
+	for directory in /var/lib/samba /var/lib/samba/private; do
+		if [ -d "$directory" ] && ! runuser -u "$account" -g "$account" -- test -x "$directory"; then
+			setfacl -m "u:$account:--x" -- "$directory" || return 1
+		fi
+	done
+	for file in "${databases[@]}"; do
 		if [ -f "$file" ]; then
-			setfacl -m u:lite-nas-samba-manager:rw -- "$file" || return 1
+			setfacl -m "u:$account:rw" -- "$file" || return 1
 		fi
 	done
 }

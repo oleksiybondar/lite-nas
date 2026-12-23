@@ -1,5 +1,5 @@
 import { createMonitoringScrollableTableSx } from "@components/monitoring/table-panel-shared";
-import type { ProcessMetricProcessDTO, ProcessMetricSortKey } from "@dto/monitoring/process-metric";
+import type { ProcessMetricSortKey } from "@dto/monitoring/process-metric";
 import { formatMetricBytes } from "@helpers/metric-display";
 import { useProcessMetric } from "@hooks/useProcessMetric";
 import { useLanguage } from "@lite-nas/language";
@@ -109,7 +109,7 @@ const renderProcessMetricTable = (
       data-testid="process-metric-table"
       sx={{ ...processTableScrollableSx, maxWidth: "100%", overflowX: "auto" }}
     >
-      <Table size="small" stickyHeader sx={{ minWidth: 1260, tableLayout: "fixed" }}>
+      <Table size="small" stickyHeader sx={{ minWidth: 960, tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
             {renderSortableProcessHeaderCell(state, {
@@ -122,23 +122,6 @@ const renderProcessMetricTable = (
               label: getLabel("admin.telemetry.process.columnName"),
               sortKey: "name",
               sx: processNameColumnSx,
-            })}
-            {renderSortableProcessHeaderCell(state, {
-              align: "right",
-              label: "UID",
-              sortKey: "uid",
-              sx: processCompactColumnSx,
-            })}
-            {renderSortableProcessHeaderCell(state, {
-              align: "right",
-              label: "GID",
-              sortKey: "gid",
-              sx: processCompactColumnSx,
-            })}
-            {renderSortableProcessHeaderCell(state, {
-              label: getLabel("admin.telemetry.process.columnUser"),
-              sortKey: "username",
-              sx: processCompactColumnSx,
             })}
             <TableCell sx={processCompactColumnSx}>
               {getLabel("admin.telemetry.process.columnState")}
@@ -157,9 +140,6 @@ const renderProcessMetricTable = (
             })}
             <TableCell align="right" sx={processCompactColumnSx}>
               {getLabel("admin.telemetry.process.columnThreads")}
-            </TableCell>
-            <TableCell align="right" sx={processCompactColumnSx}>
-              {getLabel("admin.telemetry.process.columnFileDescriptors")}
             </TableCell>
             <TableCell align="right" sx={processCompactColumnSx}>
               {getLabel("admin.telemetry.process.columnAction")}
@@ -210,7 +190,7 @@ const renderProcessMetricRows = (
   if (state.processes.length === 0) {
     return (
       <TableRow data-testid="process-metric-empty-row">
-        <TableCell colSpan={12}>{getLabel("admin.telemetry.process.empty")}</TableCell>
+        <TableCell colSpan={8}>{getLabel("admin.telemetry.process.empty")}</TableCell>
       </TableRow>
     );
   }
@@ -227,28 +207,16 @@ const renderProcessMetricRows = (
           {process.pid}
         </TableCell>
         <TableCell sx={processNameColumnSx}>
-          <Stack minWidth={0} spacing={0.25}>
-            <Tooltip arrow placement="top-start" title={process.name}>
-              <Typography
-                data-testid={`process-metric-name-${process.pid}`}
-                noWrap
-                sx={{ display: "block", fontWeight: 600, maxWidth: "100%" }}
-                variant="body2"
-              >
-                {process.name}
-              </Typography>
-            </Tooltip>
-            {renderProcessCommandLine(process)}
-          </Stack>
-        </TableCell>
-        <TableCell align="right" sx={processCompactColumnSx}>
-          {process.uid}
-        </TableCell>
-        <TableCell align="right" sx={processCompactColumnSx}>
-          {process.gid}
-        </TableCell>
-        <TableCell sx={processCompactColumnSx}>
-          {process.username ?? getLabel("admin.telemetry.process.unknown")}
+          <Tooltip arrow placement="top-start" title={process.name}>
+            <Typography
+              data-testid={`process-metric-name-${process.pid}`}
+              noWrap
+              sx={{ display: "block", fontWeight: 600, maxWidth: "100%" }}
+              variant="body2"
+            >
+              {process.name}
+            </Typography>
+          </Tooltip>
         </TableCell>
         <TableCell sx={processCompactColumnSx}>{process.state}</TableCell>
         <TableCell align="right" sx={processCompactColumnSx}>
@@ -259,9 +227,6 @@ const renderProcessMetricRows = (
         </TableCell>
         <TableCell align="right" sx={processCompactColumnSx}>
           {process.threads}
-        </TableCell>
-        <TableCell align="right" sx={processCompactColumnSx}>
-          {process.open_fds}
         </TableCell>
         <TableCell align="right" sx={processCompactColumnSx}>
           <Button
@@ -285,29 +250,6 @@ const renderProcessMetricRows = (
       </TableRow>
     );
   });
-};
-
-/**
- * Renders the secondary command-line preview for one process row when available.
- */
-const renderProcessCommandLine = (process: ProcessMetricProcessDTO): ReactElement | null => {
-  if (typeof process.cmdline !== "string" || process.cmdline.trim().length === 0) {
-    return null;
-  }
-
-  return (
-    <Tooltip arrow placement="top-start" title={process.cmdline}>
-      <Typography
-        color="text.secondary"
-        data-testid={`process-metric-cmdline-${process.pid}`}
-        noWrap
-        sx={{ display: "block", maxWidth: "100%" }}
-        variant="caption"
-      >
-        {process.cmdline}
-      </Typography>
-    </Tooltip>
-  );
 };
 
 /**

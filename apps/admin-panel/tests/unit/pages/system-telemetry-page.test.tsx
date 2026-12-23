@@ -408,50 +408,32 @@ const serviceMetricHookValue = {
 
 const processMetricProcesses: ProcessMetricProcessDTO[] = [
   {
-    cmdline: "/usr/libexec/lite-nas/process-metrics",
     cpu: {
       cpu_pct: 19.4,
-      system_ticks: 121,
-      total_ticks: 194,
-      user_ticks: 73,
     },
-    gid: 958,
     memory: {
       rss_bytes: 12283904,
-      vms_bytes: 1266016256,
     },
     name: "process-metrics",
-    open_fds: 9,
     pid: 414669,
     ppid: 1,
     start_time: "2026-06-24T18:57:24.46Z",
     state: "S",
     threads: 10,
-    uid: 971,
-    username: "lite-nas-process-metrics",
   },
   {
-    cmdline: "/usr/sbin/nginx -g daemon on;",
     cpu: {
       cpu_pct: 0,
-      system_ticks: 0,
-      total_ticks: 0,
-      user_ticks: 0,
     },
-    gid: 0,
     memory: {
       rss_bytes: 6340608,
-      vms_bytes: 21684224,
     },
     name: "nginx",
-    open_fds: 0,
     pid: 230563,
     ppid: 1,
     start_time: "2026-06-24T13:28:53.5Z",
     state: "S",
     threads: 1,
-    uid: 0,
-    username: "root",
   },
 ];
 
@@ -716,7 +698,6 @@ test("renders process telemetry on the processes route", () => {
   expect(screen.getByTestId("process-metric-terminate-414669")).toHaveTextContent("Terminate");
   expect(screen.getByTestId("process-metric-sort-pid")).toBeInTheDocument();
   expect(screen.getByTestId("process-metric-sort-name")).toBeInTheDocument();
-  expect(screen.getByText("lite-nas-process-metrics")).toBeInTheDocument();
   expect(screen.getByText("19.4%")).toBeInTheDocument();
   expect(screen.getByText("12 MiB")).toBeInTheDocument();
 });

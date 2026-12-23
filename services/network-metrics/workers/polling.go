@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -812,32 +813,34 @@ func newSocketSummaryAggregator() socketSummaryAggregator {
 // consumeTable reads one proc socket table and merges its data into the
 // accumulator.
 func (a *socketSummaryAggregator) consumeTable(path string, protocol string) error {
-	lines, err := readSocketTableLines(path)
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
-		return err
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	defer file.Close()
+
+	// Consume one row at a time so large socket tables do not need a full
+	// in-memory copy. ReadString also handles rows larger than the buffer.
+	reader := bufio.NewReader(file)
+	if _, err := reader.ReadString('\n'); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	for _, line := range lines {
+	for {
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return fmt.Errorf("read %s: %w", path, readErr)
+		}
 		if err := a.consumeSocketLine(path, protocol, line); err != nil {
 			return err
 		}
+		if readErr != nil {
+			return nil
+		}
 	}
-
-	return nil
-}
-
-func readSocketTableLines(path string) ([]string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- path is configured by the application
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-
-	lines := strings.Split(string(data), "\n")
-	if len(lines) <= 1 {
-		return nil, nil
-	}
-
-	return lines[1:], nil
 }
 
 func (a *socketSummaryAggregator) consumeSocketLine(path string, protocol string, rawLine string) error {
@@ -857,9 +860,18 @@ func (a *socketSummaryAggregator) consumeSocketLine(path string, protocol string
 	return nil
 }
 
+// parseSocketTableLine reads only the four columns used by the socket summary.
 func parseSocketTableLine(line string) (uint16, string, string, bool, error) {
-	fields := strings.Fields(line)
-	if len(fields) < 4 {
+	var fields [4]string
+	n := 0
+	for field := range strings.FieldsSeq(line) {
+		fields[n] = field
+		n++
+		if n == len(fields) {
+			break
+		}
+	}
+	if n < len(fields) {
 		return 0, "", "", false, nil
 	}
 

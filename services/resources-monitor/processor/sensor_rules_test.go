@@ -203,3 +203,31 @@ func boolText(value *bool) string {
 	}
 	return "false"
 }
+
+// TestPackagedSensorRulesFireAtHalfSecondCadence verifies the production match
+// settings still raise a critical alert even when one sensor sample is missed.
+// Requirements: resources-monitor/FR-006.
+func TestPackagedSensorRulesFireAtHalfSecondCadence(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "configs", "etc", "lite-nas", "resources-monitor", "rules", "sensor-monitor.json")
+	rules, err := servicerules.LoadRules([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &recordingClient{}
+	processor := New(rules, eventmanager.NewManager(0), client, sharedlogger.NewNop())
+	start := time.Unix(100, 0)
+	now := start
+	processor.clock = func() time.Time { return now }
+	payload := sensorVoltagePayload(map[string]any{"key": "EXT5V_V", "value": 4.80})
+	for _, tick := range []int{0, 1, 3, 4, 5} {
+		now = start.Add(time.Duration(tick) * 500 * time.Millisecond)
+		processor.ProcessSnapshot(context.Background(), "sensor.monitor.events.snapshot", payload)
+	}
+	if len(client.publishSubjects) == 0 || client.publishSubjects[0] != systemloggingmanagercontract.AlertSubject {
+		t.Fatal("no alert after five matching samples in 2.5 seconds")
+	}
+	alert, ok := client.published[0].(loggingmanagercontract.AlertPayload)
+	if !ok || string(alert.Severity) != "critical" {
+		t.Fatalf("first publication = %+v, want a critical alert", client.published[0])
+	}
+}

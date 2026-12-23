@@ -37,3 +37,21 @@ func TestVisibleSambaInventory(t *testing.T) {
 		}
 	}
 }
+
+// TestMergeSambaSharesPreservesConfiguredPrecedence verifies the administrator inventory
+// includes file-defined shares and uses the effective definition for a conflicting name.
+func TestMergeSambaSharesPreservesConfiguredPrecedence(t *testing.T) {
+	registry, err := parseSambaShares([]byte("[Documents]\npath = /shares/old\n[managed]\npath = /shares/managed\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured, err := parseSambaShares([]byte("[global]\n[documents]\npath = /shares/documents\nvalid users = alice\n[photos]\npath = /shares/photos\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares := mergeSambaShares(registry, configured)
+	if len(shares) != 3 || shares[0].Path != "/shares/documents" || !slices.Equal(shares[0].Users, []string{"alice"}) ||
+		shares[1].Name != "managed" || shares[2].Name != "photos" {
+		t.Fatalf("unexpected merged inventory: %+v", shares)
+	}
+}

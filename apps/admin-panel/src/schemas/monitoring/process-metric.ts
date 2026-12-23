@@ -10,9 +10,6 @@ import { z } from "zod";
  */
 export const processMetricCpuSchema = z.object({
   cpu_pct: z.number(),
-  system_ticks: z.number(),
-  total_ticks: z.number(),
-  user_ticks: z.number(),
 });
 
 /**
@@ -20,28 +17,20 @@ export const processMetricCpuSchema = z.object({
  */
 export const processMetricMemorySchema = z.object({
   rss_bytes: z.number(),
-  vms_bytes: z.number(),
 });
 
 /**
  * Runtime schema for one process snapshot row.
  */
 export const processMetricProcessSchema = z.object({
-  cmdline: z.string().optional().nullable(),
   cpu: processMetricCpuSchema,
-  cwd: z.string().optional().nullable(),
-  exe: z.string().optional().nullable(),
-  gid: z.number(),
   memory: processMetricMemorySchema,
   name: z.string(),
-  open_fds: z.number(),
   pid: z.number(),
   ppid: z.number(),
-  start_time: z.string(),
+  start_time: z.string().optional(),
   state: z.string(),
   threads: z.number(),
-  uid: z.number(),
-  username: z.string().optional().nullable(),
 });
 
 /**

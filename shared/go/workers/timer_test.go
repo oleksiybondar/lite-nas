@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -159,4 +160,29 @@ func TestNewPollingTimerWorkerReturnsValidationError(t *testing.T) {
 	if ticks != nil {
 		t.Fatal("ticks != nil, want nil on validation error")
 	}
+}
+
+// TestNonBlockingPollingTimerSkipsBusyIntervals verifies a slow poll does not
+// cause another poll to run before the next scheduled tick.
+func TestNonBlockingPollingTimerSkipsBusyIntervals(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		worker, ticks, err := NewNonBlockingPollingTimerWorker(time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		start := time.Now()
+		worker.Start(ctx)
+		<-ticks
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Fatalf("initial tick after %v, want immediate", elapsed)
+		}
+
+		time.Sleep(2500 * time.Millisecond)
+		<-ticks
+		if elapsed := time.Since(start); elapsed != 3*time.Second {
+			t.Fatalf("next tick after %v, want 3s", elapsed)
+		}
+	})
 }
