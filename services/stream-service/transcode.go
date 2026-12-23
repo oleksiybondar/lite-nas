@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,9 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"lite-nas/shared/fileaccess"
 )
+
+// videoDemuxers excludes formats such as playlists that can open other paths.
+const videoDemuxers = "avi,mov,matroska,webm,mpegts,mpeg,asf,flv,ogg"
 
 // transcode streams a verified user's H.264/AAC fragmented MP4. HEIC decoding
 // uses the bounded private tmpfs before ffmpeg starts. Each invocation follows
@@ -68,6 +74,7 @@ func startUserTranscoder(ctx context.Context, subject fileaccess.Subject, path s
 		"/usr/libexec/lite-nas/stream-service", "--transcode-file", path,
 		strconv.FormatUint(uint64(stat.Dev), 10), strconv.FormatUint(stat.Ino, 10),
 		strconv.FormatInt(start, 10))
+	command.Stderr = os.Stderr
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	output, err := command.StdoutPipe()
 	if err != nil {
@@ -137,21 +144,91 @@ func convertJPEGToVideo(ctx context.Context, jpeg []byte, output io.Writer) erro
 	return command.Run()
 }
 
-// convertFile keeps the original seekable and pipes only converted bytes.
-// Its fixed demuxer list excludes playlist formats that can open other files.
+// canCopyVideo checks the first mapped video on the already-approved descriptor.
+// Unknown or less portable formats stay on the existing encoder path.
+func canCopyVideo(ctx context.Context, file *os.File) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "/usr/bin/ffprobe",
+		"-v", "error", "-max_alloc", "134217728", "-threads", "1",
+		"-probesize", "1048576", "-analyzeduration", "1000000",
+		"-protocol_whitelist", "file", "-format_whitelist", videoDemuxers,
+		"-select_streams", "v:0", "-show_entries",
+		"stream=codec_name,profile,pix_fmt,field_order,level,extradata_size:stream_disposition=attached_pic",
+		"-of", "json", "-i", "/proc/self/fd/0")
+	command.Stdin = file
+	command.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	data, err := command.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, err
+	}
+	var result struct {
+		Streams []struct {
+			Codec      string `json:"codec_name"`
+			Profile    string `json:"profile"`
+			Pixel      string `json:"pix_fmt"`
+			FieldOrder string `json:"field_order"`
+			Level      int    `json:"level"`
+			ExtraSize  int    `json:"extradata_size"`
+			Flags      struct {
+				AttachedPicture int `json:"attached_pic"`
+			} `json:"disposition"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return false, err
+	}
+	if len(result.Streams) != 1 {
+		return false, nil
+	}
+	video := result.Streams[0]
+	switch video.Profile {
+	case "Constrained Baseline", "Baseline", "Main", "High":
+		return video.Codec == "h264" && video.Pixel == "yuv420p" && video.FieldOrder == "progressive" &&
+			video.Level > 0 && video.Level <= 42 && video.ExtraSize > 0 && video.Flags.AttachedPicture == 0, nil
+	default:
+		return false, nil
+	}
+}
+
+// convertFile pipes fragmented MP4 from the seekable source. Explicit time
+// seeks keep encoding because stream copy cannot cut at arbitrary frames.
 func convertFile(ctx context.Context, file *os.File, start int64, output io.Writer) error {
+	if start < 0 || start > 86400 {
+		return fileaccess.ErrInvalidPath
+	}
+	var copyVideo bool
+	if start == 0 {
+		var err error
+		copyVideo, err = canCopyVideo(ctx, file)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			slog.Warn("video compatibility probe failed; using encoder", "cause", err)
+		}
+	}
 	args := []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-max_alloc", "134217728",
 		"-filter_threads", "2", "-threads", "2",
 		"-ss", strconv.FormatInt(start, 10),
 		"-protocol_whitelist", "file",
-		"-format_whitelist", "avi,mov,matroska,webm,mpegts,mpeg,asf,flv,ogg",
+		"-format_whitelist", videoDemuxers,
 		"-i", "/proc/self/fd/0",
 		"-map", "0:v:0", "-map", "0:a:0?",
-		"-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+	}
+	if copyVideo {
+		args = append(args, "-c:v", "copy", "-tag:v", "avc1", "-frag_duration", "1000000")
+	} else {
+		args = append(args, "-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p")
+	}
+	args = append(args,
 		"-c:a", "aac", "-b:a", "128k",
 		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
-	}
+	)
 	command := exec.CommandContext(ctx, "/usr/bin/ffmpeg", args...)
 	command.Stdin = file
 	command.Stdout = output

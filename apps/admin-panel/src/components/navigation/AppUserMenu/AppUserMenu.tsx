@@ -23,6 +23,7 @@ export const AppUserMenu = (): ReactElement | null => {
         fullName={me.user.full_name}
         avatarUrl={avatar ?? me.user.avatar_url}
         onProfile={() => navigate("/preferences/profile")}
+        onSecurity={() => navigate("/preferences/security")}
         onApplicationSettings={() => navigate("/preferences/application")}
         onLogout={() => {
           void logout()

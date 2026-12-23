@@ -2,6 +2,7 @@ import { useLanguage } from "@lite-nas/language";
 import EngineeringRoundedIcon from "@mui/icons-material/EngineeringRounded";
 import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
+import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -23,6 +24,7 @@ export interface UserMenuProps {
   fullName?: string | undefined;
   avatarUrl?: string | null | undefined;
   onProfile: () => void;
+  onSecurity?: (() => void) | undefined;
   onApplicationSettings: () => void;
   onBackgroundWorkers?: (() => void) | undefined;
   onLogout: () => void;
@@ -34,6 +36,7 @@ export const UserMenu = ({
   fullName,
   avatarUrl,
   onProfile,
+  onSecurity,
   onApplicationSettings,
   onBackgroundWorkers,
   onLogout,
@@ -68,6 +71,14 @@ export const UserMenu = ({
           </ListItemIcon>
           <ListItemText primary={getLabel("profile.userProfile")} />
         </MenuItem>
+        {onSecurity ? (
+          <MenuItem data-testid="user-menu-security-link" onClick={() => closeAndRun(onSecurity)}>
+            <ListItemIcon>
+              <SecurityRoundedIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary={getLabel("navigation.Security")} />
+          </MenuItem>
+        ) : null}
         <MenuItem
           data-testid="user-menu-application-settings-link"
           onClick={() => closeAndRun(onApplicationSettings)}

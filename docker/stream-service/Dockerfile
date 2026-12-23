@@ -10,6 +10,7 @@ RUN timeout -k 10s 900s apt-get update \
     && timeout -k 10s 900s apt-get install --no-install-recommends -y \
         ffmpeg libheif-examples libheif-plugin-libde265 sudo \
     && ffmpeg -hide_banner -encoders 2>/dev/null | grep libx264 >/dev/null \
+    && test -x /usr/bin/ffprobe \
     && heif-dec --list-decoders 2>/dev/null | grep libde265 >/dev/null \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

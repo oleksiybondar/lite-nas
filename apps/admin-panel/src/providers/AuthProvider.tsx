@@ -5,6 +5,7 @@ import { refreshAuth } from "@helpers/auth-refresh";
 import { createFetchRequestBuilder } from "@helpers/fetch-request-builder";
 import { useApi } from "@hooks/useApi";
 import {
+  type AuthFlow,
   authFlowSchema,
   type PasswordConversation,
   passwordReplySchema,
@@ -12,7 +13,7 @@ import {
 import { authDestination } from "@lite-nas/profile";
 import { loginRequestSchema } from "@schemas/auth/login";
 import { authMeResponseSchema } from "@schemas/auth/session";
-import type { PropsWithChildren, ReactElement } from "react";
+import type { Dispatch, PropsWithChildren, ReactElement, SetStateAction } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -87,7 +88,7 @@ const useAuthProviderValue = (): AuthContextValue => {
 /** Sends PAM answers and updates the pending login conversation. */
 const useReplyPasswordChange = (
   passwordConversation: PasswordConversation | null,
-  setPasswordConversation: (conversation: PasswordConversation | null) => void,
+  setPasswordConversation: Dispatch<SetStateAction<PasswordConversation | null>>,
   loadMe: () => Promise<Response>,
 ): NonNullable<AuthContextValue["replyPasswordChange"]> => {
   return useCallback(
@@ -97,44 +98,40 @@ const useReplyPasswordChange = (
         sequence: conversation.sequence,
         answer,
       });
-      const response = await fetch(passwordReplyPath, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      return applyPasswordReply({
-        response,
-        conversation,
-        currentConversation: passwordConversation,
-        setPasswordConversation,
-        loadMe,
-      });
+      const isLoginReply = passwordConversation?.id === conversation.id;
+      let nextConversation: PasswordConversation | null = null;
+      try {
+        const response = await fetch(passwordReplyPath, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) return response;
+
+        const { data } = authFlowSchema.parse(await response.clone().json());
+        nextConversation = data.conversation ?? null;
+        return await completePasswordReply(response, data, loadMe, isLoginReply);
+      } finally {
+        setPasswordConversation((current) =>
+          isLoginReply && current === passwordConversation ? nextConversation : current,
+        );
+      }
     },
     [passwordConversation, setPasswordConversation, loadMe],
   );
 };
 
-/** Applies a validated PAM reply and reloads the session after completed login. */
-const applyPasswordReply = async ({
-  response,
-  conversation,
-  currentConversation,
-  setPasswordConversation,
-  loadMe,
-}: {
-  response: Response;
-  conversation: PasswordConversation;
-  currentConversation: PasswordConversation | null;
-  setPasswordConversation: (conversation: PasswordConversation | null) => void;
-  loadMe: () => Promise<Response>;
-}): Promise<Response> => {
-  if (!response.ok) return response;
-  const { data } = authFlowSchema.parse(await response.clone().json());
-  if (currentConversation?.id === conversation.id)
-    setPasswordConversation(data.conversation ?? null);
-  if (data.authenticated && !data.conversation) await loadMe();
-  return response;
+/** Confirms the session after authentication and propagates session failures to the login form. */
+const completePasswordReply = async (
+  response: Response,
+  data: AuthFlow,
+  loadMe: () => Promise<Response>,
+  isLoginReply: boolean,
+): Promise<Response> => {
+  if (!data.authenticated || data.conversation) return response;
+  const current = await loadMe();
+  return isLoginReply && !current.ok ? current : response;
 };
 
 /** Starts an on-demand PAM change using the current browser session. */

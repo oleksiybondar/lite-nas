@@ -69,6 +69,16 @@ for profile in 4gb 8gb 16gb; do
 	assert_equal 1 "$(grep -Fc -- '--mount type=bind,source=/dev/log,target=/dev/log,readonly' "$unit")" "$profile PAM audit socket"
 done
 
+# Check each container's actual cgroup parent, not the Docker launcher.
+for unit_dir in "$root/configs/etc/systemd/system" "$root/configs/performance-profiles/"{4gb,8gb,16gb}/systemd; do
+	for service in file-service stream-service; do
+		slice="system-lite_nas_${service//-/_}.slice"
+		assert_equal "200%" "$(sed -n 's/^CPUQuota=//p' "$unit_dir/$slice")" "$unit_dir $service CPU quota"
+		assert_equal "100" "$(sed -n 's/^CPUWeight=//p' "$unit_dir/$slice")" "$unit_dir $service CPU weight"
+		assert_equal "1" "$(grep -Fc -- "--cgroup-parent=$slice " "$unit_dir/lite-nas-$service.service")" "$unit_dir $service cgroup parent"
+	done
+done
+
 # Keep model workers from consuming unbounded CPU/swap or reloading endlessly
 # after an OOM; systemd and session resources remain prioritized separately.
 model_slice="$root/configs/etc/systemd/system/system-lite_nas_moments_models.slice"

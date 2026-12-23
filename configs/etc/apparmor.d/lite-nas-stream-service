@@ -35,6 +35,7 @@ profile lite-nas-stream-service flags=(attach_disconnected,mediate_deleted) {
   /usr/lib/sudo/** mr,
   /usr/libexec/sudo/** mr,
   /usr/bin/ffmpeg ix,
+  /usr/bin/ffprobe ix,
   /usr/bin/heif-dec ix,
   /tmp/ rw,
   /tmp/lite-nas-preview-*/ rw,

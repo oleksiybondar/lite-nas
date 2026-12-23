@@ -48,9 +48,10 @@ type WorkerConfig struct {
 //   - It accepts already-decoded alert payloads and owns only rendering and
 //     SMTP delivery.
 type Worker struct {
-	config WorkerConfig
-	input  <-chan loggingmanagercontract.AlertPayload
-	send   func(context.Context, smtpRequest) error
+	config        WorkerConfig
+	input         <-chan loggingmanagercontract.AlertPayload
+	send          func(context.Context, smtpRequest) error
+	alertTemplate *template.Template
 }
 
 type smtpRequest struct {
@@ -79,7 +80,8 @@ type alertTemplateAlert struct {
 	TriggerValue  string
 }
 
-// NewWorker validates configuration and constructs one notifier worker.
+// NewWorker validates configuration and loads the alert template when delivery
+// is enabled. Template changes take effect after restarting the notifier.
 func NewWorker(
 	config WorkerConfig,
 	input <-chan loggingmanagercontract.AlertPayload,
@@ -103,11 +105,20 @@ func NewWorker(
 		return Worker{}, errMissingSenderAddress
 	}
 
-	return Worker{
+	worker := Worker{
 		config: config,
 		input:  input,
 		send:   sendSMTPMessage,
-	}, nil
+	}
+	if len(config.Email.To)+len(config.Email.CC) > 0 {
+		path := filepath.Join(config.TemplatesPath, alertTemplateFileName)
+		parsed, err := template.ParseFiles(path)
+		if err != nil {
+			return Worker{}, fmt.Errorf("load email alert template %q: %w", path, err)
+		}
+		worker.alertTemplate = parsed
+	}
+	return worker, nil
 }
 
 // Run processes alert payloads until context cancellation or channel close.
@@ -155,8 +166,7 @@ func (worker Worker) processAlert(ctx context.Context, alert loggingmanagercontr
 		return nil
 	}
 
-	templateName := templateNameForAlert(alert)
-	htmlBody, err := worker.renderTemplate(templateName, alert)
+	htmlBody, err := worker.renderTemplate(alert)
 	if err != nil {
 		return err
 	}
@@ -180,19 +190,10 @@ func (worker Worker) recipientList() []string {
 	return recipients
 }
 
-// renderTemplate renders one notifier template against one alert payload.
-func (worker Worker) renderTemplate(
-	templateName string,
-	alert loggingmanagercontract.AlertPayload,
-) (string, error) {
-	templatePath := filepath.Join(worker.config.TemplatesPath, templateName)
-	parsedTemplate, err := template.ParseFiles(templatePath)
-	if err != nil {
-		return "", err
-	}
-
+// renderTemplate executes the startup-loaded template for one alert.
+func (worker Worker) renderTemplate(alert loggingmanagercontract.AlertPayload) (string, error) {
 	var rendered bytes.Buffer
-	if err = parsedTemplate.Execute(&rendered, buildAlertTemplateData(worker.config.Hostname, alert)); err != nil {
+	if err := worker.alertTemplate.Execute(&rendered, buildAlertTemplateData(worker.config.Hostname, alert)); err != nil {
 		return "", err
 	}
 
@@ -214,11 +215,6 @@ func (worker Worker) subjectForAlert(alert loggingmanagercontract.AlertPayload) 
 	}
 
 	return fmt.Sprintf("%s %s", prefix, baseSubject)
-}
-
-// templateNameForAlert chooses the renderer template for one alert payload.
-func templateNameForAlert(_ loggingmanagercontract.AlertPayload) string {
-	return alertTemplateFileName
 }
 
 // buildAlertTemplateData maps one alert payload into the template view model.

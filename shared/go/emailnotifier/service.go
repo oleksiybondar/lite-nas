@@ -49,7 +49,7 @@ func NewInfraModule(configPath string, serviceName string) (Infra, error) {
 		return Infra{}, err
 	}
 
-	core, err := sharedmodules.NewCoreClientServerInfra(serviceName, cfg.Logging, cfg.Messaging)
+	core, err := sharedmodules.NewCoreServerInfra(serviceName, cfg.Logging, cfg.Messaging)
 	if err != nil {
 		return Infra{}, err
 	}

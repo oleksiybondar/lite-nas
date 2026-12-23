@@ -81,9 +81,43 @@ and stderr. Docker's logging driver may also store those streams separately;
 selecting `journald` as a Docker logging driver is a distinct configuration
 choice.
 
+### Container CPU controls
+
 The integrity scanner uses the default CPU and I/O weights across all
 profiles. Each profile caps the integrity slice at a 200% CPU quota and
 sets memory limits for the available RAM.
+
+File Service and Stream Service have separate container slices:
+`system-lite_nas_file_service.slice` and `system-lite_nas_stream_service.slice`.
+In every performance profile, each slice's `CPUQuota=200%` caps its container
+and helpers at two logical CPUs' worth of time. `CPUWeight=100` is the default
+relative share under contention, not another limit. Check the slice rather
+than the Docker launcher: Docker can report no explicit container quota while
+the parent slice still enforces one.
+
+On cgroup v2, sample these counters before and after the same transfer
+workload to check whether the quota is limiting throughput:
+
+```bash
+for unit in system-lite_nas_file_service.slice system-lite_nas_stream_service.slice; do
+    slice=$(systemctl --no-pager show -p ControlGroup --value "$unit")
+    if [[ -n "$slice" ]]; then
+        printf '%s\n' "$unit"
+        cat "/sys/fs/cgroup$slice"/{cpu.max,cpu.weight,cpu.stat}
+    fi
+done
+```
+
+Compare the change in `usage_usec` with elapsed time and payload bytes, and
+check whether `nr_throttled` and `throttled_usec` increased. Measure full
+downloads, high-offset range reads, and server-side copies separately:
+they exercise different code paths. For ranges, compare equal payload sizes
+at offset zero and near the end. HTTP range reads and Moments source-chunk
+reads currently stream and discard the prefix, so CPU and I/O can increase
+with the offset even if the response size stays the same.
+Stream Service already seeks for original playback. Measure originals, video
+transcodes, and HEIC previews separately; see the [Stream Service Raspberry Pi
+playback check](../services/stream-service/README.md#raspberry-pi-playback-check).
 
 Recovery access has higher relative CPU and I/O weights. `ssh.service` has a
 32 MiB memory minimum and a negative OOM score adjustment; `user.slice` has a
@@ -233,8 +267,8 @@ separate Docker init executable.
 File Service and Stream Service also run from final Stage 0-based images; the
 images contain the Go services, and File Service additionally contains its
 `lite-nas-file-writer` helper. These executables are image contents, not host
-runtime dependencies. Stream Service's image supplies FFmpeg with `libx264`
-and `heif-dec` with `libde265`, so neither codec package is required on the
+runtime dependencies. Stream Service's image supplies FFmpeg with `libx264`,
+`ffprobe`, and `heif-dec` with `libde265`, so neither codec package is required on the
 host. Both services map host-absolute request paths through the deployed
 `host_prefix=/mnt/host` only at filesystem boundaries, preserving host paths
 for RBAC decisions and API responses. Their systemd units map the dedicated

@@ -32,22 +32,34 @@ func NewCoreClientInfra(
 	loggingConfig sharedconfig.LoggingConfig,
 	messagingConfig sharedconfig.MessagingConfig,
 ) (CoreInfra, error) {
-	log, logCleanup, err := applog.NewAppLogger(serviceName, loggingConfig)
+	core, err := newCoreLoggingInfra(serviceName, loggingConfig)
 	if err != nil {
 		return CoreInfra{}, err
 	}
 
-	client, err := messaging.NewClient(messagingConfig, log, messaging.NewJSONCodec())
+	client, err := messaging.NewClient(messagingConfig, core.Logger, messaging.NewJSONCodec())
 	if err != nil {
-		logCleanup()
+		core.Close()
 		return CoreInfra{}, err
 	}
 
-	return CoreInfra{
-		Logger:     log,
-		logCleanup: logCleanup,
-		Client:     client,
-	}, nil
+	core.Client = client
+	return core, nil
+}
+
+// NewCoreServerInfra constructs the shared logger and inbound messaging server
+// without opening an outbound client connection.
+func NewCoreServerInfra(
+	serviceName string,
+	loggingConfig sharedconfig.LoggingConfig,
+	messagingConfig sharedconfig.MessagingConfig,
+) (CoreInfra, error) {
+	core, err := newCoreLoggingInfra(serviceName, loggingConfig)
+	if err != nil {
+		return CoreInfra{}, err
+	}
+
+	return core.withServer(messagingConfig)
 }
 
 // NewCoreClientServerInfra constructs the shared logger, outbound client, and
@@ -62,6 +74,22 @@ func NewCoreClientServerInfra(
 		return CoreInfra{}, err
 	}
 
+	return core.withServer(messagingConfig)
+}
+
+// newCoreLoggingInfra initializes the logger and its owned cleanup function.
+func newCoreLoggingInfra(serviceName string, loggingConfig sharedconfig.LoggingConfig) (CoreInfra, error) {
+	log, logCleanup, err := applog.NewAppLogger(serviceName, loggingConfig)
+	if err != nil {
+		return CoreInfra{}, err
+	}
+
+	return CoreInfra{Logger: log, logCleanup: logCleanup}, nil
+}
+
+// withServer opens the inbound connection and releases existing dependencies
+// if the connection cannot be established.
+func (core CoreInfra) withServer(messagingConfig sharedconfig.MessagingConfig) (CoreInfra, error) {
 	server, err := messaging.NewServer(messagingConfig, core.Logger, messaging.NewJSONCodec())
 	if err != nil {
 		core.Close()

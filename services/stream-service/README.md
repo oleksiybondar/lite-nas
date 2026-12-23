@@ -49,6 +49,11 @@ Ogg containers; it excludes playlist demuxers that could load another path.
 A codec that the installed ffmpeg cannot decode still fails; original delivery
 does not promise browser decoding.
 
+When playback starts at zero, fallback copies progressive, 8-bit 4:2:0
+H.264 video in Baseline, Main, or High profile through level 4.2 into the MP4
+without re-encoding. Audio is still converted to AAC. Other video and nonzero
+seeks use the encoder: a copied stream cannot start at an arbitrary frame.
+
 HEIC/HEIF stills use `GET /s/preview/<absolute-host-path>` for a JPEG browser
 preview. The same Auth, RBAC, path, and inode checks run for every request.
 The original HEIC remains available through File Service for downloading.
@@ -68,15 +73,32 @@ three one-second H.264 frames. This is a static video: these HEIC files contain
 no motion frames, and the service cannot reconstruct Live Photo motion without
 a separate movie component. A HEIC video conversion accepts `start=0` only.
 
-The Stream Service image supplies `/usr/bin/ffmpeg` and its codecs.
+The Stream Service image supplies `ffmpeg`, `ffprobe`, and the codecs.
 The verified Unix user's helper opens the approved inode and gives ffmpeg a
 seekable descriptor for source video. It writes its MP4 to the HTTP response
 through memory pipes. Video sources do not create a temporary media file;
-HEIC conversion uses the private JPEG temporary file described above. Each process uses at
-most two codec threads, the service admits two conversions at once, and
-systemd limits the service tree to 1 GiB memory and 200% CPU. Client disconnect
-cancels the process. An ffmpeg error before output returns 422; a missing
-ffmpeg executable returns 503.
+HEIC conversion uses the private JPEG temporary file described above. Codecs
+are configured for two threads, and video transcodes and HEIC previews share
+two conversion slots. The container's systemd slice caps the whole tree at
+200% CPU, with `CPUWeight=100` and a profile-dependent memory limit (142 MiB
+in the 4 GB profile). Client disconnect cancels the process. An ffmpeg error
+before output returns 422; a missing ffmpeg executable returns 503.
+
+### Raspberry Pi playback check
+
+On a physical Raspberry Pi 5 with the `4gb` profile, play a native H.264/AAC
+MP4, a fallback video with compatible H.264 and non-AAC audio, a video that
+requires full fallback transcoding, and a HEIC preview from Moments. Then
+repeat fallback playback with two viewers and exercise a seek while a File
+Service transfer is active. Use media with the
+resolution, frame rate, and codecs expected in production.
+
+Record startup and seek times and whether playback stalls after startup.
+Capture the [slice CPU counters](../../docs/docker.md#container-cpu-controls)
+before and after each run. A rise in throttled periods identifies quota
+pressure but does not by itself indicate a playback problem. Verify that
+fallback playback keeps up in real time, HEIC previews load, and original
+playback and file transfers remain responsive during concurrent work.
 
 ## Host access
 

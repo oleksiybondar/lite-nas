@@ -102,7 +102,7 @@ const useLoginForm = ({
           getLabel("admin.loginFailed"),
         ),
       () => setError(getLabel("admin.loginFailed")),
-    );
+    ).finally(() => setPassword(""));
   };
 
   const onAnswer = async (answer: string): Promise<void> => {
@@ -160,7 +160,12 @@ const handleLoginFormResponse = async (
     return;
   }
   const { data } = authFlowSchema.parse(await response.clone().json());
-  if (data.authenticated) onAuthenticated(await readLoginRedirect(response));
+  if (data.conversation) return;
+  if (data.authenticated) {
+    onAuthenticated(await readLoginRedirect(response));
+  } else {
+    setError(failureMessage);
+  }
 };
 
 /** Applies the next PAM prompt or final password-change result to the form. */
@@ -180,11 +185,12 @@ const handlePasswordAnswerResponse = async ({
     return;
   }
   const { data } = authFlowSchema.parse(await response.clone().json());
-  if (data.status === "denied") {
+  if (data.conversation) return;
+  if (data.authenticated) {
+    onAuthenticated(data.redirect_to ?? destination);
+  } else {
     onError(data.messages);
-    return;
   }
-  if (data.authenticated && !data.conversation) onAuthenticated(data.redirect_to ?? destination);
 };
 
 /** Chooses a PAM failure message while retaining localized fallback text. */

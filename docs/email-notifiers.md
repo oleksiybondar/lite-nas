@@ -26,6 +26,10 @@ Template directories:
 - `/etc/lite-nas/system-email-notifier/alert.html`
 - `/etc/lite-nas/security-email-notifier/alert.html`
 
+When recipients are configured, each notifier loads its template at startup
+and reuses it for every alert. Restart the corresponding notifier after editing
+its `alert.html`. A missing or invalid template prevents it from starting.
+
 Postfix default config (seeded only when absent; local files are preserved):
 
 - `/etc/postfix/main.cf`

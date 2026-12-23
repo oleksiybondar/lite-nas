@@ -59,6 +59,98 @@ func TestFFmpegConvertsOriginalVideoToFragmentedMP4(t *testing.T) {
 	}
 }
 
+// Requirements: stream-service-svc/FR-005 and TR-001.
+func TestFFmpegCopiesOnlyCompatibleUnseekedVideo(t *testing.T) {
+	for _, test := range []struct {
+		name, pixelFormat string
+		start             int64
+		copied            bool
+	}{
+		{name: "compatible video", pixelFormat: "yuv420p", copied: true},
+		{name: "incompatible pixel format", pixelFormat: "yuv444p"},
+		{name: "seek inside a GOP", pixelFormat: "yuv420p", start: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := mustSyntheticH264(t, test.pixelFormat)
+			var output bytes.Buffer
+			if err := convertFile(t.Context(), source, test.start, &output); err != nil {
+				t.Fatal(err)
+			}
+			original := mustVideoPacketHashes(t, source.Name(), nil)
+			converted := mustVideoPacketHashes(t, "pipe:0", &output)
+			if test.copied {
+				if !bytes.Equal(original, converted) {
+					t.Fatal("passthrough modified the compressed video packets")
+				}
+				return
+			}
+			for _, packet := range bytes.Fields(converted) {
+				if bytes.Contains(original, packet) {
+					t.Fatal("encoder path retained an original compressed video packet")
+				}
+			}
+		})
+	}
+}
+
+// Requirements: stream-service-svc/FR-005 and TR-001.
+func TestFFmpegConvertsAudioDuringVideoPassthrough(t *testing.T) {
+	source := mustSyntheticH264(t, "yuv420p")
+	var output bytes.Buffer
+	if err := convertFile(t.Context(), source, 0, &output); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("/usr/bin/ffprobe", "-v", "error", "-select_streams", "a:0",
+		"-show_entries", "stream=codec_name", "-of", "csv=p=0", "-i", "pipe:0")
+	command.Stdin = &output
+	codec, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("read audio codec: %v: %s", err, codec)
+	}
+	if got := strings.TrimSpace(string(codec)); got != "aac" {
+		t.Fatalf("audio codec = %q, want AAC", got)
+	}
+}
+
+// mustSyntheticH264 creates a small H.264 source with non-AAC audio and a
+// single keyframe so the one-second seek is not aligned to it.
+func mustSyntheticH264(t *testing.T, pixelFormat string) *os.File {
+	t.Helper()
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("host %s is not installed", tool)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "source.mkv")
+	command := exec.Command("/usr/bin/ffmpeg", "-nostdin", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=64x64:rate=4",
+		"-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000",
+		"-t", "3", "-c:v", "libx264", "-threads", "1", "-g", "30",
+		"-keyint_min", "30", "-sc_threshold", "0", "-pix_fmt", pixelFormat, "-c:a", "pcm_s16le", path)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("create H.264 source: %v: %s", err, output)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	return file
+}
+
+// mustVideoPacketHashes reads compressed video packet hashes without decoding.
+func mustVideoPacketHashes(t *testing.T, input string, stdin io.Reader) []byte {
+	t.Helper()
+	command := exec.Command("/usr/bin/ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_packets", "-show_entries", "packet=data_hash", "-show_data_hash", "sha256", "-of", "csv=p=0", "-i", input)
+	command.Stdin = stdin
+	output, err := command.CombinedOutput()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("read video packet hashes: %v: %s", err, output)
+	}
+	return output
+}
+
 // Requirements: stream-service-svc/FR-005.
 func TestFFmpegConvertsStillJPEGToFragmentedMP4(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {

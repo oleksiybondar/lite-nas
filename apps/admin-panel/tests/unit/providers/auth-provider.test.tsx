@@ -3,9 +3,12 @@ import type { ApiContextValue } from "@dto/api/api";
 import type { AuthMeDTO } from "@dto/auth/auth";
 import type { ApiRequestBuilder } from "@helpers/api-request-builder";
 import { useAuth } from "@hooks/useAuth";
+import { LanguageProvider } from "@lite-nas/language";
 import { AuthProvider } from "@providers/AuthProvider";
+import { AuthRouteGuard } from "@routes/AuthRouteGuard";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 describe("AuthProvider initialization", () => {
   afterEach(() => {
@@ -127,6 +130,79 @@ describe("AuthProvider commands", () => {
     expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:yes:admin");
   });
 });
+
+describe("Admin MFA sign-in", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("opens the requested page after MFA and session confirmation", async () => {
+    await submitMFALogin(completedLogin, responseWithJson(200, { data: authenticatedMe }));
+
+    expect(await screen.findByText("System page")).toBeInTheDocument();
+  });
+
+  test("returns to the credential form when the gateway rejects the code request", async () => {
+    await submitMFALogin(() => responseWithStatus(503), responseWithStatus(401));
+
+    expect(await screen.findByTestId("login-form")).toBeInTheDocument();
+  });
+
+  test("reports a sign-in failure when the completed MFA response has no usable session", async () => {
+    await submitMFALogin(completedLogin, responseWithStatus(401));
+
+    expect(await screen.findByText("Verification failed. Sign in again.")).toBeInTheDocument();
+  });
+});
+
+/** Delivers a login success response from the gateway's conversation endpoint. */
+const completedLogin = (): Response =>
+  responseWithJson(200, { data: { authenticated: true, user: { id: "admin-id" } } });
+
+/** Signs in through the admin form and submits the gateway's OTP prompt. */
+const submitMFALogin = async (reply: () => Response, currentSession: Response): Promise<void> => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        responseWithJson(200, {
+          data: {
+            authenticated: false,
+            status: "mfa_required",
+            user: { id: "" },
+            conversation: {
+              id: "pending-login",
+              sequence: 1,
+              prompt: "LiteNAS verification code:",
+              secret: true,
+              otp: true,
+              expires_at: "2030-01-01T00:00:00Z",
+            },
+          },
+        }),
+      )
+      .mockImplementationOnce(async () => reply()),
+  );
+  renderWithApi(
+    <LanguageProvider>
+      <MemoryRouter initialEntries={["/login?redirect_to=%2Fsystem"]}>
+        <Routes>
+          <Route element={<AuthRouteGuard />}>
+            <Route path="/login" />
+            <Route element={<span>System page</span>} path="/system" />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </LanguageProvider>,
+    responseWithStatus(401),
+    currentSession,
+  );
+  fireEvent.change(await screen.findByLabelText(/Login/i), { target: { value: "admin" } });
+  fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "passw" } });
+  fireEvent.click(screen.getByTestId("login-submit-button"));
+  const otp = await screen.findByRole("textbox", { name: /verification code/i });
+  fireEvent.change(otp, { target: { value: "012345" } });
+  fireEvent.click(screen.getByTestId("pam-prompt-submit"));
+};
 
 /**
  * Consumer used to exercise AuthProvider through the public hook contract.

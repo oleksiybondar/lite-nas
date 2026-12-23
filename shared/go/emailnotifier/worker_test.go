@@ -27,6 +27,38 @@ func TestNewWorkerRejectsNilInputChannel(t *testing.T) {
 	}
 }
 
+// TestNewWorkerRejectsInvalidAlertTemplate checks that syntax errors prevent startup.
+func TestNewWorkerRejectsInvalidAlertTemplate(t *testing.T) {
+	t.Parallel()
+
+	cfg := buildWorkerConfig(t)
+	path := filepath.Join(cfg.TemplatesPath, alertTemplateFileName)
+	if err := os.WriteFile(path, []byte("{{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewWorker(cfg, make(chan loggingmanagercontract.AlertPayload)); err == nil {
+		t.Fatal("NewWorker() accepted an invalid alert template")
+	}
+}
+
+// TestRenderUsesStartupTemplate verifies that rendering does not reopen the file.
+func TestRenderUsesStartupTemplate(t *testing.T) {
+	t.Parallel()
+
+	cfg := buildWorkerConfig(t)
+	worker := mustNewWorker(t, cfg, make(chan loggingmanagercontract.AlertPayload))
+	if err := os.Remove(filepath.Join(cfg.TemplatesPath, alertTemplateFileName)); err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := worker.renderTemplate(buildAlertPayload())
+	if err != nil {
+		t.Fatalf("renderTemplate() error = %v", err)
+	}
+	assertContains(t, body, "RAM usage is above threshold")
+}
+
 func TestRunReturnsNilWhenInputChannelCloses(t *testing.T) {
 	t.Parallel()
 
@@ -45,6 +77,7 @@ func TestProcessAlertSkipsDeliveryWhenRecipientsEmpty(t *testing.T) {
 	cfg := buildWorkerConfig(t)
 	cfg.Email.To = nil
 	cfg.Email.CC = nil
+	cfg.TemplatesPath = t.TempDir()
 
 	worker := mustNewWorker(t, cfg, make(chan loggingmanagercontract.AlertPayload))
 	deliveries := 0
@@ -118,7 +151,7 @@ func TestSecurityAlertTemplateRendersMitigationBlock(t *testing.T) {
 	cfg := buildWorkerConfig(t)
 	cfg.TemplatesPath = filepath.Join("..", "..", "..", "configs", "etc", "lite-nas", "security-email-notifier")
 	worker := mustNewWorker(t, cfg, make(chan loggingmanagercontract.AlertPayload))
-	body, err := worker.renderTemplate(alertTemplateFileName, loggingmanagercontract.AlertPayload{Category: "security", Mitigate: "Review source.\nRestrict if hostile."})
+	body, err := worker.renderTemplate(loggingmanagercontract.AlertPayload{Category: "security", Mitigate: "Review source.\nRestrict if hostile."})
 	if err != nil {
 		t.Fatal(err)
 	}
