@@ -81,10 +81,9 @@ and stderr. Docker's logging driver may also store those streams separately;
 selecting `journald` as a Docker logging driver is a distinct configuration
 choice.
 
-The integrity scanner has CPU and I/O weights of 25 across all profiles.
-Under contention it receives a smaller share than a sibling with the default
-weight of 100. I/O weighting depends on the storage stack. Scans may take
-longer on a busy host. Their schedule, coverage and 200% CPU quota stay the same.
+The integrity scanner uses the default CPU and I/O weights across all
+profiles. Each profile caps the integrity slice at a 200% CPU quota and
+sets memory limits for the available RAM.
 
 Recovery access has higher relative CPU and I/O weights. `ssh.service` has a
 32 MiB memory minimum and a negative OOM score adjustment; `user.slice` has a
