@@ -15,8 +15,8 @@ ExecStart=/usr/bin/docker run \
     --rm \
     --name lite-nas-postfix \
     --cgroup-parent=system-lite_nas_postfix.slice \
-    --memory=108m \
-    --memory-swap=135m \
+    --memory=128m \
+    --memory-swap=200m \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network host \

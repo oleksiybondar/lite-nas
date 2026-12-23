@@ -2,6 +2,6 @@
 Description=LiteNAS postfix container resource controls
 
 [Slice]
-MemoryHigh=24M
-MemoryMax=28M
-MemorySwapMax=28M
+MemoryHigh=36M
+MemoryMax=40M
+MemorySwapMax=72M
