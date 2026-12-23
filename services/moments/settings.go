@@ -27,7 +27,7 @@ const mediaProcessorUnit = "lite-nas-moments-media-processor.service"
 
 // modelPolicySettings defines the persisted default-on policies independently of service modes.
 var modelPolicySettings = []struct{ name, description string }{
-	{contract.ModelOffloadSetting, "Unload AI models after 30 minutes of inactivity"},
+	{contract.ModelOffloadSetting, "Unload AI models after 5 minutes of inactivity"},
 	{contract.SingleBackgroundModelSetting, "Use a single background model and unload before switching workers"},
 }
 
@@ -58,7 +58,7 @@ func createSettings(db *sql.DB) error {
 	}
 	for _, policy := range modelPolicySettings {
 		if _, err := tx.Exec(`INSERT INTO settings (name, value, description) VALUES (?, 'true', ?)
-			ON CONFLICT(name) DO NOTHING`, policy.name, policy.description); err != nil {
+			ON CONFLICT(name) DO UPDATE SET description=excluded.description`, policy.name, policy.description); err != nil {
 			return err
 		}
 	}

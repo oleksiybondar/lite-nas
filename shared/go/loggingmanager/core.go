@@ -156,23 +156,16 @@ func ensureCoreValidator(deps *CoreDeps) error {
 	return nil
 }
 
-// Cleanup enforces event and occurrence retention limits and removes rows that
-// no longer belong to retained events.
+// Cleanup enforces event retention and removes rows that no longer belong to
+// retained events. The writer enforces per-event occurrence retention.
 func (core *Core) Cleanup(ctx context.Context) error {
-	queries := make([]query.Query, 0, 6)
-	if core.maxEvents > 0 {
-		queries = append(queries, query.DeleteOldestEventsBeyondLimit(core.maxEvents))
-	}
-	if core.maxOccurrences > 0 {
-		queries = append(queries, query.DeleteOccurrencesPerEventBeyondLimit(core.maxOccurrences))
-	}
-	queries = append(queries,
+	return executeQueryBatch(ctx, core.db, []query.Query{
+		query.DeleteOldestEventsBeyondLimit(core.maxEvents),
 		query.DeleteOrphanLifecycle(),
 		query.DeleteOrphanEventState(),
 		query.DeleteOrphanOccurrences(),
 		query.DeleteOrphanEventMeta(),
-	)
-	return executeQueryBatch(ctx, core.db, queries)
+	})
 }
 
 // CreateEvent creates one new retained event identity and enqueues all writes
@@ -221,8 +214,8 @@ func (core *Core) CreateEvent(input dto.CreateEventInput) (string, error) {
 // AddOccurrence enqueues one occurrence write.
 func (core *Core) AddOccurrence(row dto.OccurrenceRow) error {
 	core.writerInputCh <- WriteRequest{
-		Query:              query.InsertOccurrence(row),
-		TouchesOccurrences: true,
+		Query:             query.InsertOccurrence(row),
+		OccurrenceEventID: &row.EventID,
 	}
 	return nil
 }
@@ -234,6 +227,13 @@ func (core *Core) initialize(ctx context.Context) error {
 	}
 
 	if err := core.Cleanup(ctx); err != nil {
+		return err
+	}
+
+	// Reconcile databases from earlier versions and lower retention limits.
+	if err := executeQueryBatch(ctx, core.db, []query.Query{
+		query.DeleteOccurrencesPerEventBeyondLimit(core.maxOccurrences),
+	}); err != nil {
 		return err
 	}
 

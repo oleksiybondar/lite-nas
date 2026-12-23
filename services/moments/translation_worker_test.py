@@ -76,6 +76,16 @@ class TranslationWorkerTests(unittest.TestCase):
             translate_text.translate("hej igen", "da", "en", loaded)
             loader.assert_called_once_with("da-en")
 
+    def test_direction_switch_evicts_previous_sessions(self):
+        """IR-004: translation retains only one direction's encoder and decoder."""
+        loaded = {"uk-en": object()}
+        with (
+            patch.object(translate_text, "load_direction", return_value=object()),
+            patch.object(translate_text, "release_memory") as release,
+        ):
+            translate_text._cached_direction("en-da", loaded)
+        self.assertEqual((set(loaded), release.call_count), ({"en-da"}, 1))
+
     def test_detector_reuses_owned_classifier(self):
         """IR-004: detection reuses an explicitly owned, unloadable classifier."""
         identifier = Mock()

@@ -461,6 +461,7 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 		}
 	}
 
+	backgroundModelBusy := c.scans != nil && c.scans.hasActiveModelTask()
 	for _, filter := range []struct {
 		values  []string
 		allowed map[string]bool
@@ -482,7 +483,8 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			seen[value] = true
 		}
 	}
-	if input.SearchMode == "" && input.Q != "" && c.scans != nil && c.scans.places != nil && c.scans.places.permitsModel("TRANSLATION") && c.scans.places.messaging != nil {
+	if input.SearchMode == "" && input.Q != "" && !backgroundModelBusy && c.scans != nil &&
+		c.scans.places != nil && c.scans.places.permitsModel("TRANSLATION") && c.scans.places.messaging != nil {
 		translationCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		language, detectErr := c.scans.detectTranslationLanguage(translationCtx, input.Q)
 		if detectErr == nil && language != "en" {

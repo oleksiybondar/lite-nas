@@ -3,9 +3,12 @@
 import json
 from pathlib import Path
 
+from model_runtime import release_memory
+
 LANGUAGES = {"en", "uk", "da"}
 MODEL_ROOT = Path("/usr/local/lib/lite-nas/moments/opus-onnx-model")
 MODEL_ID = "Helsinki-NLP/opus-mt"
+DIRECTION_PAIRS = ("en-uk", "uk-en", "en-da", "da-en")
 
 
 def load_model() -> dict:
@@ -45,9 +48,7 @@ def translate(text: str, source: str, target: str, loaded: dict | None = None) -
     import numpy as np
 
     pair = f"{source}-{target}"
-    if pair not in cache:
-        cache[pair] = load_direction(pair)
-    tokenizer, config, encoder, decoder = cache[pair]
+    tokenizer, config, encoder, decoder = _cached_direction(pair, cache)
     encoded = tokenizer(text, return_tensors="np", truncation=True, max_length=512)
     hidden = encoder.run(None, dict(encoded))[0]
     tokens = [config["decoder_start_token_id"]]
@@ -70,9 +71,23 @@ def translate(text: str, source: str, target: str, loaded: dict | None = None) -
     return result
 
 
+def _cached_direction(pair: str, cache: dict):
+    """Keep only the active OPUS direction's native sessions in the runtime cache."""
+    if pair not in cache:
+        evicted = False
+        for loaded_pair in DIRECTION_PAIRS:
+            if loaded_pair in cache:
+                del cache[loaded_pair]
+                evicted = True
+        if evicted:
+            release_memory()
+        cache[pair] = load_direction(pair)
+    return cache[pair]
+
+
 def load_direction(pair: str):
     """Load one validated OPUS direction's tokenizer and both CPU ONNX sessions."""
-    if pair not in {"en-uk", "uk-en", "en-da", "da-en"}:
+    if pair not in DIRECTION_PAIRS:
         raise ValueError("unsupported translation direction")
     from transformers import MarianTokenizer
     import onnxruntime as ort

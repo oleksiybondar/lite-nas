@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import importlib.util
+import io
 import json
 import logging
 import pathlib
@@ -58,7 +59,8 @@ class ModelCaptionSourceTests(unittest.TestCase):
         result = asyncio.run(module.read_caption_source(
             FileReplyServer(source), {"path": "/photos/image.jpg", "grant": "g" * 43}
         ))
-        self.assertEqual(result, source)
+        with result, result.getbuffer() as view:
+            self.assertEqual(view, source)
 
     def test_reads_source_at_100_mib_limit(self):
         """A 100 MiB source is accepted and assembled from bounded chunks."""
@@ -67,7 +69,8 @@ class ModelCaptionSourceTests(unittest.TestCase):
         result = asyncio.run(module.read_caption_source(
             FileReplyServer(source), {"path": "/photos/image.png", "grant": "g" * 43}
         ))
-        self.assertEqual(result, source)
+        with result, result.getbuffer() as view:
+            self.assertEqual(view, source)
 
     def test_rejects_source_above_100_mib(self):
         """A reported source larger than 100 MiB is rejected on the first chunk."""
@@ -238,8 +241,11 @@ async def run_worker_sequence(kind, operations, offload=True):
             }}))
             if kind == "captions":
                 stack.enter_context(patch.dict("os.environ", {"LITE_NAS_CAPTION_MODEL_DIR": str(directory)}))
-                stack.enter_context(patch.object(module, "read_caption_source", AsyncMock(return_value=b"image")))
-                stack.enter_context(patch("caption_image.decode_image_bytes", return_value=object()))
+                stack.enter_context(patch.object(
+                    module, "read_caption_source",
+                    AsyncMock(side_effect=lambda *_: io.BytesIO(b"image")),
+                ))
+                stack.enter_context(patch("caption_image.decode_image_buffer", return_value=object()))
                 stack.enter_context(patch("caption_image.caption", return_value="a photo"))
                 stack.enter_context(patch("caption_image.load_model", loader))
                 await module.caption_service()

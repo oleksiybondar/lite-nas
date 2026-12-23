@@ -198,10 +198,10 @@ smoke-tested before an atomic active-revision switch. Vector requests use NATS
 RPC in bounded batches; the vector service has no database or original-media
 mount. All three model services share a lazy model runtime: NATS and metadata
 status remain available without loaded weights. The first inference loads the
-needed sessions; they are reused until 30 minutes after the last task completes,
+needed sessions; they are reused until five minutes after the last task completes,
 then released without stopping the service. Status polling does not extend this
-deadline. Translation retains only direction pairs already requested, along with
-its on-demand language detector. The administrator's default-on `ai.offload`
+deadline. Translation retains only the active direction pair, along with its
+on-demand language detector. The administrator's default-on `ai.offload`
 setting controls eviction for all three workers. Setting it to `"false"` keeps
 resources resident after first use; re-enabling starts a fresh idle interval.
 The setting is persisted, fetched by workers at startup, and applied live over
@@ -210,13 +210,17 @@ The default-on `ai.singleBackgroundModel` policy serializes background model
 jobs and requires `rpc.unload` acknowledgment before switching model workers,
 while consecutive same-worker tasks reuse their model. Media processing is
 exempt. Both queue HTTP and NATS entries expose `worker`, shown in the queue UI.
+While a model job is active, ordinary gallery searches skip cross-language
+translation and semantic ranking and continue with lexical matching; explicit
+semantic searches report the model as unavailable.
 The AI models page also offers an administrator-only **Offload model** action
 for every worker, independent of automatic policies.
 Translation and vectors each permit 96 MiB RAM and 1024 MiB swap
 (`--memory=96m --memory-swap=1120m`), with slice maxima of 97 MiB RAM
 and 1025 MiB swap. Captions retains 128 MiB RAM and 2 GiB swap;
-its peak depends on image size. The shared model slice permits 1280 MiB
-RAM and 6 GiB swap. These limits require workload validation on the target host.
+its peak depends on image size. The shared model slice in the 4 GB profile
+permits 1280 MiB RAM and caps aggregate swap at 512 MiB. These limits require
+workload validation on the target host.
 Background vector scans embed visible files whose caption or tags have changed
 and galleries whose name, description, or manual tags have changed. Search
 reuses the resulting 384-dimensional E5 vectors and reports missing or stale

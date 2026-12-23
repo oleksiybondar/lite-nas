@@ -274,27 +274,41 @@ func TestCleanupDeletesOldestEventsBeyondMaxEvents(t *testing.T) {
 	assertEventStillPresent(t, rig.core, thirdID)
 }
 
-func TestCleanupKeepsLatestOccurrencesPerEvent(t *testing.T) {
+// TestWriterKeepsLatestOccurrencesPerEvent verifies logging-managers/OR-001.
+func TestWriterKeepsLatestOccurrencesPerEvent(t *testing.T) {
 	t.Parallel()
 
 	rig := newRunningCoreRigWithLimits(t, 10, 2)
-	eventID := mustCreateEvent(t, rig, "system")
+	firstID := createEventAndWaitCount(t, rig, "system", 1)
+	secondID := createEventAndWaitCount(t, rig, "system", 2)
 
+	addOccurrenceWithValue(t, rig, firstID, 1)
+	addOccurrenceWithValue(t, rig, secondID, 2)
+	addOccurrenceWithValue(t, rig, firstID, 3)
+	addOccurrenceWithValue(t, rig, firstID, 4)
+	mustWaitForWrites(t, rig)
+
+	if got := occurrenceValues(t, rig.core.db); got != "2,3,4" {
+		t.Fatalf("retained occurrence values = %q, want %q", got, "2,3,4")
+	}
+}
+
+// TestStartupReconcilesReducedOccurrenceLimit verifies logging-managers/OR-001.
+func TestStartupReconcilesReducedOccurrenceLimit(t *testing.T) {
+	t.Parallel()
+
+	rig := newRunningCoreRigWithLimits(t, 10, 3)
+	eventID := mustCreateEvent(t, rig, "system")
 	addOccurrenceWithValue(t, rig, eventID, 1)
 	addOccurrenceWithValue(t, rig, eventID, 2)
 	addOccurrenceWithValue(t, rig, eventID, 3)
-	addOccurrenceWithValue(t, rig, eventID, 4)
+	mustWaitForWrites(t, rig)
 
-	if got := waitForOccurrenceCountByEventID(t, rig.core.db, eventID, 4); got != 4 {
-		t.Fatalf("occurrence count before cleanup = %d, want 4", got)
+	if _, err := newCoreForRigWithLimits(make(chan WriteRequest), rig.core.db, 10, 2); err != nil {
+		t.Fatalf("reopen logging core: %v", err)
 	}
-
-	if err := rig.core.Cleanup(context.Background()); err != nil {
-		t.Fatalf("Cleanup() error = %v", err)
-	}
-
-	if got := waitForOccurrenceCountByEventID(t, rig.core.db, eventID, 2); got != 2 {
-		t.Fatalf("occurrence count after cleanup = %d, want 2", got)
+	if got := occurrenceValues(t, rig.core.db); got != "2,3" {
+		t.Fatalf("retained occurrence values = %q, want %q", got, "2,3")
 	}
 }
 
@@ -373,7 +387,7 @@ func TestNewCoreReloadsRuntimeStateSeededByCreateEventTransaction(t *testing.T) 
 	db := openTestSQLiteDB(t)
 	defer func() { _ = db.Close() }()
 
-	writerInputCh, writerFlushCh, _, _ := startRunningWriter(t, db)
+	writerInputCh, writerFlushCh, _, _ := startRunningWriter(t, db, 1000)
 	core := mustNewCoreWithDeps(t, db, writerInputCh, "alert")
 	assertCreatedEventID(t, core, dto.CreateEventInput{
 		EventID:  "t1778675852000000000",
@@ -452,7 +466,7 @@ func newRunningCoreRigWithLimits(t *testing.T, maxEvents int, maxOccurrences int
 	db := openTestSQLiteDB(t)
 	t.Cleanup(func() { _ = db.Close() })
 
-	writerInputCh, writerFlushCh, cancel, done := startRunningWriter(t, db)
+	writerInputCh, writerFlushCh, cancel, done := startRunningWriter(t, db, maxOccurrences)
 	core, err := newCoreForRigWithLimits(writerInputCh, db, maxEvents, maxOccurrences)
 	if err != nil {
 		t.Fatalf("NewCore() error = %v", err)
@@ -466,7 +480,7 @@ func newRunningCoreRigWithLimits(t *testing.T, maxEvents int, maxOccurrences int
 	}
 }
 
-func startRunningWriter(t *testing.T, db *sql.DB) (chan WriteRequest, chan struct{}, context.CancelFunc, <-chan error) {
+func startRunningWriter(t *testing.T, db *sql.DB, maxOccurrences int) (chan WriteRequest, chan struct{}, context.CancelFunc, <-chan error) {
 	t.Helper()
 
 	writerInputCh := make(chan WriteRequest, 64)
@@ -475,7 +489,7 @@ func startRunningWriter(t *testing.T, db *sql.DB) (chan WriteRequest, chan struc
 	if err != nil {
 		t.Fatalf("NewSQLTransactionExecutor() error = %v", err)
 	}
-	writer, err := NewWriter(executor, DefaultTransactionBuilder{}, writerInputCh, writerFlushCh, 1, 1000)
+	writer, err := NewWriter(executor, DefaultTransactionBuilder{}, writerInputCh, writerFlushCh, 1, maxOccurrences)
 	if err != nil {
 		t.Fatalf("NewWriter() error = %v", err)
 	}
@@ -548,7 +562,6 @@ func addOccurrenceWithValue(t *testing.T, rig runningCoreRig, eventID string, va
 	}); err != nil {
 		t.Fatalf("AddOccurrence() error = %v", err)
 	}
-	rig.flush(t)
 }
 
 func assertEventStillPresent(t *testing.T, core *Core, eventID string) {
@@ -561,28 +574,31 @@ func assertEventStillPresent(t *testing.T, core *Core, eventID string) {
 	}
 }
 
-func countOccurrencesByEventID(t *testing.T, db *sql.DB, eventID string) int {
+// occurrenceValues reads fixture occurrences in insertion order.
+func occurrenceValues(t *testing.T, db *sql.DB) string {
 	t.Helper()
 
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM occurrences WHERE event_id = ?", eventID).Scan(&count); err != nil {
-		t.Fatalf("count occurrences query error = %v", err)
+	var values string
+	if err := db.QueryRow("SELECT group_concat(CAST(value_num AS INTEGER)) FROM (SELECT value_num FROM occurrences ORDER BY rec_id)").Scan(&values); err != nil {
+		t.Fatalf("read occurrence values: %v", err)
 	}
-	return count
+	return values
 }
 
-func waitForOccurrenceCountByEventID(t *testing.T, db *sql.DB, eventID string, want int) int {
+// mustWaitForWrites waits for a FIFO writer barrier to commit earlier requests.
+func mustWaitForWrites(t *testing.T, rig runningCoreRig) {
 	t.Helper()
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if got := countOccurrencesByEventID(t, db, eventID); got == want {
-			return got
+	completion := make(chan error, 1)
+	rig.core.writerInputCh <- WriteRequest{Query: query.Query{SQL: "SELECT 1"}, Completion: completion}
+	select {
+	case err := <-completion:
+		if err != nil {
+			t.Fatalf("writer barrier: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for queued writes")
 	}
-
-	return countOccurrencesByEventID(t, db, eventID)
 }
 
 func openTestSQLiteDB(t *testing.T) *sql.DB {

@@ -1293,7 +1293,7 @@
       "offload": "Aktivér frigivelse af modeller",
       "singleBackgroundModel": "Én baggrundsmodel",
       "singleBackgroundModelHint": "Kør kun én baggrundsopgave med en model ad gangen. Frigiv den forrige model før skift af tjeneste; efterfølgende opgaver i samme tjeneste genbruger den. Mediebehandling påvirkes ikke.",
-      "offloadHint": "Frigiv modeller efter 30 minutters inaktivitet. Deaktivering gælder kun automatisk frigivelse ved inaktivitet; manuel frigivelse og reglen om én baggrundsmodel gælder stadig. Genaktivering starter en ny inaktivitetstimer på 30 minutter.",
+      "offloadHint": "Frigiv modeller efter 5 minutters inaktivitet. Deaktivering gælder kun automatisk frigivelse ved inaktivitet; manuel frigivelse og reglen om én baggrundsmodel gælder stadig. Genaktivering starter en ny inaktivitetstimer på 5 minutter.",
       "disabled": "Deaktiveret",
       "loading": "Indlæser tjenesteindstillinger…",
       "loadFailed": "Tjenesteindstillingerne kunne ikke indlæses.",

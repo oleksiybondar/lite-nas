@@ -1293,7 +1293,7 @@
       "offload": "Enable model offloading",
       "singleBackgroundModel": "Single background model",
       "singleBackgroundModelHint": "Run only one background model task at a time. Offload the previous model before switching workers; consecutive tasks on the same worker reuse it. Media processing is unaffected.",
-      "offloadHint": "Unload models after 30 minutes of inactivity. Disabling affects only idle offloading; manual offloading and the single-background-model policy still apply. Re-enabling starts a fresh 30-minute idle timer.",
+      "offloadHint": "Unload models after 5 minutes of inactivity. Disabling affects only idle offloading; manual offloading and the single-background-model policy still apply. Re-enabling starts a fresh 5-minute idle timer.",
       "disabled": "Disabled",
       "loading": "Loading service settings…",
       "loadFailed": "Could not load service settings.",

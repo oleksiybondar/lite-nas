@@ -10,7 +10,7 @@ from typing import Generic, TypeVar
 
 Model = TypeVar("Model")
 Result = TypeVar("Result")
-IDLE_SECONDS = 30 * 60
+IDLE_SECONDS = 5 * 60
 
 
 def release_memory() -> None:

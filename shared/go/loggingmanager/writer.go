@@ -298,13 +298,14 @@ func (w *Writer) handleFlushSignal(batch *[]query.Query, tailState *deferredTail
 
 type deferredTailState struct {
 	runtimeStateByKey  map[string]string
-	touchesOccurrences bool
+	occurrenceEventIDs map[string]struct{}
 }
 
 // newDeferredTailState constructs empty deferred tail accumulation state.
 func newDeferredTailState() *deferredTailState {
 	return &deferredTailState{
-		runtimeStateByKey: make(map[string]string),
+		runtimeStateByKey:  make(map[string]string),
+		occurrenceEventIDs: make(map[string]struct{}),
 	}
 }
 
@@ -313,8 +314,8 @@ func (state *deferredTailState) capture(request WriteRequest) {
 	for _, update := range request.RuntimeStateUpdates {
 		state.runtimeStateByKey[update.Key] = update.Value
 	}
-	if request.TouchesOccurrences {
-		state.touchesOccurrences = true
+	if request.OccurrenceEventID != nil {
+		state.occurrenceEventIDs[*request.OccurrenceEventID] = struct{}{}
 	}
 }
 
@@ -323,18 +324,23 @@ func (state *deferredTailState) reset() {
 	for key := range state.runtimeStateByKey {
 		delete(state.runtimeStateByKey, key)
 	}
-	state.touchesOccurrences = false
+	clear(state.occurrenceEventIDs)
 }
 
-// buildBatchWithDeferredTail appends deferred runtime-state tail queries to the
-// current sealed batch.
+// buildBatchWithDeferredTail appends runtime-state updates and targeted
+// occurrence pruning after all queued statements in the sealed batch.
 func (w *Writer) buildBatchWithDeferredTail(
 	batch []query.Query,
 	tailState *deferredTailState,
 ) []query.Query {
-	queries := make([]query.Query, 0, len(batch)+len(tailState.runtimeStateByKey))
+	queries := make([]query.Query, 0, len(batch)+len(tailState.runtimeStateByKey)+len(tailState.occurrenceEventIDs))
 	queries = append(queries, batch...)
 	queries = append(queries, runtimeStateTailQueries(tailState.runtimeStateByKey)...)
+	if w.maxOccurrences > 0 {
+		for eventID := range tailState.occurrenceEventIDs {
+			queries = append(queries, query.DeleteOldOccurrencesForEvent(eventID, w.maxOccurrences))
+		}
+	}
 	return queries
 }
 

@@ -28,9 +28,9 @@ class ModelRuntimeTests(unittest.TestCase):
         """Perform a successful action without retaining its model outside the runtime."""
         return self.runtime.run(lambda model: weakref.ref(model))
 
-    def test_idle_timeout_is_thirty_minutes(self):
-        """IR-004: the shared production inactivity threshold is exactly 1800 seconds."""
-        self.assertEqual(model_runtime.IDLE_SECONDS, 1800)
+    def test_idle_timeout_is_five_minutes(self):
+        """IR-004: the shared production inactivity threshold is exactly 300 seconds."""
+        self.assertEqual(model_runtime.IDLE_SECONDS, 300)
 
     def test_construction_does_not_load(self):
         """IR-004: startup does not construct any ONNX sessions."""
@@ -48,7 +48,7 @@ class ModelRuntimeTests(unittest.TestCase):
     def test_first_task_arms_idle_timer(self):
         """IR-004: completed inference schedules eviction at the production threshold."""
         self.must_run()
-        self.timer.assert_called_once_with(1800, self.runtime._expire)
+        self.timer.assert_called_once_with(300, self.runtime._expire)
 
     def test_tasks_reuse_model(self):
         """IR-004: subsequent work reuses the same cache before its deadline."""
@@ -57,30 +57,30 @@ class ModelRuntimeTests(unittest.TestCase):
         self.assertIs(first(), second())
 
     def test_does_not_expire_before_deadline(self):
-        """IR-004: even just before 30 minutes the cache remains owned."""
+        """IR-004: even just before five idle minutes the cache remains owned."""
         model = self.must_run()
-        self.clock.return_value = 1899.999
+        self.clock.return_value = 399.999
         self.runtime._expire()
         self.assertIsNotNone(model())
 
     def test_expires_at_deadline(self):
-        """IR-004: exactly 30 idle minutes release the final model reference."""
+        """IR-004: exactly five idle minutes release the final model reference."""
         model = self.must_run()
-        self.clock.return_value = 1900.0
+        self.clock.return_value = 400.0
         self.runtime._expire()
         self.assertIsNone(model())
 
     def test_expiry_returns_native_memory(self):
         """IR-004: idle eviction invokes native allocator reclamation."""
         self.must_run()
-        self.clock.return_value = 1900.0
+        self.clock.return_value = 400.0
         self.runtime._expire()
         self.release.assert_called_once_with()
 
     def test_next_task_reloads_after_expiry(self):
         """IR-004: new work after idle unloading creates a fresh model."""
         self.must_run()
-        self.clock.return_value = 1900.0
+        self.clock.return_value = 400.0
         self.runtime._expire()
         self.must_run()
         self.assertEqual(self.loader.call_count, 2)
@@ -90,7 +90,7 @@ class ModelRuntimeTests(unittest.TestCase):
         model = self.must_run()
         self.clock.return_value = 1000.0
         self.must_run()
-        self.clock.return_value = 1900.0
+        self.clock.return_value = 1299.999
         self.runtime._expire()
         self.assertIsNotNone(model())
 
@@ -169,14 +169,14 @@ class ModelRuntimeTests(unittest.TestCase):
         self.runtime.set_offload(False)
         self.clock.return_value = 10000.0
         self.runtime.set_offload(True)
-        self.assertEqual(self.runtime._deadline, 11800.0)
+        self.assertEqual(self.runtime._deadline, 10300.0)
 
     def test_repeated_policy_does_not_reset_timer(self):
         """IR-004: idempotent reconciliation must not postpone eviction."""
         self.must_run()
         self.clock.return_value = 1000.0
         self.runtime.set_offload(True)
-        self.assertEqual(self.runtime._deadline, 1900.0)
+        self.assertEqual(self.runtime._deadline, 400.0)
 
     def test_policy_rejects_non_boolean(self):
         """IR-004: string-shaped boolean values cannot alter runtime policy."""

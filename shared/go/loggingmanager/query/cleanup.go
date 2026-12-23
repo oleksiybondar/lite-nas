@@ -60,6 +60,17 @@ func DeleteOccurrencesPerEventBeyondLimit(limit int) Query {
 	}
 }
 
+// DeleteOldOccurrencesForEvent prunes one event after a write batch. The
+// event_id index can find the first excess row in descending insertion order.
+func DeleteOldOccurrencesForEvent(eventID string, limit int) Query {
+	return Query{
+		SQL: "DELETE FROM occurrences WHERE event_id = ? AND rec_id <= (" +
+			"SELECT rec_id FROM occurrences WHERE event_id = ? ORDER BY rec_id DESC LIMIT 1 OFFSET ?" +
+			")",
+		Args: []any{eventID, eventID, limit},
+	}
+}
+
 // DeleteOrphanEventMeta removes event metadata rows that no longer belong to
 // any active event identity.
 func DeleteOrphanEventMeta() Query {

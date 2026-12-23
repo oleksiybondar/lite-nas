@@ -11,7 +11,7 @@ Missing model weights do not prevent Moments from serving galleries.
 All three workers use the shared `model_runtime.py` lifecycle. Startup connects
 NATS without loading weights; UI status reads installed revision metadata and
 does not warm the cache or reset its idle timer. The first validated inference
-loads its model, and subsequent tasks reuse it. After 30 minutes without work,
+loads its model, and subsequent tasks reuse it. After five minutes without work,
 measured from the last task's completion, the worker releases its ONNX sessions,
 tokenizers, and unused native allocator pages. It remains subscribed to NATS and
 loads the model again for the next task. Active inference is never evicted.
@@ -22,7 +22,7 @@ eviction globally for all three models and defaults to enabled. Turning it off
 does not load a model and disables only idle eviction: explicit offloading,
 single-background-model handoffs, shutdown, and reload/upgrade still release
 resources. Turning it back on starts a fresh
-30-minute idle period for already-loaded resources. Changes apply to running
+five-minute idle period for already-loaded resources. Changes apply to running
 workers without restarting them. The policy is stored in Moments SQLite and is
 read by workers at startup. Failed live updates are logged and retried.
 
@@ -78,8 +78,10 @@ parallel scheduling applies and worker switches do not force unloading.
 Changes apply at the next scheduling decision without restarting services.
 After an API restart, the first model dispatch also unloads other enabled model
 workers because their caches may have survived the API. This is a background
-scheduling policy, not an exclusive memory reservation: foreground searches,
-administrator reloads, or upgrades can still load model resources.
+scheduling policy. While a background model task is active, ordinary searches
+skip query translation and embedding but still match saved translations as
+text. Explicit semantic searches report the model as unavailable. Administrator
+reloads and upgrades remain outside this queue policy.
 
 Queue HTTP and NATS responses add `worker` to every pending, planned, and running
 entry: `captions`, `vectors`, `translate`, or `media`. The queue page displays it
@@ -100,21 +102,27 @@ model ID is `caption`, `embedding`, or `translate`. Its response is
 policies, does not stop the service, and does not change policy values. A later
 task may load the model again immediately; this action does not pause the queue.
 
-Translation loads only the direction pairs it needs, retaining their encoders
-and decoders until the shared idle deadline. Its language detector follows the
-same lifecycle. Translation allows 96 MiB RAM and 1024 MiB swap (1120 MiB
-combined); the parent model slice allows 1280 MiB RAM and 512 MiB aggregate
-swap in the 4 GB profile. The parent RAM limit scales with larger profiles;
-the aggregate swap cap does not. These are limits, not reservations; actual
-peak usage depends on the direction mix and requires validation on the target
-host.
+Translation retains only the currently active direction pair, evicting and
+releasing the previous pair when a translation pivots or switches languages.
+Its on-demand language detector also follows the idle-offload policy.
+Gallery jobs translate English captions in groups of up to 16 per direction
+to reuse the loaded sessions. Single-image and gallery metadata translation
+keep their existing order. Translation allows 96 MiB
+RAM and 1024 MiB swap (1120 MiB combined); the parent model slice allows 1280
+MiB RAM and 512 MiB aggregate swap in the 4 GB profile. The parent RAM limit
+scales with larger profiles; the aggregate swap cap does not. These are limits,
+not reservations; actual peak usage depends on the active direction and
+requires validation on the target host.
 Unloading makes model allocations reclaimable but does not empty the host's
 filesystem cache or remove the Python interpreter and imported libraries.
 
 For caption inference, Moments sends only the source path and job-scoped grant
 to the caption service. The caption service fetches the authorized image from
-File Service over NATS in bounded chunks and consumes it for that one inference.
+File Service over NATS in bounded chunks and decodes it directly from the
+assembly buffer, without copying the complete encoded image.
 Neither Moments nor the caption service keeps a source-file cache.
+Caption and embedding ONNX sessions keep two intra-op threads but let their
+worker threads sleep rather than spin between operations.
 
 | Model                                               | Used when                                       | Input                                                | Saved result                                          |
 | --------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |

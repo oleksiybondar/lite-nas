@@ -94,7 +94,7 @@ func TestHandleAlertPersistsInitialTriggerAsOccurrence(t *testing.T) {
 	var occurrence *sharedloggingmanager.WriteRequest
 	for len(writeRequests) > 0 {
 		request := <-writeRequests
-		if request.TouchesOccurrences {
+		if request.OccurrenceEventID != nil {
 			occurrence = &request
 			break
 		}

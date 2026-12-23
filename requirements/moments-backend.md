@@ -81,18 +81,19 @@ existing browser-session requirements remain in
   lazy model lifecycle handling. Starting a worker connects its NATS API without
   loading inference weights; status uses installed-model metadata without
   warming or extending the model cache. The first validated inference loads the
-  required model resources. Subsequent tasks reuse them, and 30 minutes of
+  required model resources. Subsequent tasks reuse them, and five minutes of
   inactivity after the last task completes releases sessions and tokenizers
   without stopping the service. In-flight inference must never be evicted.
   The next task loads the resources again. Translation directions and language
   detection load independently on demand and share the worker's idle deadline.
+  Translation retains only one direction's sessions at a time.
   Explicit administrator reload and verified embedding upgrades remain supported.
   Administrators can set the global `ai.offload` setting to string `"true"` or
   `"false"` through the settings HTTP and NATS APIs. It defaults to `"true"` for
   new installations and upgrades. A persisted false retains models after first
   use without making startup eager. Live updates apply to all enabled workers
   without restart and are retried on failure. Re-enabling starts a fresh
-  30-minute idle interval; repeated unchanged policy updates do not reset it.
+  five-minute idle interval; repeated unchanged policy updates do not reset it.
   Workers fetch the saved policy through a restricted policy-only NATS RPC
   before accepting inference. The AI settings UI exposes the switch and its
   behavior in English, Ukrainian, and Danish.
@@ -104,8 +105,11 @@ existing browser-session requirements remain in
   previously used model workers. Consecutive tasks using the same worker retain
   its cache. Failed unloads leave the next task queued for retry. Enabling this
   policy while model tasks are running lets them finish before further model
-  dispatch; disabling it restores existing bounded model concurrency. Queue
-  HTTP/NATS entries include their worker for pending, planned, and running tasks.
+  dispatch; disabling it restores existing bounded model concurrency. While a
+  background model task is active, ordinary searches use text matching without
+  query translation or embedding; explicit semantic searches return unavailable.
+  Queue HTTP/NATS entries include their worker for pending, planned, and running
+  tasks.
   Administrators can explicitly unload any model from its AI-page icon-and-label
   button or HTTP API. The worker unload RPC waits for active inference, releases
   cached resources, and leaves the worker available for lazy loading. Explicit

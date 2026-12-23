@@ -50,6 +50,7 @@ def load_model(model: str, model_dir: pathlib.Path | None = None):
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     session = ort.InferenceSession(
         str(model_file),
         providers=["CPUExecutionProvider"],

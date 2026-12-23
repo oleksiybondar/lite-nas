@@ -57,6 +57,13 @@ This approach prioritizes:
 The selected model accepts a limited in-memory buffering window before flush as
 a tradeoff for better write efficiency.
 
+Both managers keep the newest `max_occurrences` rows per event. Each write
+batch prunes only the events that received occurrences, once per event in the
+same transaction. Startup reconciles the full database so a lowered limit
+also applies to existing events. The configured cleanup interval still
+governs event retention and orphan removal; it no longer ranks the full
+occurrence history.
+
 ## Data-Model Rationale
 
 Event, lifecycle, and occurrence information is split into separate storage

@@ -127,6 +127,24 @@ func TestSearchCalibrationDefaultsToProvisional(t *testing.T) {
 	}
 }
 
+// TestGallerySearchSkipsModelInferenceDuringBackgroundWork preserves lexical search under load.
+func TestGallerySearchSkipsModelInferenceDuringBackgroundWork(t *testing.T) {
+	store, _ := mustSearchFixture(t)
+	auth := authStub{session: browserauth.Session{UserID: "alice"}}
+	_, settings, _, _ := mustSettingsRouter(t, []string{"user"})
+	settings.modes.Store("ai.translate", "local")
+	client := &modelTestClient{}
+	manager := newScanManager(store, auth, fileServiceClient{}, &cityIndex{settings: settings, messaging: client})
+	manager.active["busy-gallery"] = &activeScan{kind: "CAPTION"}
+	router := newRouterWithScanManager(auth, "", store, fileServiceClient{}, "", "", nil, manager)
+
+	mustGalleryRequest(t, router, http.MethodGet,
+		"/api/galleries?q="+url.QueryEscape("Кіт")+"&disableE5Vectors=true", "", http.StatusOK)
+	if len(client.subjects) != 0 {
+		t.Fatalf("model RPCs during active background work = %v", client.subjects)
+	}
+}
+
 // TestSearchCalibrationPersists verifies the saved threshold is used by search.
 func TestSearchCalibrationPersists(t *testing.T) {
 	router, settings, _, token := mustSettingsRouter(t, []string{"admin"})

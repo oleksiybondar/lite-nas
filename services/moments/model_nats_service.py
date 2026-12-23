@@ -4,6 +4,7 @@ import asyncio
 import base64
 import configparser
 import datetime
+import io
 import json
 import logging
 import os
@@ -122,8 +123,8 @@ async def unload_model(runtime: ModelRuntime, request: dict) -> dict:
     return {"unloaded": True}
 
 
-async def read_caption_source(server, request: dict) -> bytes:
-    """Consume one grant-scoped source in bounded chunks without retaining it across requests."""
+async def read_caption_source(server, request: dict) -> io.BytesIO:
+    """Assemble one grant-scoped source in the buffer Pillow will read directly."""
     if set(request) != {"path", "grant"}:
         raise ValueError("invalid caption source")
     path = request["path"]
@@ -140,13 +141,13 @@ async def read_caption_source(server, request: dict) -> bytes:
         or re.fullmatch(r"[A-Za-z0-9_-]{43}", grant) is None
     ):
         raise ValueError("invalid caption source")
-    image = bytearray()
+    image = io.BytesIO()
     size = None
     identity = None
-    while size is None or len(image) < size:
+    while size is None or image.tell() < size:
         reply = await server.request(
             "file-service.rpc.source.read",
-            json.dumps({"path": path, "grant": grant, "offset": len(image)}).encode(),
+            json.dumps({"path": path, "grant": grant, "offset": image.tell()}).encode(),
             timeout=30,
         )
         chunk = json.loads(reply.data)
@@ -172,10 +173,10 @@ async def read_caption_source(server, request: dict) -> bytes:
         if size != reported_size or identity != reported_identity:
             raise ValueError("caption source changed during read")
         data = base64.b64decode(encoded, validate=True)
-        if not data or len(data) != min(FILE_CHUNK_BYTES, size - len(image)):
+        if not data or len(data) != min(FILE_CHUNK_BYTES, size - image.tell()):
             raise ValueError("invalid caption file chunk")
-        image.extend(data)
-    return bytes(image)
+        image.write(data)
+    return image
 
 
 async def caption_service() -> None:
@@ -205,7 +206,8 @@ async def caption_service() -> None:
             elif operation == "caption":
                 if not configured:
                     raise RuntimeError("caption model is disabled")
-                image = caption_image.decode_image_bytes(await read_caption_source(server, request))
+                with await read_caption_source(server, request) as source:
+                    image = caption_image.decode_image_buffer(source)
                 inference_started = True
                 result = await asyncio.to_thread(
                     runtime.run, lambda loaded: caption_image.caption(image, loaded)

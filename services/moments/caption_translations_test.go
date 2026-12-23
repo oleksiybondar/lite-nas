@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,27 @@ func (translationTestClient) Drain() error { return nil }
 
 // Close completes the no-op test transport lifecycle.
 func (translationTestClient) Close() {}
+
+// captionDirectionClient records caption translation directions without loading ONNX.
+type captionDirectionClient struct {
+	translationTestClient
+	directions []string
+}
+
+// Request captures caption calls while preserving the standard fixture replies.
+func (c *captionDirectionClient) Request(ctx context.Context, subject string, request, response any) error {
+	if subject == "moments.translate.rpc.translate" {
+		input := request.(struct {
+			Text   string `json:"text"`
+			Source string `json:"source"`
+			Target string `json:"target"`
+		})
+		if strings.HasPrefix(input.Text, "A ") {
+			c.directions = append(c.directions, input.Target)
+		}
+	}
+	return c.translationTestClient.Request(ctx, subject, request, response)
+}
 
 // mustCaptionTranslationStore prepares one gallery with an English caption and a Ukrainian model result.
 func mustCaptionTranslationStore(t *testing.T) *galleryStore {
@@ -172,14 +194,7 @@ func TestTranslationWorkerIncludesNewCaption(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := newScanManager(store, nil, fileServiceClient{}, &cityIndex{messaging: translationTestClient{}})
-	job, err := manager.startTranslation("gallery", "owner", "service", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager.seats <- struct{}{}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	manager.runTranslationScan(ctx, job, "owner")
+	mustRunGalleryTranslation(t, manager, false)
 	var count int
 	if err := store.db.QueryRow(`SELECT count(*) FROM media_caption_translations WHERE path='/cats.jpg'`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -187,4 +202,33 @@ func TestTranslationWorkerIncludesNewCaption(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("new caption translations = %d", count)
 	}
+}
+
+// TestTranslationWorkerGroupsCaptionDirections makes adjacent captions reuse each loaded direction.
+func TestTranslationWorkerGroupsCaptionDirections(t *testing.T) {
+	store := mustCaptionTranslationStore(t)
+	mustSearchRows(t, store,
+		`INSERT INTO media_files(path,media_type) VALUES('/dog.jpg','IMAGE')`,
+		`INSERT INTO gallery_media(gallery_id,path,media_type) VALUES('gallery','/dog.jpg','IMAGE')`,
+		`INSERT INTO media_captions(path,caption,search_key,model,updated_at) VALUES('/dog.jpg','A dog','a dog','test','now')`,
+	)
+	client := &captionDirectionClient{}
+	manager := newScanManager(store, nil, fileServiceClient{}, &cityIndex{messaging: client})
+	mustRunGalleryTranslation(t, manager, true)
+	if got := strings.Join(client.directions, ","); got != "uk,uk,da,da" {
+		t.Fatalf("caption directions = %s, want uk,uk,da,da", got)
+	}
+}
+
+// mustRunGalleryTranslation executes a queued fixture job without starting the dispatcher.
+func mustRunGalleryTranslation(t *testing.T, manager *scanManager, force bool) {
+	t.Helper()
+	job, err := manager.startTranslation("gallery", "owner", "service", force)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.seats <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	manager.runTranslationScan(ctx, job, "owner")
 }

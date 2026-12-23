@@ -349,13 +349,14 @@ func (m *scanManager) runTranslationScan(ctx context.Context, job scanJob, user 
 		finish("FAILED", "captions unavailable")
 		return
 	}
+	type captionSource struct{ path, value string }
+	var captions []captionSource
 	for rows.Next() {
-		var caption source
-		if err = rows.Scan(&caption.id, &caption.value); err != nil {
+		var caption captionSource
+		if err = rows.Scan(&caption.path, &caption.value); err != nil {
 			break
 		}
-		caption.field = "caption"
-		sources = append(sources, caption)
+		captions = append(captions, caption)
 	}
 	if err == nil {
 		err = rows.Err()
@@ -365,23 +366,24 @@ func (m *scanManager) runTranslationScan(ctx context.Context, job scanJob, user 
 		finish("FAILED", "captions unavailable")
 		return
 	}
-	_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET total_items=? WHERE id=?`, len(sources), job.ID)
-	failures := 0
-	for index, item := range sources {
+	_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET total_items=? WHERE id=?`, len(sources)+len(captions), job.ID)
+	processed, failures := 0, 0
+	recordProgress := func(failed bool) {
+		processed++
+		if failed {
+			failures++
+		}
+		if _, err := m.store.db.Exec(`UPDATE translation_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, processed, processed-failures, failures, job.ID); err != nil {
+			slog.Warn("Moments translation progress update failed", "job_id", job.ID, "error", err)
+		}
+	}
+	for _, item := range sources {
 		if ctx.Err() != nil {
 			finish("CANCELLED", "translation cancelled")
 			return
 		}
 		if item.value == "" {
-			_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, index+1, index+1-failures, failures, job.ID)
-			continue
-		}
-		if item.field == "caption" {
-			if err := m.translateCaption(ctx, item.id, item.value, job.Force); err != nil {
-				failures++
-				slog.Warn("Moments caption translation failed", "gallery_id", job.GalleryID, "path", item.id, "error", err)
-			}
-			_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, index+1, index+1-failures, failures, job.ID)
+			recordProgress(false)
 			continue
 		}
 		var language, savedHash string
@@ -407,10 +409,42 @@ func (m *scanManager) runTranslationScan(ctx context.Context, job scanJob, user 
 			}
 		}
 		if detectErr != nil {
-			failures++
 			slog.Warn("Moments translation item failed", "gallery_id", job.GalleryID, "field", item.field, "error", detectErr)
 		}
-		_, _ = m.store.db.Exec(`UPDATE translation_scan_jobs SET processed_items=?,successful_items=?,failed_items=? WHERE id=?`, index+1, index+1-failures, failures, job.ID)
+		recordProgress(detectErr != nil)
+	}
+	// Captions share an English source. Group a few by direction without
+	// delaying completion of any one caption until the end of the gallery.
+	const captionBatchSize = 16
+	for start := 0; start < len(captions); start += captionBatchSize {
+		batch := captions[start:min(start+captionBatchSize, len(captions))]
+		var done [captionBatchSize]bool
+		for _, language := range []string{"uk", "da"} {
+			for index, caption := range batch {
+				if ctx.Err() != nil {
+					finish("CANCELLED", "translation cancelled")
+					return
+				}
+				if done[index] {
+					continue
+				}
+				var err error
+				if caption.value != "" {
+					err = m.translateCaptionLanguage(ctx, caption.path, caption.value, language, job.Force)
+					if ctx.Err() != nil {
+						finish("CANCELLED", "translation cancelled")
+						return
+					}
+				}
+				if err != nil {
+					slog.Warn("Moments caption translation failed", "gallery_id", job.GalleryID, "path", caption.path, "error", err)
+				}
+				if err != nil || caption.value == "" || language == "da" {
+					done[index] = true
+					recordProgress(err != nil)
+				}
+			}
+		}
 	}
 	if failures > 0 {
 		finish("PARTIAL", "some translations failed")
@@ -447,25 +481,29 @@ func (m *scanManager) translateTag(ctx context.Context, id, value, source string
 
 // translateCaption refreshes cached model text for both non-English display languages.
 func (m *scanManager) translateCaption(ctx context.Context, path, original string, force bool) error {
-	hash := translationHash(original)
 	for _, language := range []string{"uk", "da"} {
-		var savedHash string
-		err := m.store.db.QueryRowContext(ctx, `SELECT source_hash FROM media_caption_translations WHERE path=? AND language=?`, path, language).Scan(&savedHash)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if savedHash == hash && !force {
-			continue
-		}
-		translated, err := m.translateMetadata(ctx, original, "en", language)
-		if err != nil {
-			return err
-		}
-		if err := m.saveCaptionTranslation(ctx, path, original, language, translated, localTranslationModel); err != nil {
+		if err := m.translateCaptionLanguage(ctx, path, original, language, force); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// translateCaptionLanguage refreshes one target only if its cached source is stale or forced.
+func (m *scanManager) translateCaptionLanguage(ctx context.Context, path, original, language string, force bool) error {
+	var savedHash string
+	err := m.store.db.QueryRowContext(ctx, `SELECT source_hash FROM media_caption_translations WHERE path=? AND language=?`, path, language).Scan(&savedHash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if savedHash == translationHash(original) && !force {
+		return nil
+	}
+	translated, err := m.translateMetadata(ctx, original, "en", language)
+	if err != nil {
+		return err
+	}
+	return m.saveCaptionTranslation(ctx, path, original, language, translated, localTranslationModel)
 }
 
 // saveCaptionTranslation publishes derived text only while its original still matches.

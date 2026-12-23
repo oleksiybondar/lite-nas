@@ -42,13 +42,20 @@ def decode_image(encoded: str):
 
 def decode_image_bytes(data: bytes):
     """Decode one already-reassembled bounded source image for inference."""
+    with io.BytesIO(data) as buffer:
+        return decode_image_buffer(buffer)
+
+
+def decode_image_buffer(buffer: io.BytesIO):
+    """Decode from the caller-owned buffer without copying the encoded image."""
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     warnings.simplefilter("error", Image.DecompressionBombWarning)
-    if not data or len(data) > MAX_IMAGE_BYTES:
+    if not 1 <= buffer.seek(0, io.SEEK_END) <= MAX_IMAGE_BYTES:
         raise ValueError("image exceeds byte limit")
-    with Image.open(io.BytesIO(data), formats=SUPPORTED_FORMATS) as source:
+    buffer.seek(0)
+    with Image.open(buffer, formats=SUPPORTED_FORMATS) as source:
         if source.width * source.height > MAX_IMAGE_PIXELS:
             raise ValueError("image exceeds pixel limit")
         source.thumbnail((1024, 1024))
@@ -64,6 +71,7 @@ def load_model(model_dir: str = MODEL_DIR):
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     sessions = tuple(
         ort.InferenceSession(
             os.path.join(model_dir, "onnx", filename),

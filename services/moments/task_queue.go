@@ -151,6 +151,16 @@ func (m *scanManager) hasAnyActiveModelLocked() bool {
 	return false
 }
 
+// hasActiveModelTask reports whether a background model job is using a worker.
+func (m *scanManager) hasActiveModelTask() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hasAnyActiveModelLocked()
+}
+
 // recordBackgroundModel remembers dispatches even while the policy is disabled.
 func (m *scanManager) recordBackgroundModel(kind string) {
 	if !isModelTask(kind) {

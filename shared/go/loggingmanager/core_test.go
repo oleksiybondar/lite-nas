@@ -174,11 +174,8 @@ func TestAddOccurrenceEnqueuesOccurrenceWrite(t *testing.T) {
 	}
 
 	request := <-writerInputCh
-	if !request.TouchesOccurrences {
-		t.Fatal("expected TouchesOccurrences=true")
-	}
-	if request.Query.SQL == "" {
-		t.Fatal("expected non-empty SQL")
+	if request.OccurrenceEventID == nil || *request.OccurrenceEventID != "perf_1" {
+		t.Fatal("expected retention for perf_1")
 	}
 }
 

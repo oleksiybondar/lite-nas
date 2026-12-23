@@ -30,7 +30,7 @@ type ModelUnloadResponse struct {
 
 // ModelOffloadPolicy is returned at worker startup and sent to worker rpc.offload subjects.
 type ModelOffloadPolicy struct {
-	// Enabled releases idle resources after 30 minutes; false retains loaded resources.
+	// Enabled releases idle resources after five minutes; false disables idle eviction.
 	Enabled bool `json:"enabled"`
 }
 
