@@ -44,7 +44,7 @@ func TestSampleRulesSelectSecurityRecords(t *testing.T) {
 			message: `127.0.0.1 [30/Nov/2026:13:45:34 +0000] "GET /api/scans/active" 401 134`,
 		},
 		{
-			name: "Nginx forbidden response is an alert", rule: "container_nginx_access_denied", want: true,
+			name: "Nginx forbidden response matches the disabled rule", rule: "container_nginx_access_denied", want: true,
 			message: `127.0.0.1 [30/Nov/2026:13:45:34 +0000] "GET /api/scans/active" 403 134`,
 		},
 		{

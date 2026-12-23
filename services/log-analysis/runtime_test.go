@@ -201,6 +201,34 @@ func TestMomentsForbiddenAuditIsNotRouted(t *testing.T) {
 	}
 }
 
+// Requirements: security-monitoring/FR-011.
+// TestNginxForbiddenAccessIsNotRouted checks routine Nginx HTTP 403 responses
+// remain in access logs without creating an alert.
+func TestNginxForbiddenAccessIsNotRouted(t *testing.T) {
+	t.Parallel()
+	spec, err := loadRulesFile("../../configs/etc/lite-nas/log-analysis/rules.d")
+	if err != nil {
+		t.Fatalf("load packaged rules: %v", err)
+	}
+	var nginxRule *ruleSpec
+	for index := range spec.Rules {
+		if spec.Rules[index].ID == "container_nginx_access_denied" {
+			nginxRule = &spec.Rules[index]
+			break
+		}
+	}
+	if nginxRule == nil {
+		t.Fatal("Nginx HTTP 403 rule was not configured")
+	}
+	routes, err := buildRoutes(rulesFile{Rules: []ruleSpec{*nginxRule}}, nil)
+	if err != nil {
+		t.Fatalf("build disabled Nginx rule routes: %v", err)
+	}
+	if len(routes[nginxRule.Source]) != 0 {
+		t.Fatal("routine Nginx HTTP 403 events were routed to alerting")
+	}
+}
+
 // Requirements: security-monitoring/FR-001.
 func TestDetectionMessageIdentifiesAuthenticationChannel(t *testing.T) {
 	t.Parallel()

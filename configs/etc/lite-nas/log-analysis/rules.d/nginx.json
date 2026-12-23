@@ -25,7 +25,7 @@
   "rules": [
     {
       "id": "container_nginx_access_denied",
-      "enabled": true,
+      "enabled": false,
       "source": "container_nginx",
       "category": "container_security_rejection",
       "pattern": "^\\S+ \\[[^]]+\\] [^ ]+ [^ ]+ 403 ",
@@ -33,8 +33,8 @@
       "severity": "warning",
       "email": true,
       "lockdown": false,
-      "name": "Nginx access denied",
-      "explanation": "Nginx returned an explicit HTTP 403 authorization-denied response.",
+      "name": "Nginx HTTP 403 (routine authorization)",
+      "explanation": "Disabled because this matches every Nginx HTTP 403, including routine authorization denials. Nginx access logs remain available; use a narrower route-specific rule if alerting on a particular denied action is needed.",
       "possible_reactions": [
         "Review the Nginx access log and the corresponding service request.",
         "Investigate repeated denials from an unexpected address."

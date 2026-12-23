@@ -695,6 +695,7 @@ assert_cmd "AIDE ZFS mount exclusion packaged" assert_file "$packaged_config_roo
 assert_cmd "AIDE temporary directory exclusions packaged" assert_file "$packaged_config_root/aide/aide.conf.d/04_litenas_exclude_temporary"
 assert_cmd "AIDE virtual filesystem exclusions packaged" assert_file "$packaged_config_root/aide/aide.conf.d/05_litenas_exclude_virtual"
 assert_cmd "AIDE mutable state exclusions packaged" assert_file "$packaged_config_root/aide/aide.conf.d/06_litenas_exclude_mutable_state"
+assert_cmd "AIDE Docker runtime exclusions packaged" assert_file "$packaged_config_root/aide/aide.conf.d/07_litenas_exclude_docker_runtime"
 assert_cmd "AIDE etc rules packaged" assert_file "$packaged_config_root/aide/aide.conf.d/80_litenas_etc"
 assert_cmd "AIDE executable rules packaged" assert_file "$packaged_config_root/aide/aide.conf.d/81_litenas_bin"
 assert_cmd "AIDE library rules packaged" assert_file "$packaged_config_root/aide/aide.conf.d/82_litenas_lib"
