@@ -89,13 +89,15 @@ func (p *portScanPlugin) Observe(ctx context.Context, attempt networksecurity.Fi
 		return nil, errors.New("invalid firewall attempt")
 	}
 	key := attempt.SourceIP + "/" + attempt.DestinationIP
-	item := strconv.Itoa(int(attempt.DestinationPort))
+	item := ""
 	switch p.kind {
 	case "horizontal_scan":
-		key = attempt.SourceIP + "/" + item
+		key = attempt.SourceIP + "/" + strconv.Itoa(int(attempt.DestinationPort))
 		item = attempt.DestinationIP
 	case "repeated_attempts":
-		key += "/" + item
+		key += "/" + strconv.Itoa(int(attempt.DestinationPort))
+	default:
+		item = strconv.Itoa(int(attempt.DestinationPort))
 	}
 	result, err := p.store.ApplyWith(ctx, key, probeObserved, func(data scanData) scanData {
 		data.Port = item
@@ -155,16 +157,24 @@ func (p *portScanPlugin) machine() (*fsm.Machine[scanState, scanInput, scanData,
 	}
 	actions := map[string]fsm.Action[scanData, scanInput, scanDetection]{
 		"start": func(_ context.Context, data scanData, _ scanInput) (scanData, []scanDetection, error) {
-			data.Ports = map[string]struct{}{data.Port: {}}
+			if p.kind != "repeated_attempts" {
+				data.Ports = map[string]struct{}{data.Port: {}}
+			}
 			data.Count = 1
 			data.WindowEnds = data.At.Add(p.window)
 			return data, nil, nil
 		},
 		"add": func(_ context.Context, data scanData, _ scanInput) (scanData, []scanDetection, error) {
-			return actionsAddPort(data)
+			if data.Ports != nil {
+				// The FSM owns this set under the key lock and this action cannot fail.
+				data.Ports[data.Port] = struct{}{}
+			}
+			data.Count++
+			return data, nil, nil
 		},
 		"detect": func(_ context.Context, data scanData, _ scanInput) (scanData, []scanDetection, error) {
-			data, _, _ = actionsAddPort(data)
+			data.Count++
+			data.Ports = nil
 			data.CooldownEnds = data.At.Add(p.cooldown)
 			return data, []scanDetection{{Kind: p.kind, SourceIP: data.SourceIP, DestinationIP: data.DestinationIP, DestinationPort: data.TargetPort, PortCount: data.Count, At: data.At}}, nil
 		},
@@ -185,16 +195,4 @@ func (p *portScanPlugin) machine() (*fsm.Machine[scanState, scanInput, scanData,
 		Inputs: []scanInput{probeObserved, windowElapsed, cooldownElapsed},
 		Rows:   rows, Guards: guards, Actions: actions,
 	})
-}
-
-// actionsAddPort copies the port set before an FSM action mutates it.
-func actionsAddPort(data scanData) (scanData, []scanDetection, error) {
-	ports := make(map[string]struct{}, len(data.Ports)+1)
-	for port := range data.Ports {
-		ports[port] = struct{}{}
-	}
-	ports[data.Port] = struct{}{}
-	data.Ports = ports
-	data.Count++
-	return data, nil, nil
 }

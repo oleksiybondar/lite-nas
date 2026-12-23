@@ -4,10 +4,39 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"lite-nas/services/log-analysis/plugins"
 	sharedlogger "lite-nas/shared/logger"
 )
+
+// Requirements: security-monitoring/IR-004.
+func TestSharedDeadlineTickReachesEachReadyPluginDespiteBusySubscriber(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	ticks := make(chan struct{}, 2)
+	for range cap(ticks) {
+		ticks <- struct{}{}
+	}
+	close(ticks)
+	busy, first, second := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	busy <- struct{}{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		broadcastDeadlineTicks(ctx, ticks, []chan<- struct{}{busy, first, second})
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("broadcast blocked on a busy plugin")
+	}
+
+	if got := [3]int{len(busy), len(first), len(second)}; got != [3]int{1, 1, 1} {
+		t.Fatalf("pending deadline checks = %v, want one per plugin", got)
+	}
+}
 
 // Requirements: security-monitoring/FR-001.
 func TestSampleRulesLoad(t *testing.T) {
@@ -296,7 +325,7 @@ func TestLockoutRuleCapturesAccountBeforeKeyedPlugin(t *testing.T) {
 	close(input)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	instances["lockout"].Start(ctx)
+	instances["lockout"].Start(ctx, nil)
 	newDispatchWorker(input, nil, routes, instances, sharedlogger.NewNop()).run(nil)
 	<-instances["lockout"].Done()
 	effect := <-output

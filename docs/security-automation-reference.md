@@ -141,8 +141,9 @@ Both plugins use a separate `(rule_id, correlation_key)` instance. Unrelated ale
 out-of-order alert does not advance `sequence`; after its first accepted step, another first-step match cannot restart
 the sequence before its deadline. This also lets two alerts satisfy successive steps when their selectors overlap. A
 deadline resets incomplete detection state without applying an effect. Cooldown and mitigation expiry are separate from
-the FSM window. Duplicate alert IDs must not advance either plugin twice. No action executes from an intermediate
-transition.
+the FSM window. Duplicate detection uses a bounded history for that rule and correlation key, separate from the
+ordered alert IDs included in a completed match. Duplicate alert IDs must not advance either plugin twice. No action
+executes from an intermediate transition.
 
 ## Enrollment
 

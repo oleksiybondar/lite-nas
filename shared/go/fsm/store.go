@@ -15,7 +15,7 @@ type DueInput[I comparable] struct {
 	Input I
 }
 
-// Deadline returns the next timeout input for an instance, if any.
+// Deadline derives the next timeout input solely from the current instance.
 type Deadline[S comparable, I comparable, D any] func(Instance[S, D]) (time.Time, I, bool)
 
 // MemoryStore holds bounded volatile instances. State is lost on restart;
@@ -30,6 +30,19 @@ type MemoryStore[S comparable, I comparable, D any, E any] struct {
 	deadline Deadline[S, I, D]
 	maxKeys  int
 	maxIdle  time.Duration
+
+	// Conservative lower bounds: moving an entry later can leave an earlier
+	// bound behind, but cannot hide a due entry. Sweeps rebuild the bounds.
+	// scheduleMu serializes updates by holders of mu.RLock.
+	scheduleMu   sync.Mutex
+	nextDeadline scheduleBound
+	nextIdle     scheduleBound
+}
+
+// scheduleBound tracks an earliest possible time, including a zero deadline.
+type scheduleBound struct {
+	at  time.Time
+	set bool
 }
 
 type memoryEntry[S comparable, D any] struct {
@@ -96,6 +109,7 @@ func (s *MemoryStore[S, I, D, E]) ApplyWith(ctx context.Context, key string, inp
 	}
 	entry.instance = result.Next
 	entry.lastUsed = s.clock()
+	s.noteSchedule(entry)
 	return result, nil
 }
 
@@ -118,6 +132,7 @@ func (s *MemoryStore[S, I, D, E]) ResetKey(ctx context.Context, key string) (boo
 	defer entry.mu.Unlock()
 	entry.instance = s.machine.Initial(s.newData(key))
 	entry.lastUsed = s.clock()
+	s.noteSchedule(entry)
 	return true, nil
 }
 
@@ -129,14 +144,20 @@ func (s *MemoryStore[S, I, D, E]) Due() []DueInput[I] {
 		return nil
 	}
 	now := s.clock()
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.nextDeadline.set || now.Before(s.nextDeadline.at) {
+		return nil
+	}
+	s.nextDeadline = scheduleBound{}
 	var due []DueInput[I]
 	for key, entry := range s.entries {
-		entry.mu.Lock()
 		deadline, input, exists := s.deadline(entry.instance)
-		entry.mu.Unlock()
-		if exists && !now.Before(deadline) {
+		if !exists {
+			continue
+		}
+		s.nextDeadline.note(deadline)
+		if !now.Before(deadline) {
 			due = append(due, DueInput[I]{Key: key, Input: input})
 		}
 	}
@@ -149,14 +170,18 @@ func (s *MemoryStore[S, I, D, E]) ExpireIdle() int {
 	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.nextIdle.set || now.Before(s.nextIdle.at) {
+		return 0
+	}
+	s.nextIdle = scheduleBound{}
 	removed := 0
 	for key, entry := range s.entries {
-		entry.mu.Lock()
-		idle := now.Sub(entry.lastUsed) >= s.maxIdle
-		entry.mu.Unlock()
-		if idle {
+		expires := entry.lastUsed.Add(s.maxIdle)
+		if !now.Before(expires) {
 			delete(s.entries, key)
 			removed++
+		} else {
+			s.nextIdle.note(expires)
 		}
 	}
 	return removed
@@ -179,5 +204,29 @@ func (s *MemoryStore[S, I, D, E]) getOrCreate(key string) (*memoryEntry[S, D], e
 	}
 	entry = &memoryEntry[S, D]{instance: s.machine.Initial(s.newData(key)), lastUsed: s.clock()}
 	s.entries[key] = entry
+	s.noteSchedule(entry)
 	return entry, nil
+}
+
+// noteSchedule records earlier times while the caller owns the entry and holds mu.
+func (s *MemoryStore[S, I, D, E]) noteSchedule(entry *memoryEntry[S, D]) {
+	var deadline time.Time
+	var exists bool
+	if s.deadline != nil {
+		deadline, _, exists = s.deadline(entry.instance)
+	}
+	s.scheduleMu.Lock()
+	defer s.scheduleMu.Unlock()
+	s.nextIdle.note(entry.lastUsed.Add(s.maxIdle))
+	if exists {
+		s.nextDeadline.note(deadline)
+	}
+}
+
+// note lowers the bound if at precedes the earliest known time.
+func (bound *scheduleBound) note(at time.Time) {
+	if !bound.set || at.Before(bound.at) {
+		bound.at = at
+		bound.set = true
+	}
 }

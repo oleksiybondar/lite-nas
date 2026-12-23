@@ -111,6 +111,11 @@ that rule; `source` does the same per source address. For `global`, there is
 one state entry per rule. An observation for one entry cannot advance or reset
 another entry.
 
+Log Analysis broadcasts one shared one-second timer tick to its plugin workers.
+Each worker checks its own FSM deadlines and still checks them before
+processing an observation. A busy worker keeps at most one pending tick and
+does not delay deadline checks in other workers.
+
 The packaged Nginx access-denied rule alerts on HTTP 403 responses, not 401
 responses. A 401 can be a normal expired-access-token response immediately
 followed by a successful token refresh and retry.
@@ -266,8 +271,8 @@ for each UFW blocked TCP probe selected from trusted `imklog` records. Three
 instances of the shared FSM count distinct ports per source and destination,
 distinct destinations per source and port, and repeated attempts per source,
 destination, and port. Each defaults to 12 observations in 2 minutes with a
-30 minute cooldown. Network snapshots supply a timestamp for
-alert context; snapshots alone cannot identify a scan. UFW logging and rsyslog forwarding
+30 minute cooldown. Only the timestamp from a validated network snapshot is
+queued for alert context; snapshots alone cannot identify a scan. UFW logging and rsyslog forwarding
 must be active, and allowed or rate limited probes do not contribute to the count.
 
 The `usb_device_connected` rule matches kernel `New USB device found` records, excludes Linux root hubs

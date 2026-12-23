@@ -2,6 +2,8 @@ package automationdetection
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -69,6 +71,36 @@ func TestDuplicateAlertDoesNotCompleteThreshold(t *testing.T) {
 	mustObserve(t, p, "a1", "alice", 0, now)
 	if matches := mustObserve(t, p, "a1", "alice", 0, now); len(matches) != 0 {
 		t.Fatalf("duplicate produced %d matches", len(matches))
+	}
+}
+
+// TestReplayAfterMatchKeepsNextEvidenceOrdered verifies that a replay of an
+// already matched alert does not contribute to the next count for its key.
+// Requirements: security-automation/FR-002.
+func TestReplayAfterMatchKeepsNextEvidenceOrdered(t *testing.T) {
+	now := time.Now()
+	p := mustPlugin(t, CountWithinWindow, 0, 2, &now)
+	mustObserve(t, p, "a1", "alice", 0, now)
+	mustObserve(t, p, "a2", "alice", 0, now)
+	mustObserve(t, p, "a2", "alice", 0, now)
+	mustObserve(t, p, "a3", "alice", 0, now)
+	matches := mustObserve(t, p, "a4", "alice", 0, now)
+	if len(matches) != 1 || !slices.Equal(matches[0].AlertIDs, []string{"a3", "a4"}) {
+		t.Fatalf("next match = %+v, want ordered evidence a3, a4", matches)
+	}
+}
+
+// TestAcceptedAlertHistoryRemainsBounded verifies that completing matches
+// does not allow the same key to accumulate unbounded deduplication history.
+// Requirements: security-automation/FR-002.
+func TestAcceptedAlertHistoryRemainsBounded(t *testing.T) {
+	now := time.Now()
+	p := mustPlugin(t, CountWithinWindow, 0, 1, &now)
+	for id := range maxSeenAlerts {
+		mustObserve(t, p, strconv.Itoa(id), "alice", 0, now)
+	}
+	if _, err := p.Observe(t.Context(), Event{ID: "over-capacity", Key: "alice", At: now}); err == nil {
+		t.Fatal("accepted a new alert after reaching the per-key history capacity")
 	}
 }
 

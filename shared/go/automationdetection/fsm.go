@@ -5,7 +5,6 @@ package automationdetection
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
@@ -33,6 +32,9 @@ const (
 	observed input = "observed"
 	expired  input = "expired"
 )
+
+// maxSeenAlerts bounds the duplicate history retained for one correlation key.
+const maxSeenAlerts = 10000
 
 // Event is a validated, correlated alert supplied by a transport adapter.
 type Event struct {
@@ -66,7 +68,40 @@ type data struct {
 	NextStep int
 	Deadline time.Time
 	IDs      []string
-	Seen     []string
+	Seen     seenAlerts
+}
+
+// seenAlerts holds only accepted IDs for this key, independently of the
+// ordered evidence for the current match. A single ID needs no map.
+type seenAlerts struct {
+	first string
+	more  map[string]struct{}
+}
+
+// contains reports whether this key has already accepted the ID.
+func (seen seenAlerts) contains(id string) bool {
+	if id == seen.first {
+		return true
+	}
+	_, exists := seen.more[id]
+	return exists
+}
+
+// remember enforces the history capacity before mutating retained IDs.
+// The caller holds the key lock and has already checked for duplicates.
+func (seen *seenAlerts) remember(id string) error {
+	if seen.first == "" {
+		seen.first = id
+		return nil
+	}
+	if len(seen.more)+1 >= maxSeenAlerts {
+		return errors.New("detector observation bound exceeded")
+	}
+	if seen.more == nil {
+		seen.more = make(map[string]struct{})
+	}
+	seen.more[id] = struct{}{}
+	return nil
 }
 
 // Plugin owns one table and a bounded keyed store for one configured rule.
@@ -173,12 +208,7 @@ func (p *Plugin) machine() (*fsm.Machine[state, input, data, Match], error) {
 		},
 		Guards: map[string]fsm.Guard[data, input]{
 			"eligible": func(_ context.Context, d data, _ input) (bool, error) {
-				for _, id := range d.Seen {
-					if id == d.Current.ID {
-						return false, nil
-					}
-				}
-				return true, nil
+				return !d.Seen.contains(d.Current.ID), nil
 			},
 			"due": func(_ context.Context, d data, _ input) (bool, error) { return !p.clock().Before(d.Deadline), nil },
 		},
@@ -203,14 +233,14 @@ func (p *Plugin) machine() (*fsm.Machine[state, input, data, Match], error) {
 				} else {
 					d.Count++
 				}
-				d.IDs = append(append([]string(nil), d.IDs...), e.ID)
-				d.Seen = append(append([]string(nil), d.Seen...), e.ID)
-				if len(d.Seen) > 10000 {
-					return data{}, nil, fmt.Errorf("detector observation bound exceeded")
+				if err := d.Seen.remember(e.ID); err != nil {
+					return data{}, nil, err
 				}
+				d.IDs = append(d.IDs, e.ID)
 				complete := (p.cfg.Name == Sequence && d.NextStep == p.cfg.Steps) || (p.cfg.Name == CountWithinWindow && d.Count == p.cfg.Threshold)
 				if complete {
-					match := Match{Key: e.Key, AlertIDs: append([]string(nil), d.IDs...), LastMessage: e.Message}
+					// The completed match takes ownership of this evidence slice.
+					match := Match{Key: e.Key, AlertIDs: d.IDs, LastMessage: e.Message}
 					return data{Seen: d.Seen}, []Match{match}, nil
 				}
 				return d, nil, nil

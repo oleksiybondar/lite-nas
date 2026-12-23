@@ -76,6 +76,10 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	deadlineTimer, deadlineTicks, err := workers.NewPollingTimerWorker(time.Second, 1)
+	if err != nil {
+		return err
+	}
 	// The receiver is the only producer; the runtime closes records after it stops.
 	records := make(chan logRecord, 64)
 	receiver, err := configuredRsyslogReceiver(spec.Sources, cfg.SenderUsers, records, infra.Logger)
@@ -95,12 +99,22 @@ func run(ctx context.Context) error {
 		reportDetections(workerCtx, effects, operatorClient, infra.Client, infra.Logger)
 		close(reporterDone)
 	}).Start(ctx)
+	deadlineOutputs := make([]chan<- struct{}, 0, len(instances))
 	for _, plugin := range instances {
-		plugin.Start(ctx)
+		ticks := make(chan struct{}, 1)
+		deadlineOutputs = append(deadlineOutputs, ticks)
+		plugin.Start(ctx, ticks)
 	}
+	deadlineDone := make(chan struct{})
+	workers.NewBaseWorker(func(workerCtx context.Context) {
+		defer close(deadlineDone)
+		broadcastDeadlineTicks(workerCtx, deadlineTicks, deadlineOutputs)
+	}).Start(ctx)
+	deadlineTimer.Start(ctx)
 	dispatcher.Start(ctx)
 	receiver.Start(ctx)
 	<-ctx.Done()
+	<-deadlineDone
 	<-receiver.Done()
 	close(records)          // The receiver producer has stopped.
 	<-dispatcher.Done()     // Dispatcher has closed each plugin input.
@@ -112,6 +126,33 @@ func run(ctx context.Context) error {
 	<-reporterDone
 	<-firewallDone
 	return ctx.Err()
+}
+
+// broadcastDeadlineTicks is the sole sender and closer for the capacity-one
+// plugin subscriptions. A pending tick already covers the next check of current
+// deadlines, so a busy plugin never blocks another plugin's tick.
+func broadcastDeadlineTicks(ctx context.Context, ticks <-chan struct{}, outputs []chan<- struct{}) {
+	defer func() {
+		for _, output := range outputs {
+			close(output)
+		}
+	}()
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-ticks:
+			if !ok {
+				return
+			}
+			for _, output := range outputs {
+				select {
+				case output <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
 }
 
 // publishFirewallAttempts retries each validated observation in order. A

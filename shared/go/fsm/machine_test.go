@@ -160,6 +160,55 @@ func TestDeadlineIsOrdinaryInput(t *testing.T) {
 	}
 }
 
+// TestDueSkipsEntriesBeforeEarliestDeadline verifies a poll with no possible
+// due input does not inspect individual instances.
+// Requirements: security-monitoring/IR-001.
+func TestDueSkipsEntriesBeforeEarliestDeadline(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	store := mustThresholdStore(t, func() time.Time { return now }, 2)
+	deadline := store.deadline
+	checks := 0
+	store.deadline = func(instance Instance[testState, testData]) (time.Time, testInput, bool) {
+		checks++
+		return deadline(instance)
+	}
+	mustApply(t, store, "rule/a", observe)
+	mustApply(t, store, "rule/b", observe)
+	checks = 0
+	store.Due()
+	if checks != 0 {
+		t.Fatalf("deadline evaluations before any can be due = %d", checks)
+	}
+}
+
+// TestExpireIdleHonorsRefreshedEntry checks expiry at the original or renewed idle boundary.
+// Requirements: security-monitoring/IR-001.
+func TestExpireIdleHonorsRefreshedEntry(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		elapsed     time.Duration
+		wantRemoved int
+	}{
+		{"original boundary", time.Hour, 0},
+		{"refreshed boundary", 90 * time.Minute, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			start := now
+			store := mustThresholdStore(t, func() time.Time { return now }, 1)
+			mustApply(t, store, "rule/a", observe)
+			now = start.Add(30 * time.Minute)
+			mustApply(t, store, "rule/a", observe)
+			now = start.Add(tc.elapsed)
+			if removed := store.ExpireIdle(); removed != tc.wantRemoved {
+				t.Fatalf("removed %d entries, want %d", removed, tc.wantRemoved)
+			}
+		})
+	}
+}
+
 // Requirements: security-monitoring/IR-001.
 func TestExpiryResetsCounter(t *testing.T) {
 	t.Parallel()

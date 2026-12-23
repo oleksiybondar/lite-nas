@@ -54,7 +54,7 @@ func TestPluginWorkerDrainsQueuedObservationOnShutdown(t *testing.T) {
 	plugin, output := pluginFixture(t, "keyed_threshold", 1, "account")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	plugin.Start(ctx)
+	plugin.Start(ctx, nil)
 	plugin.Input() <- authObservation("alice")
 	close(plugin.input)
 	select {

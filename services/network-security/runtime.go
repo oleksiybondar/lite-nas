@@ -81,7 +81,8 @@ func runWorkers(ctx context.Context, cfg securityConfig, server messaging.Server
 	}
 	plugins := []*portScanPlugin{plugin, horizontal, repeated}
 	attempts := make(chan networksecuritycontract.FirewallAttempt, 128)
-	snapshots := make(chan networkmetricscontract.SnapshotUpdatedEvent, 8)
+	// The subscription validates the full wire snapshot but only queues its timestamp.
+	snapshots := make(chan time.Time, 8)
 	effects := make(chan alertIntent, 64)
 	validate := validator.New(validator.WithRequiredStructEnabled())
 	if err := server.Subscribe(networksecuritycontract.FirewallAttemptSubject, func(handlerCtx context.Context, envelope messaging.Envelope) error {
@@ -102,13 +103,13 @@ func runWorkers(ctx context.Context, cfg securityConfig, server messaging.Server
 		return err
 	}
 	if err := server.Subscribe(networkmetricscontract.SnapshotEventSubject, func(handlerCtx context.Context, envelope messaging.Envelope) error {
-		snapshot, err := decodeSnapshot(envelope)
+		snapshotAt, err := decodeSnapshot(envelope)
 		if err != nil {
 			log.Warn("invalid network snapshot", "error", err)
 			return err
 		}
 		select {
-		case snapshots <- snapshot:
+		case snapshots <- snapshotAt:
 			return nil
 		case <-handlerCtx.Done():
 			return handlerCtx.Err()
@@ -183,23 +184,23 @@ func decodeAttempt(envelope messaging.Envelope, validate *validator.Validate) (n
 	return attempt, nil
 }
 
-// decodeSnapshot bounds the aggregate context retained alongside findings.
-func decodeSnapshot(envelope messaging.Envelope) (networkmetricscontract.SnapshotUpdatedEvent, error) {
+// decodeSnapshot validates the wire snapshot and projects the alert context used by this service.
+func decodeSnapshot(envelope messaging.Envelope) (time.Time, error) {
 	var event networkmetricscontract.SnapshotUpdatedEvent
 	if err := decodeJSON(envelope, 1024*1024, &event); err != nil {
-		return event, err
+		return time.Time{}, err
 	}
 	if event.Snapshot.Timestamp.IsZero() || event.Snapshot.Timestamp.After(time.Now().Add(5*time.Minute)) ||
 		len(event.Snapshot.Interfaces) > 256 || len(event.Snapshot.Sockets.TopLocalPorts) > 256 || len(event.Snapshot.Sockets.TopRemoteIPs) > 256 {
-		return event, errors.New("invalid network snapshot")
+		return time.Time{}, errors.New("invalid network snapshot")
 	}
-	return event, nil
+	return event.Snapshot.Timestamp, nil
 }
 
 // coordinate owns the latest snapshot and the port scan plugin. The attempt
 // channel is a work queue; snapshots supply context, never a scan verdict.
 func coordinate(ctx context.Context, plugins []*portScanPlugin, attempts <-chan networksecuritycontract.FirewallAttempt,
-	snapshots <-chan networkmetricscontract.SnapshotUpdatedEvent, ticks <-chan struct{}, effects chan<- alertIntent, log sharedlogger.Logger,
+	snapshots <-chan time.Time, ticks <-chan struct{}, effects chan<- alertIntent, log sharedlogger.Logger,
 ) {
 	var snapshotAt time.Time
 	shutdown := ctx.Done()
@@ -237,8 +238,8 @@ func coordinate(ctx context.Context, plugins []*portScanPlugin, attempts <-chan 
 				snapshots = nil
 				continue
 			}
-			if snapshot.Snapshot.Timestamp.After(snapshotAt) {
-				snapshotAt = snapshot.Snapshot.Timestamp
+			if snapshot.After(snapshotAt) {
+				snapshotAt = snapshot
 			}
 		case <-ticks:
 			for _, plugin := range plugins {

@@ -94,16 +94,13 @@ type instanceData struct {
 }
 
 // Plugin is one configured worker with its own bounded observation channel,
-// FSM and deadline tick. Multiple instances of the same type are independent.
+// and FSM. Multiple instances of the same type are independent.
 type Plugin struct {
 	id     string
 	cfg    Config
 	input  chan Observation
 	output chan<- Detection
 	store  *fsm.MemoryStore[state, input, instanceData, Detection]
-	timer  workers.TimerWorker
-	ticks  <-chan struct{}
-	worker workers.BaseWorker
 	done   chan struct{}
 	log    sharedlogger.Logger
 }
@@ -172,11 +169,6 @@ func New(cfg Config, output chan<- Detection, log sharedlogger.Logger) (*Plugin,
 	if err != nil {
 		return nil, err
 	}
-	plugin.timer, plugin.ticks, err = workers.NewPollingTimerWorker(time.Second, 1)
-	if err != nil {
-		return nil, err
-	}
-	plugin.worker = workers.NewBaseWorker(plugin.run)
 	return plugin, nil
 }
 
@@ -189,13 +181,17 @@ func (p *Plugin) Input() chan<- Observation { return p.input }
 // Done closes after all queued observations and deadline inputs are handled.
 func (p *Plugin) Done() <-chan struct{} { return p.done }
 
-// Start launches this plugin's timer and processing worker.
-func (p *Plugin) Start(ctx context.Context) { p.timer.Start(ctx); p.worker.Start(ctx) }
+// Start launches the processing worker. The runtime supplies this plugin's
+// subscription to shared deadline ticks; nil disables periodic checks.
+func (p *Plugin) Start(ctx context.Context, ticks <-chan struct{}) {
+	workers.NewBaseWorker(func(workerCtx context.Context) {
+		p.run(workerCtx, ticks)
+	}).Start(ctx)
+}
 
-func (p *Plugin) run(ctx context.Context) {
+func (p *Plugin) run(ctx context.Context, ticks <-chan struct{}) {
 	defer close(p.done)
 	inputChannel := (<-chan Observation)(p.input)
-	ticks := p.ticks
 	shutdown := ctx.Done()
 	for inputChannel != nil {
 		select {
@@ -209,8 +205,14 @@ func (p *Plugin) run(ctx context.Context) {
 				processCtx = context.Background()
 			}
 			p.process(processCtx, observation)
-		case <-ticks:
-			p.processDeadlines(ctx)
+		case _, ok := <-ticks:
+			if !ok {
+				ticks = nil
+				continue
+			}
+			if ctx.Err() == nil {
+				p.processDeadlines(ctx)
+			}
 		case <-shutdown:
 			// The runtime closes the input only after listeners and dispatcher
 			// stop; keep consuming queued security observations on shutdown.

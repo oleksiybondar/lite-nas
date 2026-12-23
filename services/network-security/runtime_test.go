@@ -11,7 +11,6 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	loggingcontract "lite-nas/shared/contracts/loggingmanager"
-	networkmetricscontract "lite-nas/shared/contracts/networkmetrics"
 	networksecuritycontract "lite-nas/shared/contracts/networksecurity"
 	"lite-nas/shared/fileio"
 	sharedlogger "lite-nas/shared/logger"
@@ -112,12 +111,12 @@ func TestDecodeJSONRejectsEmptyPayload(t *testing.T) {
 // TestDecodeSnapshotAcceptsTimestamp checks optional snapshot context input.
 // Requirements: network-security/FR-002.
 func TestDecodeSnapshotAcceptsTimestamp(t *testing.T) {
-	event, err := decodeSnapshot(messaging.Envelope{Payload: []byte(`{"snapshot":{"timestamp":"2026-11-01T17:18:42Z"}}`)})
+	at, err := decodeSnapshot(messaging.Envelope{Payload: []byte(`{"snapshot":{"timestamp":"2026-11-01T17:18:42Z"}}`)})
 	if err != nil {
 		t.Fatalf("decode snapshot: %v", err)
 	}
-	if event.Snapshot.Timestamp.IsZero() {
-		t.Fatal("snapshot timestamp was lost")
+	if want := time.Date(2026, 11, 1, 17, 18, 42, 0, time.UTC); !at.Equal(want) {
+		t.Fatalf("snapshot timestamp = %v, want %v", at, want)
 	}
 }
 
@@ -296,7 +295,7 @@ func TestCoordinateRoutesBlockedAttemptsToEachDetector(t *testing.T) {
 			now := time.Now()
 			plugin := mustPatternPlugin(t, kind, &now)
 			attempts := make(chan networksecuritycontract.FirewallAttempt, 3)
-			snapshots := make(chan networkmetricscontract.SnapshotUpdatedEvent)
+			snapshots := make(chan time.Time)
 			effects := make(chan alertIntent, 3)
 			for i := 0; i < 3; i++ {
 				destination := "192.0.2.10"
