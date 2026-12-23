@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -29,7 +28,6 @@ func listBaseBlockNodes(sysBlockPath string) ([]string, error) {
 		}
 	}
 
-	sort.Strings(nodes)
 	return nodes, nil
 }
 
@@ -54,7 +52,6 @@ func listPartitionNodes(basePath string) ([]string, error) {
 		partitions = append(partitions, entry.Name())
 	}
 
-	sort.Strings(partitions)
 	return partitions, nil
 }
 
@@ -295,11 +292,6 @@ func joinPath(parts ...string) string {
 	return filepath.Join(parts...)
 }
 
-// formatDevNumbers formats one major/minor pair for internal lookups.
-func formatDevNumbers(major uint64, minor uint64) string {
-	return fmt.Sprintf("%d:%d", major, minor)
-}
-
 // uint64Pointer allocates one uint64 pointer.
 func uint64Pointer(value uint64) *uint64 {
 	return &value
@@ -357,7 +349,6 @@ func firstSlaveParent(devicePath string) *string {
 		return nil
 	}
 
-	sort.Slice(entries, func(i int, j int) bool { return entries[i].Name() < entries[j].Name() })
 	parent := entries[0].Name()
 	return &parent
 }

@@ -28,18 +28,18 @@ func TestHandleEnvelopeRunsAlertLifecycle(t *testing.T) {
 	highPayload := buildEnvelopePayload(t, 93.0)
 	lowPayload := buildEnvelopePayload(t, 80.0)
 
-	assertHandleEnvelopeNoError(t, processor, ctx, highPayload, "first")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, highPayload, "first")
 	assertPublishedSubjects(t, client.publishSubjects, []string{systemloggingmanagercontract.AlertSubject})
 	assertPublishedAlertCreatePayload(t, client, "RAM usage is above threshold", "93")
 	assertActiveEventExists(t, manager, rule)
 
-	assertHandleEnvelopeNoError(t, processor, ctx, highPayload, "second")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, highPayload, "second")
 	assertPublishedSubjects(t, client.publishSubjects, []string{
 		systemloggingmanagercontract.AlertSubject,
 		systemloggingmanagercontract.AlertOccurrenceSubject,
 	})
 
-	assertHandleEnvelopeNoError(t, processor, ctx, lowPayload, "third")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, lowPayload, "third")
 	assertNormalizeRequestSubject(t, client.requestSubject)
 	assertActiveEventMissing(t, manager, rule)
 }
@@ -90,18 +90,18 @@ func TestHandleEnvelopeTracksArrayRulePerPoolIndex(t *testing.T) {
 	degradedPayload := buildPoolEnvelopePayload(t, "ONLINE", "DEGRADED")
 	healthyPayload := buildPoolEnvelopePayload(t, "ONLINE", "ONLINE")
 
-	assertHandleEnvelopeNoError(t, processor, ctx, degradedPayload, "activate indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, degradedPayload, "activate indexed pool")
 	assertPublishedSubjects(t, client.publishSubjects, []string{systemloggingmanagercontract.AlertSubject})
 	assertActiveEventExistsForQualifiers(t, manager, rule, "1")
 	assertActiveEventMissingForQualifiers(t, manager, rule, "0")
 
-	assertHandleEnvelopeNoError(t, processor, ctx, degradedPayload, "repeat indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, degradedPayload, "repeat indexed pool")
 	assertPublishedSubjects(t, client.publishSubjects, []string{
 		systemloggingmanagercontract.AlertSubject,
 		systemloggingmanagercontract.AlertOccurrenceSubject,
 	})
 
-	assertHandleEnvelopeNoError(t, processor, ctx, healthyPayload, "normalize indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, healthyPayload, "normalize indexed pool")
 	assertNormalizeRequestSubject(t, client.requestSubject)
 	assertActiveEventMissingForQualifiers(t, manager, rule, "1")
 }
@@ -155,8 +155,8 @@ func TestHandleActiveToNormalKeepsCacheWhenNormalizationFails(t *testing.T) {
 			manager := eventmanager.NewManager(0)
 			processor := New([]servicerules.Rule{rule}, manager, testCase.client, sharedlogger.NewNop())
 
-			assertHandleEnvelopeNoError(t, processor, context.Background(), buildEnvelopePayload(t, 95.0), "activate")
-			assertHandleEnvelopeNoError(t, processor, context.Background(), buildEnvelopePayload(t, 50.0), "normalize")
+			assertHandleEnvelopeNoError(t, processor, context.Background(), rule.Event, buildEnvelopePayload(t, 95.0), "activate")
+			assertHandleEnvelopeNoError(t, processor, context.Background(), rule.Event, buildEnvelopePayload(t, 50.0), "normalize")
 
 			assertActiveEventExists(t, manager, rule)
 		})
@@ -345,13 +345,14 @@ func assertHandleEnvelopeNoError(
 	t *testing.T,
 	processor *Processor,
 	ctx context.Context,
+	subject string,
 	payload []byte,
 	stage string,
 ) {
 	t.Helper()
 
 	if err := processor.HandleEnvelope(ctx, messaging.Envelope{
-		Subject: processor.rules[0].Event,
+		Subject: subject,
 		Payload: payload,
 	}); err != nil {
 		t.Fatalf("HandleEnvelope() %s error = %v", stage, err)

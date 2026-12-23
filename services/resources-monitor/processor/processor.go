@@ -22,13 +22,13 @@ import (
 
 // Processor orchestrates rule evaluation and alert lifecycle messaging.
 type Processor struct {
-	rules     []servicerules.Rule
-	manager   *eventmanager.Manager
-	sender    AlertSender
-	logger    sharedlogger.Logger
-	clock     func() time.Time
-	cooldowns map[string]activeCooldown
-	pending   map[string]pendingWindowState
+	rulesBySubject map[string][]servicerules.Rule
+	manager        *eventmanager.Manager
+	sender         AlertSender
+	logger         sharedlogger.Logger
+	clock          func() time.Time
+	cooldowns      map[string]activeCooldown
+	pending        map[string]pendingWindowState
 }
 
 // pendingWindowState holds matches for one rule and qualifier until its window expires.
@@ -152,14 +152,18 @@ func NewWithSender(
 	sender AlertSender,
 	log sharedlogger.Logger,
 ) *Processor {
+	rulesBySubject := make(map[string][]servicerules.Rule)
+	for _, rule := range rules {
+		rulesBySubject[rule.Event] = append(rulesBySubject[rule.Event], rule)
+	}
 	return &Processor{
-		rules:     rules,
-		manager:   manager,
-		sender:    sender,
-		logger:    log,
-		clock:     time.Now,
-		cooldowns: make(map[string]activeCooldown),
-		pending:   make(map[string]pendingWindowState),
+		rulesBySubject: rulesBySubject,
+		manager:        manager,
+		sender:         sender,
+		logger:         log,
+		clock:          time.Now,
+		cooldowns:      make(map[string]activeCooldown),
+		pending:        make(map[string]pendingWindowState),
 	}
 }
 
@@ -175,11 +179,7 @@ func (p *Processor) HandleEnvelope(ctx context.Context, envelope messaging.Envel
 
 // ProcessSnapshot evaluates one validated metrics event from the local input worker.
 func (p *Processor) ProcessSnapshot(ctx context.Context, subject string, payload map[string]any) {
-	for _, rule := range p.rules {
-		if rule.Event != subject {
-			continue
-		}
-
+	for _, rule := range p.rulesBySubject[subject] {
 		p.processRule(ctx, rule, payload)
 	}
 	p.ProcessCooldowns(ctx)

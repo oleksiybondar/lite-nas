@@ -68,7 +68,7 @@ func runWithDependencies(
 	effects := make(chan alertIntent, 32)
 	eventProcessor := processor.NewWithSender(loadedRules, stateManager, channelAlertSender{effects: effects}, infra.Logger)
 
-	if err = registerSubscriptions(infra.Server, incoming, ctx); err != nil {
+	if err = registerSubscriptions(infra.Server, incoming, ctx, loadedRules); err != nil {
 		return err
 	}
 	processorDone := make(chan struct{})
@@ -147,8 +147,13 @@ func handleAuthRefreshTick(ctx context.Context, infra servicemodules.Infra) {
 	infra.Logger.Info("resources monitor auth token login succeeded")
 }
 
-// registerSubscriptions wires subject handlers required by resources-monitor.
-func registerSubscriptions(server messaging.Server, input chan<- snapshotInput, serviceCtx context.Context) error {
+// registerSubscriptions wires supported subjects referenced by the loaded rules.
+func registerSubscriptions(server messaging.Server, input chan<- snapshotInput, serviceCtx context.Context, rules []servicerules.Rule) error {
+	required := make(map[string]bool)
+	for _, rule := range rules {
+		required[rule.Event] = true
+	}
+
 	validate := validation.New(validation.WithRequiredStructEnabled())
 	handler := func(ctx context.Context, envelope messaging.Envelope) error {
 		if envelope.Subject == sensorcontract.SnapshotEventSubject {
@@ -173,22 +178,20 @@ func registerSubscriptions(server messaging.Server, input chan<- snapshotInput, 
 			return serviceCtx.Err()
 		}
 	}
-	if err := server.Subscribe(networkmetricscontract.SnapshotEventSubject, handler); err != nil {
-		return err
+	for _, subject := range [...]string{
+		networkmetricscontract.SnapshotEventSubject,
+		systemmetricscontract.SnapshotEventSubject,
+		diskmetricscontract.SnapshotEventSubject,
+		sensorcontract.SnapshotEventSubject,
+		zfsmetricscontract.SnapshotEventSubject,
+	} {
+		if required[subject] {
+			if err := server.Subscribe(subject, handler); err != nil {
+				return err
+			}
+		}
 	}
-
-	if err := server.Subscribe(systemmetricscontract.SnapshotEventSubject, handler); err != nil {
-		return err
-	}
-
-	if err := server.Subscribe(diskmetricscontract.SnapshotEventSubject, handler); err != nil {
-		return err
-	}
-	if err := server.Subscribe(sensorcontract.SnapshotEventSubject, handler); err != nil {
-		return err
-	}
-
-	return server.Subscribe(zfsmetricscontract.SnapshotEventSubject, handler)
+	return nil
 }
 
 // initialEventCounter derives a non-negative startup seed from current time.

@@ -49,14 +49,28 @@ func parseDiskStats(content string) (map[string]metrics.DiskDeviceIOCounters, er
 
 // parseDiskStatsLine parses one /proc/diskstats line.
 func parseDiskStatsLine(line string) (string, metrics.DiskDeviceIOCounters, error) {
-	fields := strings.Fields(line)
-	if len(fields) < 14 {
-		return "", metrics.DiskDeviceIOCounters{}, fmt.Errorf("diskstats line has %d fields, want at least 14", len(fields))
+	// Keep the counters we publish on the stack. Validate any newer fields
+	// as well, so malformed rows still fail instead of returning partial data.
+	var values [17]uint64
+	var node string
+	fieldCount := 0
+	for field := range strings.FieldsSeq(line) {
+		switch {
+		case fieldCount == 2:
+			node = field
+		case fieldCount >= 3:
+			value, err := strconv.ParseUint(field, 10, 64)
+			if err != nil {
+				return "", metrics.DiskDeviceIOCounters{}, fmt.Errorf("parse uint %q: %w", field, err)
+			}
+			if index := fieldCount - 3; index < len(values) {
+				values[index] = value
+			}
+		}
+		fieldCount++
 	}
-
-	values, err := parseUint64Fields(fields[3:])
-	if err != nil {
-		return "", metrics.DiskDeviceIOCounters{}, err
+	if fieldCount < 14 {
+		return "", metrics.DiskDeviceIOCounters{}, fmt.Errorf("diskstats line has %d fields, want at least 14", fieldCount)
 	}
 
 	counters := metrics.DiskDeviceIOCounters{
@@ -73,31 +87,16 @@ func parseDiskStatsLine(line string) (string, metrics.DiskDeviceIOCounters, erro
 		WeightedIOTimeMS: values[10],
 	}
 
-	if len(values) >= 15 {
+	if fieldCount >= 18 {
 		counters.DiscardsCompleted = uint64Pointer(values[11])
 		counters.DiscardsMerged = uint64Pointer(values[12])
 		counters.SectorsDiscarded = uint64Pointer(values[13])
 		counters.DiscardTimeMS = uint64Pointer(values[14])
 	}
-	if len(values) >= 17 {
+	if fieldCount >= 20 {
 		counters.FlushesCompleted = uint64Pointer(values[15])
 		counters.FlushTimeMS = uint64Pointer(values[16])
 	}
 
-	return fields[2], counters, nil
-}
-
-// parseUint64Fields converts one string slice into uint64 values.
-func parseUint64Fields(fields []string) ([]uint64, error) {
-	values := make([]uint64, 0, len(fields))
-	for _, field := range fields {
-		value, err := strconv.ParseUint(field, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("parse uint %q: %w", field, err)
-		}
-
-		values = append(values, value)
-	}
-
-	return values, nil
+	return node, counters, nil
 }

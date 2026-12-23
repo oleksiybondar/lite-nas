@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	servicerules "lite-nas/services/resources-monitor/rules"
+
 	loggingmanagercontract "lite-nas/shared/contracts/loggingmanager"
 	networkmetricscontract "lite-nas/shared/contracts/networkmetrics"
 	sensorcontract "lite-nas/shared/contracts/sensormonitor"
@@ -16,7 +18,7 @@ import (
 func TestSubscriptionQueuesSnapshot(t *testing.T) {
 	server := &stubServer{}
 	input := make(chan snapshotInput, 1)
-	if err := registerSubscriptions(server, input, t.Context()); err != nil {
+	if err := registerSubscriptions(server, input, t.Context(), []servicerules.Rule{{Event: networkmetricscontract.SnapshotEventSubject}}); err != nil {
 		t.Fatalf("registerSubscriptions() error = %v", err)
 	}
 	envelope := messaging.Envelope{Subject: networkmetricscontract.SnapshotEventSubject, Payload: []byte(`{"snapshot":{"timestamp":"2026-10-30T00:00:00Z"}}`)}
@@ -34,7 +36,7 @@ func TestSubscriptionQueuesSnapshot(t *testing.T) {
 func TestSensorSubscriptionRejectsMissingTimestamp(t *testing.T) {
 	server := &stubServer{}
 	input := make(chan snapshotInput, 1)
-	if err := registerSubscriptions(server, input, t.Context()); err != nil {
+	if err := registerSubscriptions(server, input, t.Context(), []servicerules.Rule{{Event: sensorcontract.SnapshotEventSubject}}); err != nil {
 		t.Fatalf("registerSubscriptions(): %v", err)
 	}
 	err := server.handlers[sensorcontract.SnapshotEventSubject](t.Context(), messaging.Envelope{
@@ -52,7 +54,7 @@ func TestSensorSubscriptionRejectsMissingTimestamp(t *testing.T) {
 func TestSensorSubscriptionQueuesValidSnapshot(t *testing.T) {
 	server := &stubServer{}
 	input := make(chan snapshotInput, 1)
-	if err := registerSubscriptions(server, input, t.Context()); err != nil {
+	if err := registerSubscriptions(server, input, t.Context(), []servicerules.Rule{{Event: sensorcontract.SnapshotEventSubject}}); err != nil {
 		t.Fatalf("registerSubscriptions(): %v", err)
 	}
 	envelope := messaging.Envelope{
@@ -72,7 +74,7 @@ func TestSensorSubscriptionQueuesValidSnapshot(t *testing.T) {
 func TestSubscriptionAcceptsMissingSnapshot(t *testing.T) {
 	server := &stubServer{}
 	input := make(chan snapshotInput, 1)
-	if err := registerSubscriptions(server, input, t.Context()); err != nil {
+	if err := registerSubscriptions(server, input, t.Context(), []servicerules.Rule{{Event: networkmetricscontract.SnapshotEventSubject}}); err != nil {
 		t.Fatalf("registerSubscriptions() error = %v", err)
 	}
 	envelope := messaging.Envelope{Subject: networkmetricscontract.SnapshotEventSubject, Payload: []byte(`{}`)}
@@ -88,7 +90,7 @@ func TestSubscriptionAcceptsMissingSnapshot(t *testing.T) {
 func TestSubscriptionRejectsMalformedJSON(t *testing.T) {
 	server := &stubServer{}
 	input := make(chan snapshotInput, 1)
-	if err := registerSubscriptions(server, input, t.Context()); err != nil {
+	if err := registerSubscriptions(server, input, t.Context(), []servicerules.Rule{{Event: networkmetricscontract.SnapshotEventSubject}}); err != nil {
 		t.Fatalf("registerSubscriptions() error = %v", err)
 	}
 	envelope := messaging.Envelope{Subject: networkmetricscontract.SnapshotEventSubject, Payload: []byte(`{"snapshot":`)}

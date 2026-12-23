@@ -51,8 +51,8 @@ invalid rule entries before they are used for runtime evaluation.
 
 #### FR-002 Description
 
-The service MUST subscribe to supported metrics snapshot event streams and
-evaluate matching rules for each received snapshot.
+The service MUST subscribe to supported metrics snapshot event streams that
+have configured rules and evaluate matching rules for each received snapshot.
 
 #### FR-002 Input
 
@@ -66,8 +66,8 @@ evaluate matching rules for each received snapshot.
 
 #### FR-002 Acceptance Criteria
 
-- The service subscribes to the supported snapshot subjects configured by the
-  current implementation
+- The service subscribes once per supported snapshot subject referenced by
+  rules loaded at startup
 - For each incoming snapshot, the service evaluates all rules where
   `rule.event` matches the incoming event identity
 - Rule evaluation reads monitored values from nested paths under `data`, where
@@ -168,9 +168,9 @@ CLI/event DTO expectations.
 
 ### FR-006 Monitor sensor supply voltage and CPU temperature
 
-Resources Monitor MUST subscribe to `sensor.monitor.events.snapshot` and
-evaluate configured sensor rules against stable sensor keys. The packaged
-voltage rules target `EXT5V_V`; the packaged temperature rules target
+When sensor rules are configured, Resources Monitor MUST subscribe to
+`sensor.monitor.events.snapshot` and evaluate them against stable sensor keys.
+The packaged voltage rules target `EXT5V_V`; the packaged temperature rules target
 `thermal:cpu-thermal`. Operators MAY edit those keys for other hosts.
 
 - Supply voltage warning: `4.85 V <= value < 4.9 V`.
@@ -194,8 +194,8 @@ array index, because optional readings can change array positions.
 
 #### IR-001 Description
 
-The service MUST consume snapshot events from the supported shared metrics
-contract subjects.
+The service MUST consume snapshot events for configured rules from the
+supported shared metrics contract subjects.
 
 #### IR-001 Input
 

@@ -81,14 +81,14 @@ func parseMountInfo(content string) ([]mountEntry, error) {
 
 // parseMountInfoLine parses one mountinfo line.
 func parseMountInfoLine(line string) (mountEntry, error) {
-	sections := strings.SplitN(line, " - ", 2)
-	if len(sections) != 2 {
+	metadata, filesystem, ok := strings.Cut(line, " - ")
+	if !ok {
 		return mountEntry{}, fmt.Errorf("mountinfo line missing separator: %q", line)
 	}
 
-	left := strings.Fields(sections[0])
-	right := strings.Fields(sections[1])
-	if len(left) < 6 || len(right) < 3 {
+	var left [6]string
+	var right [3]string
+	if !takeMountFields(metadata, left[:]) || !takeMountFields(filesystem, right[:]) {
 		return mountEntry{}, fmt.Errorf("mountinfo line malformed: %q", line)
 	}
 
@@ -128,8 +128,8 @@ func parseProcMounts(content string) ([]mountEntry, error) {
 			continue
 		}
 
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
+		var fields [4]string
+		if !takeMountFields(line, fields[:]) {
 			return nil, fmt.Errorf("proc mounts line malformed: %q", line)
 		}
 
@@ -146,6 +146,19 @@ func parseProcMounts(content string) ([]mountEntry, error) {
 	}
 
 	return result, nil
+}
+
+// takeMountFields fills only the fields used by the caller and skips the tail.
+func takeMountFields(input string, fields []string) bool {
+	index := 0
+	for field := range strings.FieldsSeq(input) {
+		fields[index] = field
+		index++
+		if index == len(fields) {
+			return true
+		}
+	}
+	return false
 }
 
 // readMountUsage reads filesystem usage using statfs.
@@ -272,19 +285,19 @@ func hostPath(prefix, path string) string {
 
 // parseDevNumbers parses one "<major>:<minor>" string.
 func parseDevNumbers(value string) (uint64, uint64, error) {
-	parts := strings.SplitN(value, ":", 2)
-	if len(parts) != 2 {
+	majorText, minorText, ok := strings.Cut(value, ":")
+	if !ok {
 		return 0, 0, fmt.Errorf("parse dev numbers %q: missing separator", value)
 	}
 
-	major, err := strconv.ParseUint(parts[0], 10, 64)
+	major, err := strconv.ParseUint(majorText, 10, 64)
 	if err != nil {
-		return 0, 0, fmt.Errorf("parse major %q: %w", parts[0], err)
+		return 0, 0, fmt.Errorf("parse major %q: %w", majorText, err)
 	}
 
-	minor, err := strconv.ParseUint(parts[1], 10, 64)
+	minor, err := strconv.ParseUint(minorText, 10, 64)
 	if err != nil {
-		return 0, 0, fmt.Errorf("parse minor %q: %w", parts[1], err)
+		return 0, 0, fmt.Errorf("parse minor %q: %w", minorText, err)
 	}
 
 	return major, minor, nil
@@ -298,7 +311,7 @@ func mountOptionsContain(primary string, secondary string, key string) bool {
 // commaListContains reports whether one comma-separated option string contains
 // the provided key.
 func commaListContains(options string, key string) bool {
-	for _, option := range strings.Split(options, ",") {
+	for option := range strings.SplitSeq(options, ",") {
 		if option == key {
 			return true
 		}
@@ -307,15 +320,19 @@ func commaListContains(options string, key string) bool {
 	return false
 }
 
+// mountFieldReplacer decodes escapes shared by both mount sources.
+var mountFieldReplacer = strings.NewReplacer(
+	`\\`, `\`,
+	`\040`, " ",
+	`\011`, "\t",
+	`\012`, "\n",
+	`\134`, `\`,
+)
+
 // decodeMountField decodes octal-escaped mountinfo and proc-mounts fields.
 func decodeMountField(value string) string {
-	replacer := strings.NewReplacer(
-		`\\`, `\`,
-		`\040`, " ",
-		`\011`, "\t",
-		`\012`, "\n",
-		`\134`, `\`,
-	)
-
-	return replacer.Replace(value)
+	if !strings.ContainsRune(value, '\\') {
+		return value
+	}
+	return mountFieldReplacer.Replace(value)
 }

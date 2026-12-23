@@ -286,7 +286,7 @@ func (stub *tokenManagerStub) Token() (string, time.Time, error) {
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	return stub.tokenValue, time.Unix(1, 0), nil
+	return stub.tokenValue, time.Now().Add(time.Hour), nil
 }
 
 func (stub *tokenManagerStub) Refresh(context.Context) error {

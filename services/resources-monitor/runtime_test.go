@@ -38,25 +38,30 @@ func TestRegisterSubscriptionsReturnsServerError(t *testing.T) {
 	wantErr := errors.New("subscribe failed")
 	server := &stubServer{subscribeErr: wantErr}
 
-	err := registerSubscriptions(server, make(chan snapshotInput, 1), t.Context())
+	err := registerSubscriptions(server, make(chan snapshotInput, 1), t.Context(), []servicerules.Rule{{Event: "system.metrics.events.snapshot"}})
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("registerSubscriptions() error = %v, want %v", err, wantErr)
 	}
 }
 
-func TestRegisterSubscriptionsSubscribesToMetricsAndSensorSnapshots(t *testing.T) {
+func TestRegisterSubscriptionsOnlyUsesSupportedRuleSubjects(t *testing.T) {
 	t.Parallel()
 
 	server := &stubServer{}
 
-	if err := registerSubscriptions(server, make(chan snapshotInput, 1), t.Context()); err != nil {
+	rules := []servicerules.Rule{
+		{Event: "system.metrics.events.snapshot"},
+		{Event: "system.metrics.events.snapshot"},
+		{Event: "sensor.monitor.events.snapshot"},
+		{Event: "zfs.metrics.events.snapshot"},
+		{Event: ">"},
+	}
+	if err := registerSubscriptions(server, make(chan snapshotInput, 1), t.Context(), rules); err != nil {
 		t.Fatalf("registerSubscriptions() error = %v", err)
 	}
 
 	want := []string{
-		"network.metrics.events.snapshot",
 		"system.metrics.events.snapshot",
-		"disk.metrics.events.snapshot",
 		"sensor.monitor.events.snapshot",
 		"zfs.metrics.events.snapshot",
 	}
@@ -148,7 +153,9 @@ func TestRunWithDependenciesReturnsSubscribeError(t *testing.T) {
 			infra.Server = &stubServer{subscribeErr: wantErr}
 			return infra, nil
 		},
-		func([]string) ([]servicerules.Rule, error) { return []servicerules.Rule{}, nil },
+		func([]string) ([]servicerules.Rule, error) {
+			return []servicerules.Rule{{Event: "system.metrics.events.snapshot"}}, nil
+		},
 	)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("runWithDependencies() error = %v, want %v", err, wantErr)

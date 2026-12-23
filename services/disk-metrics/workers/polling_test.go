@@ -55,7 +55,7 @@ func TestBuildMountSnapshotsSeparatesMountKinds(t *testing.T) {
 		{MountPoint: "/mnt/share", Source: "server:/share", Filesystem: "nfs4", ReadOnly: true},
 	}
 
-	mounts, filesystems := buildMountSnapshots(entries, fixtureMountUsage, "/")
+	mounts, filesystems := buildMountSnapshots(entries, deviceCollection{}, fixtureMountUsage, "/")
 	assertLocalBlockMount(t, mounts["/"])
 	assertMemoryMount(t, mounts["/run"])
 	assertRemoteReadonlyMount(t, mounts["/mnt/share"])

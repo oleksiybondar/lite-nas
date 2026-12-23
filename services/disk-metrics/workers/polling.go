@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"lite-nas/shared/metrics"
@@ -116,8 +117,7 @@ func (w PollingWorker) poll() (metrics.DiskMetricsSnapshot, error) {
 		return metrics.DiskMetricsSnapshot{}, err
 	}
 
-	mounts, filesystems := buildMountSnapshots(mountEntries, w.statFS, w.hostPrefix)
-	linkMountsToDevices(deviceCollection, mountEntries)
+	mounts, filesystems := buildMountSnapshots(mountEntries, deviceCollection, w.statFS, w.hostPrefix)
 
 	return metrics.DiskMetricsSnapshot{
 		Timestamp:   time.Now(),
@@ -131,7 +131,13 @@ func (w PollingWorker) poll() (metrics.DiskMetricsSnapshot, error) {
 // during mount-to-device linking.
 type deviceCollection struct {
 	devices      []metrics.DiskDeviceSnapshot
-	byDevNumbers map[string]int
+	byDevNumbers map[deviceNumbers]int
+}
+
+// deviceNumbers identifies a block device by its kernel major and minor numbers.
+type deviceNumbers struct {
+	major uint64
+	minor uint64
 }
 
 // collectDeviceSnapshots reads sysfs block devices and returns snapshot DTOs
@@ -146,8 +152,7 @@ func collectDeviceSnapshots(
 	}
 
 	collection := deviceCollection{
-		devices:      make([]metrics.DiskDeviceSnapshot, 0, len(baseNodes)),
-		byDevNumbers: make(map[string]int),
+		devices: make([]metrics.DiskDeviceSnapshot, 0, len(baseNodes)),
 	}
 
 	for _, baseNode := range baseNodes {
@@ -160,7 +165,7 @@ func collectDeviceSnapshots(
 		return collection.devices[i].Node < collection.devices[j].Node
 	})
 
-	collection.byDevNumbers = rebuildDeviceIndex(collection.devices)
+	collection.byDevNumbers = indexDevices(collection.devices)
 	return collection, nil
 }
 
@@ -183,7 +188,7 @@ func appendBaseDeviceSnapshots(
 	}
 
 	baseSnapshot.Partitions = append(baseSnapshot.Partitions, partitions...)
-	appendDeviceSnapshot(collection, baseSnapshot)
+	collection.devices = append(collection.devices, baseSnapshot)
 
 	return appendPartitionSnapshots(collection, basePath, baseSnapshot.Node, partitions, ioCounters)
 }
@@ -208,26 +213,18 @@ func appendPartitionSnapshots(
 			return err
 		}
 
-		appendDeviceSnapshot(collection, partitionSnapshot)
+		collection.devices = append(collection.devices, partitionSnapshot)
 	}
 
 	return nil
 }
 
-func appendDeviceSnapshot(collection *deviceCollection, snapshot metrics.DiskDeviceSnapshot) {
-	index := len(collection.devices)
-	collection.devices = append(collection.devices, snapshot)
-	collection.byDevNumbers[formatDevNumbers(snapshot.Major, snapshot.Minor)] = index
-}
-
-// rebuildDeviceIndex rebuilds the dev-number lookup after a device slice has
-// been reordered.
-func rebuildDeviceIndex(devices []metrics.DiskDeviceSnapshot) map[string]int {
-	index := make(map[string]int, len(devices))
-	for i := range devices {
-		index[formatDevNumbers(devices[i].Major, devices[i].Minor)] = i
+// indexDevices builds the major/minor lookup once, after device order is final.
+func indexDevices(devices []metrics.DiskDeviceSnapshot) map[deviceNumbers]int {
+	index := make(map[deviceNumbers]int, len(devices))
+	for i, device := range devices {
+		index[deviceNumbers{major: device.Major, minor: device.Minor}] = i
 	}
-
 	return index
 }
 
@@ -235,18 +232,29 @@ func rebuildDeviceIndex(devices []metrics.DiskDeviceSnapshot) map[string]int {
 // derives filesystem summaries from them.
 func buildMountSnapshots(
 	entries []mountEntry,
+	collection deviceCollection,
 	statFS statFSFunc,
 	hostPrefix string,
 ) (map[string]metrics.DiskMountSnapshot, map[string]metrics.DiskFilesystemSummary) {
 	mounts := make(map[string]metrics.DiskMountSnapshot, len(entries))
 	filesystems := make(map[string]metrics.DiskFilesystemSummary)
+	deviceNodes := make(map[string]*string)
 
 	for _, entry := range entries {
+		var deviceNode *string
+		if strings.HasPrefix(entry.Source, "/dev/") {
+			var resolved bool
+			deviceNode, resolved = deviceNodes[entry.Source]
+			if !resolved {
+				deviceNode = resolveSourceDeviceNodeUnder(entry.Source, hostPrefix)
+				deviceNodes[entry.Source] = deviceNode
+			}
+		}
 		snapshot := metrics.DiskMountSnapshot{
 			Mountpoint:   entry.MountPoint,
 			Source:       entry.Source,
 			Filesystem:   entry.Filesystem,
-			Device:       resolveSourceDeviceNodeUnder(entry.Source, hostPrefix),
+			Device:       deviceNode,
 			ReadOnly:     entry.ReadOnly,
 			Remote:       isRemoteFilesystem(entry.Filesystem),
 			MemoryBacked: isMemoryFilesystem(entry.Filesystem),
@@ -263,29 +271,21 @@ func buildMountSnapshots(
 		mounts[entry.MountPoint] = snapshot
 
 		filesystemSummary := filesystems[entry.Filesystem]
-		filesystemSummary.Type = classifyFilesystemCategory(entry.Filesystem)
+		if filesystemSummary.MountCount == 0 {
+			filesystemSummary.Type = classifyFilesystemCategory(entry.Filesystem)
+		}
 		filesystemSummary.MountCount++
 		filesystems[entry.Filesystem] = filesystemSummary
-	}
 
-	return mounts, filesystems
-}
-
-// linkMountsToDevices adds mountpoint references to local device entries when
-// the mount table exposes matching major/minor numbers.
-func linkMountsToDevices(collection deviceCollection, entries []mountEntry) {
-	for _, entry := range entries {
-		index, ok := collection.byDevNumbers[formatDevNumbers(entry.Major, entry.Minor)]
-		if !ok {
-			continue
+		if index, ok := collection.byDevNumbers[deviceNumbers{major: entry.Major, minor: entry.Minor}]; ok {
+			device := &collection.devices[index]
+			device.Mounts = append(device.Mounts, entry.MountPoint)
 		}
-
-		device := &collection.devices[index]
-		device.Mounts = append(device.Mounts, entry.MountPoint)
 	}
 
 	for i := range collection.devices {
 		sort.Strings(collection.devices[i].Mounts)
-		sort.Strings(collection.devices[i].Partitions)
 	}
+
+	return mounts, filesystems
 }
