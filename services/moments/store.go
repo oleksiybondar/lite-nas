@@ -21,6 +21,8 @@ import (
 type galleryStore struct {
 	db      *sql.DB
 	assetMu sync.Mutex
+	// Semantic searches share two slots across gallery and photo candidate loading.
+	semanticSearchSlots chan struct{}
 }
 
 // openGalleryStore opens one SQLite database with bounded write contention.
@@ -362,7 +364,7 @@ func openGalleryStore(path string) (*galleryStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize Moments settings: %w", err)
 	}
-	return &galleryStore{db: db}, nil
+	return &galleryStore{db: db, semanticSearchSlots: make(chan struct{}, 2)}, nil
 }
 
 // migrateJobProvenance records the actor, overwrite choice, and producing model.

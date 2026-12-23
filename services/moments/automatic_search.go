@@ -76,12 +76,13 @@ func (m *scanManager) processAutomaticSearch(ctx context.Context) error {
 				slog.Warn("automatic Moments media scheduling failed", "gallery_id", item.id, "error", err)
 			}
 		}
-		if galleryType == "ALBUM" {
+		if galleryType == "ALBUM" && m.automaticCaptions && m.places != nil &&
+			m.places.captionScript != "" && m.places.permitsModel("CAPTION") {
 			paths, err := m.captionPaths(ctx, item.id, false)
 			if err != nil {
 				slog.Warn("automatic Moments caption candidates unavailable", "gallery_id", item.id, "error", err)
 			}
-			if err == nil && m.automaticCaptions && m.places.permitsModel("CAPTION") && len(paths) > 0 && len(paths) <= 10000 && m.places != nil && m.places.captionScript != "" {
+			if err == nil && len(paths) > 0 && len(paths) <= 10000 {
 				if _, err := m.startAutomaticCaption(item.id, item.owner, false); err != nil {
 					slog.Warn("automatic Moments caption scheduling failed", "gallery_id", item.id, "error", err)
 				}

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	rbaccontract "lite-nas/shared/contracts/rbac"
@@ -363,6 +364,32 @@ func TestTransferQueuesAuthorizedCopy(t *testing.T) {
 	mustQueueWorkflowCopy(t, service, source, destination)
 	if content := mustReadWorkflowFile(t, destination); content != "copy me" {
 		t.Fatalf("copied content = %q", content)
+	}
+}
+
+// TestCopyFileBatchesShortReads verifies that a short pipe read does not start a writer.
+func TestCopyFileBatchesShortReads(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source.txt")
+	destination := filepath.Join(root, "destination.txt")
+	content := strings.Repeat("x", 4<<20) + "end"
+	service, writer := mustWorkflowService(t, root)
+	service.readerCommand = func(context.Context, fileaccess.Subject, string) (io.ReadCloser, error) {
+		return io.NopCloser(iotest.HalfReader(strings.NewReader(content))), nil
+	}
+	var chunkSizes []int
+	service.writerCommand = func(ctx context.Context, subject fileaccess.Subject, operation string, record *uploadRecord, data []byte) (writerResult, error) {
+		if operation == "write" {
+			chunkSizes = append(chunkSizes, len(data))
+		}
+		return writer.command(ctx, subject, operation, record, data)
+	}
+	updates := make(chan operationUpdate, 64)
+	if err := service.copyFile(t.Context(), workflowJob("copy", source, destination), source, destination, updates); err != nil {
+		t.Fatal(err)
+	}
+	if len(chunkSizes) != 2 || chunkSizes[0] != 4<<20 || chunkSizes[1] != 3 {
+		t.Fatalf("writer chunk sizes = %v, want [4194304 3]", chunkSizes)
 	}
 }
 

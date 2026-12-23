@@ -51,11 +51,24 @@ type gallerySemanticCandidate struct {
 	lexical bool
 }
 
+// acquireSemanticSearch reserves space for candidate loading until the caller releases it.
+func (s *galleryStore) acquireSemanticSearch(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case s.semanticSearchSlots <- struct{}{}:
+		return nil
+	}
+}
+
 // semanticGalleryIDs ranks visible gallery metadata with the existing local model.
 // A failed or busy model leaves the caller's lexical results untouched.
 func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, input *listGalleryInput, queryVector *[]float32) ([]string, error) {
 	if c.scans == nil || c.scans.places == nil {
 		return nil, errors.New("semantic model unavailable")
+	}
+	if c.scans.hasActiveModelTask() {
+		return nil, errors.New("background model task is active")
 	}
 	model := c.scans.places
 	plan, err := model.searchEmbeddingPlan()
@@ -70,6 +83,10 @@ func (c galleryController) semanticGalleryIDs(ctx context.Context, user string, 
 			return nil, err
 		}
 	}
+	if err := c.store.acquireSemanticSearch(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-c.store.semanticSearchSlots }()
 	candidates, err := c.gallerySemanticCandidates(ctx, user, input)
 	if err != nil || len(candidates) == 0 {
 		return nil, err
@@ -139,6 +156,9 @@ func (c galleryController) gallerySemanticCandidates(ctx context.Context, user s
 	}
 	defer rows.Close()
 	candidates := []gallerySemanticCandidate{}
+	queryKey := searchKey(input.Q)
+	latinKey := ukrainianLatinKey(input.Q)
+	englishKey := searchKey(input.englishQ)
 	for rows.Next() {
 		var candidate gallerySemanticCandidate
 		var name, description, tags, translated string
@@ -150,12 +170,12 @@ func (c galleryController) gallerySemanticCandidates(ctx context.Context, user s
 			"; tags: " + boundedEmbeddingText(tags, 750) +
 			"; description: " + boundedEmbeddingText(description, 850)
 		key := searchKey(fullText)
-		candidate.lexical = matchesSearchTerms(key, searchKey(input.Q)) ||
-			matchesSearchTerms(key, ukrainianLatinKey(input.Q)) ||
-			matchesSearchTerms(searchKey(translated), searchKey(input.Q))
+		translatedKey := searchKey(translated)
+		candidate.lexical = matchesSearchTerms(key, queryKey) || matchesSearchTerms(key, latinKey) ||
+			matchesSearchTerms(translatedKey, queryKey)
 		if input.englishQ != "" {
-			candidate.lexical = candidate.lexical || matchesSearchTerms(key, searchKey(input.englishQ)) ||
-				matchesSearchTerms(searchKey(translated), searchKey(input.englishQ))
+			candidate.lexical = candidate.lexical || matchesSearchTerms(key, englishKey) ||
+				matchesSearchTerms(translatedKey, englishKey)
 		}
 		hash := sha256.Sum256([]byte(candidate.text))
 		candidate.hash = hex.EncodeToString(hash[:])
@@ -208,6 +228,9 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 	if c.scans == nil || c.scans.places == nil {
 		return nil, errors.New("semantic model unavailable")
 	}
+	if c.scans.hasActiveModelTask() {
+		return nil, errors.New("background model task is active")
+	}
 	model := c.scans.places
 	plan, err := model.searchEmbeddingPlan()
 	if err != nil {
@@ -221,6 +244,10 @@ func (c galleryController) semanticPaths(ctx context.Context, user string, input
 			return nil, err
 		}
 	}
+	if err := c.store.acquireSemanticSearch(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-c.store.semanticSearchSlots }()
 	candidates, err := c.semanticCandidates(ctx, user, input)
 	if err != nil || len(candidates) == 0 {
 		return nil, err
@@ -459,6 +486,8 @@ func (c galleryController) semanticCandidates(ctx context.Context, user string, 
 	if err != nil {
 		return nil, err
 	}
+	queryKey := searchKey(input.Q)
+	englishKey := searchKey(input.englishQ)
 	for index := range candidates {
 		candidate := &candidates[index]
 		tags, err := c.store.db.QueryContext(ctx, `SELECT category,value FROM (
@@ -487,11 +516,10 @@ func (c galleryController) semanticCandidates(ctx context.Context, user string, 
 		if candidate.text == "" {
 			candidate.text = "image"
 		}
-		queryKey := searchKey(input.Q)
-		candidate.lexical = matchesSearchTerms(searchKey(candidate.text), queryKey) || matchesSearchTerms(translatedKeys[index], queryKey)
+		key := searchKey(candidate.text)
+		candidate.lexical = matchesSearchTerms(key, queryKey) || matchesSearchTerms(translatedKeys[index], queryKey)
 		if input.englishQ != "" {
-			englishKey := searchKey(input.englishQ)
-			candidate.lexical = candidate.lexical || matchesSearchTerms(searchKey(candidate.text), englishKey) ||
+			candidate.lexical = candidate.lexical || matchesSearchTerms(key, englishKey) ||
 				matchesSearchTerms(translatedKeys[index], englishKey)
 		}
 		hash := sha256.Sum256([]byte(candidate.text))

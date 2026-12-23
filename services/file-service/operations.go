@@ -550,7 +550,8 @@ func (s *fileService) copyFile(ctx context.Context, job *operationJob, source, d
 	hash := sha256.New()
 	buffer := make([]byte, 4<<20)
 	for {
-		count, readErr := reader.Read(buffer)
+		// Fill the chunk across short pipe reads before starting a writer.
+		count, readErr := io.ReadFull(reader, buffer)
 		if count > 0 {
 			chunk := buffer[:count]
 			if _, err := hash.Write(chunk); err != nil {
@@ -563,7 +564,7 @@ func (s *fileService) copyFile(ctx context.Context, job *operationJob, source, d
 			record.Offset = result.NextOffset
 			updates <- operationUpdate{id: job.ID, bytes: int64(count)}
 		}
-		if readErr == io.EOF {
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
 			break
 		}
 		if readErr != nil {

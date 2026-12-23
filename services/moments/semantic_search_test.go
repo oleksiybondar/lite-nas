@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -31,6 +32,38 @@ func TestSemanticModelWaitsForPriorQuery(t *testing.T) {
 		t.Fatalf("wait for prior model: %v", err)
 	}
 	model.embeddingMu.Unlock()
+}
+
+// TestSemanticSearchWaitsForCandidateCapacity checks admission for both semantic search paths.
+func TestSemanticSearchWaitsForCandidateCapacity(t *testing.T) {
+	store, _ := mustSearchFixture(t)
+	controller := galleryController{store: store, scans: &scanManager{places: &cityIndex{
+		embeddingModel: "e5", embeddingScript: "/model", embeddingWorker: &embeddingWorker{rpc: translationTestClient{}},
+	}}}
+	for range cap(store.semanticSearchSlots) {
+		store.semanticSearchSlots <- struct{}{}
+	}
+	for _, search := range []struct {
+		name string
+		run  func(context.Context, string, *listGalleryInput, *[]float32) ([]string, error)
+	}{
+		{"galleries", controller.semanticGalleryIDs},
+		{"photos", controller.semanticPaths},
+	} {
+		t.Run(search.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+			defer cancel()
+			var vector []float32
+			if _, err := search.run(ctx, "alice", &listGalleryInput{Q: "forest"}, &vector); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("with all search slots occupied, got %v, want deadline exceeded", err)
+			}
+		})
+	}
+	<-store.semanticSearchSlots
+	var vector []float32
+	if _, err := controller.semanticGalleryIDs(t.Context(), "alice", &listGalleryInput{Q: "forest"}, &vector); err != nil {
+		t.Fatalf("search with an available slot: %v", err)
+	}
 }
 
 // TestUkrainianPhraseUsesGalleryMetadata verifies the exact query reaches manual fields.
