@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -192,4 +193,32 @@ func assertStringPointer(t *testing.T, value *string, want string) {
 	if value == nil || *value != want {
 		t.Fatalf("string pointer = %v, want %q", value, want)
 	}
+}
+
+// TestPollingWorkerRefreshesEditedUnitMetadata covers same-size edits with
+// restored mtime so a cached description cannot hide a unit-file update.
+// Requirements: service-metrics-svc/FR-002, service-metrics-svc/FR-003.
+func TestPollingWorkerRefreshesEditedUnitMetadata(t *testing.T) {
+	t.Parallel()
+	fixture := newPollingFixture(t)
+	worker := NewPollingWorker([]string{fixture.etcSystemd, fixture.usrSystemd}, fixture.systemSlice, nil, nil, nil)
+	path := filepath.Join(fixture.usrSystemd, "beta.service")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := worker.poll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fstest.MustWriteFile(t, path, "[Unit]\nDescription=Beta Edited!\n", 0o755, 0o644)
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	next, err := worker.poll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStringPointer(t, findServiceSnapshot(t, first.Services, "beta.service").Description, "Beta Service")
+	assertStringPointer(t, findServiceSnapshot(t, next.Services, "beta.service").Description, "Beta Edited!")
 }

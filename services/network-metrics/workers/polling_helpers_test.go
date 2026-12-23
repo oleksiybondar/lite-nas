@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lite-nas/shared/metrics"
@@ -145,7 +146,7 @@ func TestSocketSummaryAggregatorBuildsTotalsAndStates(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "tcp")
-	mustWriteWorkerFile(t, path, "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n   0: 0100007F:0016 0200007F:0035 01 00000000:00000000 00:00000000 00000000 0 0 0 1 0000000000000000 100 0 0 10 0\n   1: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 0 1 0000000000000000 100 0 0 10 0\n")
+	mustWriteWorkerFile(t, path, "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n   0: 0100007F:0016 0200007F:0035 01 00000000:00000000 00:00000000 00000000 0 0 0 1 0000000000000000 100 0 0 10 0\n   1: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 0 1 0000000000000000 100 0 0 10 0"+strings.Repeat(" ", 5000))
 
 	aggregator := newSocketSummaryAggregator()
 	if err := aggregator.consumeTable(path, "tcp"); err != nil {
@@ -161,20 +162,25 @@ func TestSocketSummaryAggregatorBuildsTotalsAndStates(t *testing.T) {
 func TestDecodeProcAddressHexAndParseProcAddress(t *testing.T) {
 	t.Parallel()
 
-	ipv4, err := decodeProcAddressHex("0100007F")
+	ipv4, err := decodeProcAddressHex([]byte("0100007F"))
 	if err != nil {
 		t.Fatalf("decodeProcAddressHex() IPv4 error = %v", err)
 	}
-	if ipv4 != "127.0.0.1" {
+	if ipv4.String() != "127.0.0.1" {
 		t.Fatalf("decodeProcAddressHex() IPv4 = %q, want 127.0.0.1", ipv4)
 	}
 
-	ip, port, err := parseProcAddress("0100007F:0016")
+	ip, port, err := parseProcAddress([]byte("0100007F:0016"))
 	if err != nil {
 		t.Fatalf("parseProcAddress() error = %v", err)
 	}
-	if ip != "127.0.0.1" || port != 22 {
+	if ip.String() != "127.0.0.1" || port != 22 {
 		t.Fatalf("parseProcAddress() = (%q, %d), want (127.0.0.1, 22)", ip, port)
+	}
+
+	ipv6, port, err := parseProcAddress([]byte("00000000000000000000000001000000:01BB"))
+	if err != nil || ipv6.String() != "::1" || port != 443 {
+		t.Fatalf("parseProcAddress() = (%q, %d, %v), want (::1, 443, nil)", ipv6, port, err)
 	}
 }
 
@@ -192,12 +198,6 @@ func TestDecodeSocketStateMapsKnownAndUnknownCodes(t *testing.T) {
 func TestMiscWorkerHelpers(t *testing.T) {
 	t.Parallel()
 
-	if !shouldCountRemoteIP("127.0.0.2") {
-		t.Fatal("shouldCountRemoteIP(127.0.0.2) = false, want true")
-	}
-	if shouldCountRemoteIP("0.0.0.0") {
-		t.Fatal("shouldCountRemoteIP(0.0.0.0) = true, want false")
-	}
 	if got := sumUint64([]uint64{1, 2, 3}); got != 6 {
 		t.Fatalf("sumUint64() = %d, want 6", got)
 	}

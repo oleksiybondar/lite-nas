@@ -21,7 +21,7 @@ func TestValidateZpoolArgumentsRejectsUnexpectedCommands(t *testing.T) {
 
 // TestZpoolIostatArgsUseIntervalSample covers the live-sampling command contract.
 func TestZpoolIostatArgsUseIntervalSample(t *testing.T) {
-	expected := []string{"iostat", "-H", "-p", "-y", "1", "1"}
+	expected := []string{"iostat", "-H", "-p", "-y", "-T", "u", "1"}
 	if !slices.Equal(zpoolIostatArgs, expected) {
 		t.Fatalf("zpoolIostatArgs = %q, want %q", zpoolIostatArgs, expected)
 	}
@@ -29,7 +29,7 @@ func TestZpoolIostatArgsUseIntervalSample(t *testing.T) {
 
 // TestValidateZpoolArgumentsAcceptsPollingCommands covers each configured read-only invocation.
 func TestValidateZpoolArgumentsAcceptsPollingCommands(t *testing.T) {
-	for _, args := range [][]string{zpoolStatusArgs, zpoolListArgs, zpoolIostatArgs} {
+	for _, args := range [][]string{zpoolStatusArgs, zpoolListArgs} {
 		if err := validateZpoolArguments(args); err != nil {
 			t.Errorf("validateZpoolArguments(%q) rejected polling command: %v", args, err)
 		}

@@ -21,8 +21,13 @@ func TestCPUStatParserTotalFields(t *testing.T) {
 func TestCPUStatParserCoreCount(t *testing.T) {
 	t.Parallel()
 
-	if got := len(loadCPUSampleFixture(t).Cores); got != 2 {
-		t.Fatalf("len(Cores) = %d, want 2", got)
+	cores := loadCPUSampleFixture(t).Cores
+	if len(cores) != 2 {
+		t.Fatalf("len(Cores) = %d, want 2", len(cores))
+	}
+	if cores[0] != (metrics.CPUCoreRawSample{Total: 11, Idle: 5}) ||
+		cores[1] != (metrics.CPUCoreRawSample{Total: 16, Idle: 7}) {
+		t.Fatalf("cores = %+v, want counters in CPU order", cores)
 	}
 }
 

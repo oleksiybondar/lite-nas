@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,28 +19,61 @@ func parseMountInfo(reader io.Reader) (map[uint64]mountRecord, error) {
 	return mountinfo.Parse(reader)
 }
 
+// mountTableReader reopens the host mount table on each poll and retains
+// the bytes of its last valid snapshot. Only the polling worker uses it.
+type mountTableReader struct {
+	path     string
+	current  bytes.Buffer
+	previous bytes.Buffer
+	haveRead bool
+}
+
+// read parses a complete table only when its contents have changed. A nil map
+// means that the last successful snapshot is still current.
+func (r *mountTableReader) read() (map[uint64]mountRecord, error) {
+	file, err := os.Open(filepath.Clean(r.path))
+	if err != nil {
+		return nil, err
+	}
+	r.current.Reset()
+	_, err = r.current.ReadFrom(file)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	data := r.current.Bytes()
+	if r.haveRead && bytes.Equal(data, r.previous.Bytes()) {
+		return nil, nil
+	}
+	mounts, err := parseMountInfo(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	r.previous, r.current = r.current, r.previous
+	r.haveRead = true
+	return mounts, nil
+}
+
 // changedMounts returns deterministic actions relative to an earlier complete
 // snapshot. The first snapshot is a baseline and is handled by the caller.
 func changedMounts(before, after map[uint64]mountRecord, excludedPrefixes []string) []mountChange {
 	changes := make([]mountChange, 0)
 	for id, previous := range before {
-		if isIgnoredMount(previous, excludedPrefixes) {
+		current, exists := after[id]
+		if (exists && current == previous) || isIgnoredMount(previous, excludedPrefixes) {
 			continue
 		}
-		if current, exists := after[id]; !exists {
+		if !exists {
 			changes = append(changes, mountChange{action: "unmounted", mount: previous})
-		} else if current != previous {
-			if isIgnoredMount(current, excludedPrefixes) {
-				continue
-			}
+		} else if !isIgnoredMount(current, excludedPrefixes) {
 			changes = append(changes, mountChange{action: "changed", mount: current})
 		}
 	}
 	for id, current := range after {
-		if isIgnoredMount(current, excludedPrefixes) {
-			continue
-		}
-		if _, exists := before[id]; !exists {
+		if _, exists := before[id]; !exists && !isIgnoredMount(current, excludedPrefixes) {
 			changes = append(changes, mountChange{action: "mounted", mount: current})
 		}
 	}

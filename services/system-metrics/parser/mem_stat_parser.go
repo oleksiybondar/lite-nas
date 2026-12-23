@@ -16,7 +16,7 @@ type MemStatParser struct{}
 // SwapTotal and SwapFree are present, including when both counters are zero.
 func (MemStatParser) Parse(data string) (metrics.MemSample, *metrics.MemSample, error) {
 	values := make(map[string]uint64, 4)
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		key, _, _ := strings.Cut(line, ":")
 		switch key {
 		case "MemTotal", "MemAvailable", "SwapTotal", "SwapFree":
@@ -47,13 +47,15 @@ func (MemStatParser) Parse(data string) (metrics.MemSample, *metrics.MemSample, 
 
 // parseMemStatLine reads a capacity in kB from a recognized meminfo line.
 func parseMemStatLine(line string) (uint64, error) {
-	fields := strings.Fields(line)
-	if len(fields) < 2 {
-		return 0, errors.New("meminfo line has too few fields")
+	var hasLabel bool
+	for field := range strings.FieldsSeq(line) {
+		if hasLabel {
+			// Reserve ten bits for conversion from kB to bytes.
+			return strconv.ParseUint(field, 10, 64-10)
+		}
+		hasLabel = true
 	}
-
-	// Reserve ten bits for conversion from kB to bytes.
-	return strconv.ParseUint(fields[1], 10, 64-10)
+	return 0, errors.New("meminfo line has too few fields")
 }
 
 // buildMemSample converts memory values in kB into the final memory sample.

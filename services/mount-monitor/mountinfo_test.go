@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -137,5 +139,45 @@ func TestDiffMountsUsesFirstSnapshotAsBaseline(t *testing.T) {
 	diffMounts(snapshots, intents, nil, nil)
 	if len(intents) != 0 {
 		t.Fatalf("startup intents = %d", len(intents))
+	}
+}
+
+// TestMountTableReaderSkipsUnchangedReads checks that only validated changes
+// are forwarded and that malformed data never replaces the last good read.
+// Requirements: security-monitoring/FR-002.
+func TestMountTableReaderSkipsUnchangedReads(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "mountinfo")
+	reader := mountTableReader{path: path}
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(mountInfoFixture)
+	if mounts, err := reader.read(); err != nil || len(mounts) != 2 {
+		t.Fatalf("initial read = %v, %v, want two mounts", mounts, err)
+	}
+	if mounts, err := reader.read(); err != nil || mounts != nil {
+		t.Fatalf("unchanged read = %v, %v, want nil", mounts, err)
+	}
+
+	write("invalid mount record")
+	for range 2 {
+		if _, err := reader.read(); err == nil {
+			t.Fatal("invalid data was accepted or treated as unchanged")
+		}
+	}
+	write(mountInfoFixture)
+	if mounts, err := reader.read(); err != nil || mounts != nil {
+		t.Fatalf("restored read = %v, %v, want last valid snapshot", mounts, err)
+	}
+
+	write(strings.Replace(mountInfoFixture, "/dev/sdb1", "/dev/sdc1", 1))
+	mounts, err := reader.read()
+	if err != nil || mounts[43].Source != "/dev/sdc1" {
+		t.Fatalf("changed read = %v, %v, want updated source", mounts, err)
 	}
 }

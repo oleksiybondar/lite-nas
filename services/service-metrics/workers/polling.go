@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"lite-nas/shared/metrics"
@@ -29,6 +30,7 @@ type PollingWorker struct {
 	ticks          <-chan struct{}
 	output         chan<- metrics.ServiceMetricsSnapshot
 	errors         chan<- error
+	unitFiles      map[string]cachedUnitFile
 }
 
 // NewPollingWorker creates a PollingWorker with the dependencies required for
@@ -50,38 +52,33 @@ func NewPollingWorker(
 }
 
 // sharedWorker binds service collection to the common polling lifecycle.
-func (w PollingWorker) sharedWorker() sharedworkers.PollingWorker[metrics.ServiceMetricsSnapshot] {
+func (w *PollingWorker) sharedWorker() sharedworkers.PollingWorker[metrics.ServiceMetricsSnapshot] {
 	return sharedworkers.NewPollingWorker(w.ticks, w.output, w.errors, func(_ context.Context) (metrics.ServiceMetricsSnapshot, error) { return w.poll() })
 }
 
 // Start launches the polling worker in a separate goroutine.
-func (w PollingWorker) Start(ctx context.Context) {
+func (w *PollingWorker) Start(ctx context.Context) {
 	w.sharedWorker().Start(ctx)
 }
 
 // waitNextPoll blocks until the next tick, cancellation, or channel closure.
-func (w PollingWorker) waitNextPoll(ctx context.Context) bool {
+func (w *PollingWorker) waitNextPoll(ctx context.Context) bool {
 	return w.sharedWorker().WaitNextPoll(ctx)
 }
 
 // pollAndSend runs one service collection cycle and forwards its result.
-func (w PollingWorker) pollAndSend(ctx context.Context) {
+func (w *PollingWorker) pollAndSend(ctx context.Context) {
 	w.sharedWorker().PollAndSend(ctx)
 }
 
 // emitError forwards one collection error when the receiver is ready.
-func (w PollingWorker) emitError(ctx context.Context, err error) {
+func (w *PollingWorker) emitError(ctx context.Context, err error) {
 	w.sharedWorker().EmitError(ctx, err)
 }
 
 // poll reads all service sources required for one snapshot cycle.
-func (w PollingWorker) poll() (metrics.ServiceMetricsSnapshot, error) {
-	units, err := collectUnitMetadata(w.unitRoots)
-	if err != nil {
-		return metrics.ServiceMetricsSnapshot{}, err
-	}
-
-	enabledStates, err := collectEnabledStates(w.unitRoots)
+func (w *PollingWorker) poll() (metrics.ServiceMetricsSnapshot, error) {
+	units, enabledStates, err := w.collectUnitSources()
 	if err != nil {
 		return metrics.ServiceMetricsSnapshot{}, err
 	}
@@ -122,33 +119,54 @@ type cpuUsageUsecReader struct {
 	found bool
 }
 
-// collectUnitMetadata discovers top-level service unit files from the provided
-// roots in precedence order.
-func collectUnitMetadata(unitRoots []string) (map[string]unitMetadata, error) {
-	units := make(map[string]unitMetadata)
-	for _, root := range unitRoots {
-		if err := collectUnitMetadataFromRoot(root, units); err != nil {
-			return nil, err
-		}
-	}
-
-	return units, nil
+// cachedUnitFile retains parsed metadata and its filesystem version.
+type cachedUnitFile struct {
+	info     fs.FileInfo
+	metadata unitMetadata
 }
 
-// collectUnitMetadataFromRoot reads one unit root into the cumulative metadata map.
-func collectUnitMetadataFromRoot(root string, units map[string]unitMetadata) error {
-	entries, err := readDirIfExists(root)
-	if err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		if err := recordUnitMetadataEntry(root, entry, units); err != nil {
-			return err
+// collectUnitSources walks each unit root once, checking top-level unit
+// metadata and nested enablement links while preserving root precedence.
+func (w *PollingWorker) collectUnitSources() (map[string]unitMetadata, map[string]string, error) {
+	units := make(map[string]unitMetadata)
+	states := make(map[string]string)
+	files := make(map[string]cachedUnitFile, len(w.unitFiles))
+	for _, root := range w.unitRoots {
+		entries, err := readDirIfExists(root)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		rootInfo, err := os.Lstat(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		// Metadata follows a symlinked root, while enablement walks do not.
+		includeEnablement := rootInfo.IsDir()
+		for _, entry := range entries {
+			path := filepath.Join(root, entry.Name())
+			switch {
+			case isServiceUnitEntry(entry):
+				if err := w.recordUnitFile(path, entry, units, states, files, includeEnablement); err != nil {
+					return nil, nil, err
+				}
+			case includeEnablement && entry.IsDir():
+				if err := walkDirIfExists(path, func(path string, d fs.DirEntry) error {
+					return collectEnabledStateEntry(root, path, d, states)
+				}); err != nil {
+					return nil, nil, err
+				}
+			}
 		}
 	}
-
-	return nil
+	// Keep only files still visible and successfully inspected in this poll.
+	w.unitFiles = files
+	return units, states, nil
 }
 
 // readDirIfExists reads one directory and treats missing directories as empty input.
@@ -160,89 +178,92 @@ func readDirIfExists(path string) ([]fs.DirEntry, error) {
 	return entries, err
 }
 
-// recordUnitMetadataEntry reads one service unit entry into the metadata map.
-func recordUnitMetadataEntry(root string, entry fs.DirEntry, units map[string]unitMetadata) error {
-	if !isServiceUnitEntry(entry) {
-		return nil
-	}
-
-	name := entry.Name()
-	if _, exists := units[name]; exists {
-		return nil
-	}
-
-	metadata, err := readUnitMetadata(filepath.Join(root, name), name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	units[name] = metadata
-	return nil
-}
-
-// isServiceUnitEntry reports whether one directory entry is a top-level service unit file.
+// isServiceUnitEntry reports whether an entry names a service unit file.
 func isServiceUnitEntry(entry fs.DirEntry) bool {
 	return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".service")
 }
 
-// readUnitMetadata reads one unit file and extracts factual metadata.
-func readUnitMetadata(path string, name string) (unitMetadata, error) {
-	metadata, resolvedPath, err := loadUnitMetadataPaths(path, name)
-	if err != nil {
-		return unitMetadata{}, err
+// recordUnitFile resolves a top-level unit once for both metadata and masking.
+func (w *PollingWorker) recordUnitFile(path string, entry fs.DirEntry, units map[string]unitMetadata,
+	states map[string]string, files map[string]cachedUnitFile, includeEnablement bool,
+) error {
+	name := entry.Name()
+	_, alreadyPresent := units[name]
+	if alreadyPresent && (!includeEnablement || entry.Type()&os.ModeSymlink == 0) {
+		return nil
 	}
-	if metadata.Masked {
-		return metadata, nil
+	if entry.Type()&os.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		path = resolved
+	}
+	if path == "/dev/null" {
+		if includeEnablement {
+			states[name] = "masked"
+		}
+		if !alreadyPresent {
+			units[name] = unitMetadata{Name: name, FragmentPath: stringPointer(path), Masked: true}
+		}
+		return nil
+	}
+	if alreadyPresent {
+		return nil
 	}
 
+	file, exists := files[path]
+	if !exists {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		file = w.unitFiles[path]
+		if !sameUnitFileVersion(file.info, info) {
+			metadata, err := readUnitMetadata(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			file = cachedUnitFile{info: info, metadata: metadata}
+		}
+		files[path] = file
+	}
+	metadata := file.metadata
+	metadata.Name = name
+	units[name] = metadata
+	return nil
+}
+
+// sameUnitFileVersion detects replacement, edits and metadata changes even
+// when a unit file's modification time and size have been restored.
+func sameUnitFileVersion(previous, current fs.FileInfo) bool {
+	if previous == nil || !os.SameFile(previous, current) || previous.Size() != current.Size() ||
+		!previous.ModTime().Equal(current.ModTime()) {
+		return false
+	}
+	oldStat, oldOK := previous.Sys().(*syscall.Stat_t)
+	newStat, newOK := current.Sys().(*syscall.Stat_t)
+	return oldOK && newOK && oldStat.Ctim == newStat.Ctim
+}
+
+// readUnitMetadata extracts the metadata shared by a unit file and its aliases.
+func readUnitMetadata(path string) (unitMetadata, error) {
+	metadata := unitMetadata{FragmentPath: stringPointer(path)}
 	currentSection := ""
-	err = scanFileLines(resolvedPath, func(line string) error {
+	err := scanFileLines(path, func(line string) error {
 		currentSection = applyUnitMetadataLine(&metadata, currentSection, line)
 		return nil
 	})
-	if err != nil {
-		return unitMetadata{}, err
-	}
-
-	return metadata, nil
-}
-
-// loadUnitMetadataPaths resolves one unit path and initializes path-derived metadata.
-func loadUnitMetadataPaths(path string, name string) (unitMetadata, string, error) {
-	fragmentPath, resolvedPath, masked, err := resolveUnitPaths(path)
-	if err != nil {
-		return unitMetadata{}, "", err
-	}
-
-	metadata := unitMetadata{
-		Name:         name,
-		FragmentPath: stringPointer(fragmentPath),
-		Masked:       masked,
-	}
-	return metadata, resolvedPath, nil
-}
-
-// resolveUnitPaths resolves symlink-backed unit paths and identifies masked units.
-func resolveUnitPaths(path string) (fragmentPath string, resolvedPath string, masked bool, err error) {
-	fragmentPath = path
-	resolvedPath = path
-
-	info, err := os.Lstat(path)
-	if err != nil {
-		return "", "", false, err
-	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		return fragmentPath, resolvedPath, false, nil
-	}
-
-	resolvedPath, err = filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", "", false, err
-	}
-	fragmentPath = resolvedPath
-	return fragmentPath, resolvedPath, resolvedPath == "/dev/null", nil
+	return metadata, err
 }
 
 // applyUnitMetadataLine folds one parsed unit-file line into the metadata accumulator.
@@ -303,26 +324,6 @@ func applyServiceSectionField(metadata *unitMetadata, key string, value string) 
 	}
 }
 
-// collectEnabledStates resolves unit-file enablement state from systemd-style
-// wants and requires symlink directories.
-func collectEnabledStates(unitRoots []string) (map[string]string, error) {
-	states := make(map[string]string)
-	for _, root := range unitRoots {
-		if err := collectEnabledStatesFromRoot(root, states); err != nil {
-			return nil, err
-		}
-	}
-
-	return states, nil
-}
-
-// collectEnabledStatesFromRoot walks one unit root and merges enablement states.
-func collectEnabledStatesFromRoot(root string, states map[string]string) error {
-	return walkDirIfExists(root, func(path string, d fs.DirEntry) error {
-		return collectEnabledStateEntry(root, path, d, states)
-	})
-}
-
 // walkDirIfExists walks one directory tree and treats a missing root as empty input.
 func walkDirIfExists(root string, visit func(path string, d fs.DirEntry) error) error {
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -342,7 +343,7 @@ func walkDirIfExists(root string, visit func(path string, d fs.DirEntry) error) 
 
 // collectEnabledStateEntry folds one walked unit-root entry into the enablement map.
 func collectEnabledStateEntry(root string, path string, d fs.DirEntry, states map[string]string) error {
-	if !isEnabledStateCandidate(d) {
+	if !isServiceUnitEntry(d) {
 		return nil
 	}
 
@@ -350,22 +351,8 @@ func collectEnabledStateEntry(root string, path string, d fs.DirEntry, states ma
 	if err != nil {
 		return err
 	}
-	if isTopLevelRelativePath(rel) {
-		return collectTopLevelEnabledState(path, d.Name(), states)
-	}
-
 	markEnabledState(rel, d.Name(), states)
 	return nil
-}
-
-// isEnabledStateCandidate reports whether one walked entry may affect unit enablement state.
-func isEnabledStateCandidate(d fs.DirEntry) bool {
-	return !d.IsDir() && strings.HasSuffix(d.Name(), ".service")
-}
-
-// isTopLevelRelativePath reports whether one relative path stays at the unit-root top level.
-func isTopLevelRelativePath(rel string) bool {
-	return !strings.ContainsRune(rel, filepath.Separator)
 }
 
 // markEnabledState records enabled service state when the path passes through an enablement directory.
@@ -375,42 +362,10 @@ func markEnabledState(rel string, unitName string, states map[string]string) {
 	}
 }
 
-// collectTopLevelEnabledState records masked top-level units before deeper enablement paths.
-func collectTopLevelEnabledState(path string, unitName string, states map[string]string) error {
-	masked, err := isMaskedUnitPath(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if masked {
-		states[unitName] = "masked"
-	}
-	return nil
-}
-
-// isMaskedUnitPath reports whether one top-level unit path resolves to /dev/null.
-func isMaskedUnitPath(path string) (bool, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return false, err
-	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		return false, nil
-	}
-
-	resolvedPath, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return false, err
-	}
-	return resolvedPath == "/dev/null", nil
-}
-
 // containsEnablementDirectory reports whether a relative unit path passes
 // through one of systemd's enablement directories.
 func containsEnablementDirectory(rel string) bool {
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if strings.HasSuffix(part, ".wants") || strings.HasSuffix(part, ".requires") || strings.HasSuffix(part, ".upholds") {
 			return true
 		}
@@ -668,17 +623,14 @@ func buildSortedUnitNames(
 	units map[string]unitMetadata,
 	cgroups map[string]cgroupSnapshot,
 ) []string {
-	seen := make(map[string]struct{}, len(units)+len(cgroups))
+	names := make([]string, 0, len(units)+len(cgroups))
 	for name := range units {
-		seen[name] = struct{}{}
+		names = append(names, name)
 	}
 	for name := range cgroups {
-		seen[name] = struct{}{}
-	}
-
-	names := make([]string, 0, len(seen))
-	for name := range seen {
-		names = append(names, name)
+		if _, exists := units[name]; !exists {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	return names
@@ -757,11 +709,8 @@ func firstPID(pids []uint32) *uint32 {
 
 // splitINIKeyValue splits one INI-style key-value line.
 func splitINIKeyValue(line string) (string, string, bool) {
-	parts := strings.SplitN(line, "=", 2)
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
+	key, value, ok := strings.Cut(line, "=")
+	return strings.TrimSpace(key), strings.TrimSpace(value), ok
 }
 
 // splitWhitespacePair splits one whitespace-delimited key-value line.

@@ -24,11 +24,10 @@ var (
 	zpoolStatusArgs = []string{"status", "-P", "-L"}
 	// zpoolListArgs fetches capacity/health values in stable numeric format.
 	zpoolListArgs = []string{"list", "-H", "-p", "-o", strings.Join(listparser.DefaultHeaders, ",")}
-	// zpoolIostatArgs samples current per-pool operations and bandwidth over one second.
-	// Without an interval, zpool iostat reports the average since boot or pool import.
-	zpoolIostatArgs = []string{"iostat", "-H", "-p", "-y", "1", "1"}
+	// zpoolIostatArgs streams one-second reports and skips the since-import average.
+	zpoolIostatArgs = []string{"iostat", "-H", "-p", "-y", "-T", "u", "1"}
 
-	// zpoolCommandTimeout bounds one zpool subprocess execution.
+	// zpoolCommandTimeout bounds a one-shot command or the wait for a streamed report.
 	zpoolCommandTimeout = 15 * time.Second
 )
 
@@ -38,6 +37,7 @@ type PollingWorker struct {
 	ticks     <-chan struct{}
 	output    chan<- metrics.ZFSSnapshot
 	errors    chan<- error
+	iostat    *iostatSampler
 }
 
 // pollInput groups raw command outputs for one polling cycle.
@@ -59,6 +59,7 @@ func NewPollingWorker(
 		ticks:     ticks,
 		output:    output,
 		errors:    errors,
+		iostat:    &iostatSampler{},
 	}
 }
 
@@ -69,7 +70,13 @@ func (w PollingWorker) sharedWorker() sharedworkers.PollingWorker[metrics.ZFSSna
 
 // Start launches the polling worker in a separate goroutine.
 func (w PollingWorker) Start(ctx context.Context) {
-	w.sharedWorker().Start(ctx)
+	sharedworkers.NewBaseWorker(func(ctx context.Context) {
+		defer w.iostat.stop()
+		worker := w.sharedWorker()
+		for worker.WaitNextPoll(ctx) {
+			worker.PollAndSend(ctx)
+		}
+	}).Start(ctx)
 }
 
 // waitNextPoll blocks until the next tick, cancellation, or channel closure.
@@ -92,7 +99,7 @@ func (w PollingWorker) poll(ctx context.Context) (metrics.ZFSSnapshot, error) {
 	return w.buildSnapshot(input)
 }
 
-// collectPollInput runs zpool commands required for one snapshot cycle.
+// collectPollInput reads fresh status and capacity and consumes one complete I/O report.
 func (w PollingWorker) collectPollInput(ctx context.Context) (pollInput, error) {
 	statusOut, err := runZpoolCommand(ctx, w.zpoolPath, zpoolStatusArgs...)
 	if err != nil {
@@ -102,9 +109,14 @@ func (w PollingWorker) collectPollInput(ctx context.Context) (pollInput, error) 
 	if err != nil {
 		return pollInput{}, err
 	}
-	iostatOut, err := runZpoolCommand(ctx, w.zpoolPath, zpoolIostatArgs...)
-	if err != nil {
-		return pollInput{}, err
+	var iostatOut string
+	if strings.TrimSpace(listOut) == "" {
+		w.iostat.stop()
+	} else {
+		iostatOut, err = w.iostat.next(ctx, w.zpoolPath)
+		if err != nil {
+			return pollInput{}, err
+		}
 	}
 
 	return pollInput{
@@ -157,11 +169,10 @@ func runZpoolCommand(ctx context.Context, zpoolPath string, args ...string) (str
 	return string(output), nil
 }
 
-// validateZpoolArguments permits only the three read-only polling commands.
+// validateZpoolArguments permits only the two one-shot polling commands.
 func validateZpoolArguments(args []string) error {
 	if slices.Equal(args, []string{"status", "-P", "-L"}) ||
-		slices.Equal(args, []string{"list", "-H", "-p", "-o", strings.Join(listparser.DefaultHeaders, ",")}) ||
-		slices.Equal(args, []string{"iostat", "-H", "-p", "-y", "1", "1"}) {
+		slices.Equal(args, zpoolListArgs) {
 		return nil
 	}
 	return errors.New("unsupported zpool arguments")

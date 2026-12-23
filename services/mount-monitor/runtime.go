@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"time"
 
 	sharedcontracts "lite-nas/shared/contracts"
@@ -19,7 +18,6 @@ import (
 	"lite-nas/shared/loggingmanagerauth"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/modules"
-	"lite-nas/shared/mountinfo"
 	"lite-nas/shared/workers"
 )
 
@@ -57,19 +55,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer infra.Close()
+	mountReader := mountTableReader{path: hostMountInfoPath}
 	return runMountPipeline(ctx, cfg.PollInterval, cfg.ExcludedMountPrefixes, infra.Client,
 		loggingmanagerauth.NewClient(infra.Client, infra.AuthTokenManager, loggingmanagerauth.InjectAlertAccessToken),
-		infra.Logger, readHostMounts)
-}
-
-// readHostMounts reopens the bind of host PID 1's mount table for each poll.
-func readHostMounts() (map[uint64]mountRecord, error) {
-	file, err := os.Open(hostMountInfoPath)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	return mountinfo.Parse(file)
+		infra.Logger, mountReader.read)
 }
 
 // runMountPipeline owns both bounded channels. The poller alone closes
@@ -96,8 +85,8 @@ func runMountPipeline(ctx context.Context, interval time.Duration, excludedPrefi
 	return ctx.Err()
 }
 
-// pollMounts sends complete snapshots with backpressure. Cancellation is
-// observable and closes its single-producer channel after the final poll.
+// pollMounts sends changed, complete snapshots with backpressure. The reader
+// returns a nil map when the previous successful snapshot is still current.
 func pollMounts(ctx context.Context, ticks <-chan struct{}, out chan<- mountSnapshot,
 	read func() (map[uint64]mountRecord, error), log sharedlogger.Logger,
 ) {
@@ -106,13 +95,19 @@ func pollMounts(ctx context.Context, ticks <-chan struct{}, out chan<- mountSnap
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticks:
+		case _, ok := <-ticks:
+			if !ok {
+				return
+			}
 			mounts, err := read()
 			if err != nil {
 				if errors.Is(err, fs.ErrPermission) {
 					log.Warn("security_audit event=mountinfo_access_denied")
 				}
 				log.Error("mountinfo read failed", "error", err)
+				continue
+			}
+			if mounts == nil {
 				continue
 			}
 			select {

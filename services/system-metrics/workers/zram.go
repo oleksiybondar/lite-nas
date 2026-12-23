@@ -23,9 +23,17 @@ func readZramSample(hostPrefix string) *metrics.ZramSample {
 	var sample metrics.ZramSample
 	var ramUsed uint64
 	hasRAMStats := true
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 5 {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		var fields [5]string
+		n := 0
+		for field := range strings.FieldsSeq(line) {
+			n++
+			if n > len(fields) {
+				break
+			}
+			fields[n-1] = field
+		}
+		if n != len(fields) {
 			continue
 		}
 		index, isZram := strings.CutPrefix(fields[0], "/dev/zram")
@@ -59,9 +67,12 @@ func readZramAllocatedRAM(hostPrefix, device string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	fields := strings.Fields(string(data))
-	if len(fields) < 3 {
-		return 0, strconv.ErrSyntax
+	index := 0
+	for field := range strings.FieldsSeq(string(data)) {
+		if index == 2 {
+			return strconv.ParseUint(field, 10, 64)
+		}
+		index++
 	}
-	return strconv.ParseUint(fields[2], 10, 64)
+	return 0, strconv.ErrSyntax
 }

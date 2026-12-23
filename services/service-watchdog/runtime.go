@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,10 +128,6 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	normalizationTimer, normalizationTicks, err := workers.NewPollingTimerWorker(cfg.PollInterval, 1)
-	if err != nil {
-		return err
-	}
 	recoveryJobs := make(chan recoveryIntent, 16)
 	recoveryResults := make(chan recoveryResult, 16)
 	effects := make(chan securityEffect, 32)
@@ -140,7 +138,7 @@ func run(ctx context.Context) error {
 	}).Start(ctx)
 	workers.NewBaseWorker(func(workerCtx context.Context) {
 		eventIDs := eventmanager.NewManager(uint64(time.Now().UnixNano()))
-		coordinateWatchdog(workerCtx, cfg, ticks, normalizationTicks, notifications, recoveryJobs,
+		coordinateWatchdog(workerCtx, cfg, ticks, notifications, recoveryJobs,
 			recoveryResults, effects, eventIDs, infra.Logger)
 		close(coordinatorDone)
 	}).Start(ctx)
@@ -150,7 +148,6 @@ func run(ctx context.Context) error {
 		close(reporterDone)
 	}).Start(ctx)
 	timer.Start(ctx)
-	normalizationTimer.Start(ctx)
 	<-ctx.Done()
 	if err := server.Drain(); err != nil {
 		infra.Logger.Error("watchdog NATS drain failed", "error", err)
@@ -188,13 +185,20 @@ func decodeServiceEvent(envelope messaging.Envelope, validate *validator.Validat
 // coordinateWatchdog owns all mutable recovery and incident state. NATS
 // messages only request an early authoritative check; ticks reconcile all
 // protected units even if notifications were missed.
-func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks, normalizationTicks <-chan struct{},
+func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks <-chan struct{},
 	notifications <-chan servicecontract.StateEvent, recoveryJobs chan<- recoveryIntent,
 	recoveryResults <-chan recoveryResult, effects chan<- securityEffect, eventIDs *eventmanager.Manager,
 	log sharedlogger.Logger,
 ) {
 	defer close(effects)
 	progress := make(map[string]unitProgress, len(cfg.Units))
+	names := slices.Sorted(maps.Keys(cfg.Units))
+	var enablementNames []string
+	for _, name := range names {
+		if cfg.Units[name].ExpectedEnablement != "" {
+			enablementNames = append(enablementNames, name)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -206,18 +210,30 @@ func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks, normaliz
 			}
 			return
 		case <-ticks:
-			for _, unit := range cfg.Units {
-				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, eventIDs, log)
+			snapshot, err := readWatchdogSnapshot(ctx, names, enablementNames, watchdogStatusOutput)
+			if err != nil {
+				log.Error("watchdog batch inspection failed", "error", err)
 			}
-		case <-normalizationTicks:
-			normalizeStableIncidents(ctx, cfg, progress, effects, log, time.Now())
+			// Template instances and transient units can be absent from the file listing.
+			for _, name := range enablementNames {
+				if _, observed := snapshot.states[name]; observed && snapshot.enablement != nil && snapshot.enablement[name] == "" {
+					snapshot.enablement[name] = inspectEnablement(ctx, cfg.Units[name], log)
+				}
+			}
+			applyWatchdogSnapshot(ctx, cfg, names, snapshot, progress, recoveryJobs, effects, eventIDs, log)
 		case event, ok := <-notifications:
 			if !ok {
 				notifications = nil
 				continue
 			}
 			if unit, protected := cfg.Units[event.Unit]; protected {
-				checkProtectedUnit(ctx, cfg, unit, progress, recoveryJobs, effects, eventIDs, log)
+				observed, err := systemd.ProbeUnit(ctx, unit.Name)
+				if err != nil {
+					log.Error("watchdog status inspection failed", "unit", unit.Name, "error", err)
+					continue
+				}
+				enablement := inspectEnablement(ctx, unit, log)
+				checkProtectedUnit(ctx, cfg, unit, observed, enablement, progress, recoveryJobs, effects, eventIDs, time.Now())
 			}
 		case result, ok := <-recoveryResults:
 			if !ok {
@@ -234,23 +250,54 @@ func coordinateWatchdog(ctx context.Context, cfg watchdogConfig, ticks, normaliz
 	}
 }
 
-// checkProtectedUnit verifies enablement and availability independently of
-// the notification body before considering a narrowly authorized start.
-func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedUnit, progress map[string]unitProgress,
-	recoveryJobs chan<- recoveryIntent, effects chan<- securityEffect, eventIDs *eventmanager.Manager,
-	log sharedlogger.Logger,
-) {
-	observed, err := systemd.ProbeUnit(ctx, unit.Name)
-	if err != nil {
-		log.Error("watchdog status inspection failed", "unit", unit.Name, "error", err)
-		return
+// inspectEnablement reads the exact unit-file state for a targeted observation.
+func inspectEnablement(ctx context.Context, unit protectedUnit, log sharedlogger.Logger) string {
+	if unit.ExpectedEnablement == "" {
+		return ""
 	}
+	enablement, err := systemd.EnablementState(ctx, unit.Name)
+	if err != nil {
+		log.Error("watchdog enablement inspection failed", "unit", unit.Name, "error", err)
+		return ""
+	}
+	return enablement
+}
+
+// applyWatchdogSnapshot reconciles the configured targets and confirms stable
+// incidents using the same read. Unavailable observations reset stability.
+func applyWatchdogSnapshot(ctx context.Context, cfg watchdogConfig, names []string, snapshot watchdogSnapshot,
+	progress map[string]unitProgress, recoveryJobs chan<- recoveryIntent, effects chan<- securityEffect,
+	eventIDs *eventmanager.Manager, log sharedlogger.Logger,
+) {
+	now := time.Now()
+	for _, name := range names {
+		unit := cfg.Units[name]
+		observed, found := snapshot.states[name]
+		if !found {
+			state := progress[name]
+			state.StateMatchingSince = time.Time{}
+			state.EnablementMatchingSince = time.Time{}
+			progress[name] = state
+			if snapshot.states != nil {
+				log.Error("watchdog status inspection found no unit", "unit", name)
+			}
+			continue
+		}
+
+		enablement := snapshot.enablement[name]
+		checkProtectedUnit(ctx, cfg, unit, observed, enablement, progress, recoveryJobs, effects, eventIDs, now)
+		progress[name] = normalizeStableIncident(unit, observed, enablement, progress[name], effects, now)
+	}
+}
+
+// checkProtectedUnit applies factual observations to the unit's recovery and alert state.
+func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedUnit, observed systemd.UnitState, enablement string,
+	progress map[string]unitProgress, recoveryJobs chan<- recoveryIntent, effects chan<- securityEffect,
+	eventIDs *eventmanager.Manager, now time.Time,
+) {
 	state := progress[unit.Name]
-	if unit.ExpectedEnablement != "" {
-		enablement, err := systemd.EnablementState(ctx, unit.Name)
-		if err != nil {
-			log.Error("watchdog enablement inspection failed", "unit", unit.Name, "error", err)
-		} else if enablement != unit.ExpectedEnablement {
+	if unit.ExpectedEnablement != "" && enablement != "" {
+		if enablement != unit.ExpectedEnablement {
 			if !state.EnablementIncident {
 				state.EnablementIncident = true
 				state.EnablementEventID = eventIDs.NextEventID("sywdg")
@@ -268,7 +315,7 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 				}
 			}
 		} else if state.EnablementIncident && state.EnablementMatchingSince.IsZero() {
-			state.EnablementMatchingSince = time.Now()
+			state.EnablementMatchingSince = now
 		}
 	}
 	if !stateMatchesDesired(unit, observed) {
@@ -289,16 +336,16 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 			}
 		}
 	} else if state.StateIncident && state.StateMatchingSince.IsZero() {
-		state.StateMatchingSince = time.Now()
+		state.StateMatchingSince = now
 	} else if !state.StateIncident {
 		state.NextAttempt = time.Time{}
 		state.Attempts = 0
 	}
-	if shouldAttempt(time.Now(), cfg, unit, observed, state) {
+	if shouldAttempt(now, cfg, unit, observed, state) {
 		action := correctiveAction(unit, observed)
 		state.Recovering = true
 		state.Attempts++
-		state.NextAttempt = time.Now().Add(nextBackoff(cfg.Backoff, state.Attempts))
+		state.NextAttempt = now.Add(nextBackoff(cfg.Backoff, state.Attempts))
 		select {
 		case recoveryJobs <- recoveryIntent{unit: unit.Name, action: action}:
 		case <-ctx.Done():
@@ -309,57 +356,38 @@ func checkProtectedUnit(ctx context.Context, cfg watchdogConfig, unit protectedU
 	progress[unit.Name] = state
 }
 
-// normalizeStableIncidents confirms expected state on an independent timer and
-// closes only incidents that have remained correct for the full quiet period.
-func normalizeStableIncidents(ctx context.Context, cfg watchdogConfig, progress map[string]unitProgress,
-	effects chan<- securityEffect, log sharedlogger.Logger, now time.Time,
-) {
-	for name, unit := range cfg.Units {
-		state := progress[name]
-		if state.StateIncident {
-			observed, err := systemd.ProbeUnit(ctx, name)
-			if err != nil {
-				state.StateMatchingSince = time.Time{}
-				log.Error("watchdog normalization state inspection failed", "unit", name, "error", err)
-			} else if !stateMatchesDesired(unit, observed) {
-				state.StateMatchingSince = time.Time{}
-			} else if state.StateMatchingSince.IsZero() {
-				state.StateMatchingSince = now
-			} else if now.Sub(state.StateMatchingSince) >= normalizationStablePeriod {
-				effects <- securityEffect{
-					unit: unit, eventID: state.StateEventID, kind: "runtime", operation: "normalize",
-					message: "Expected runtime state restored: " + name,
-				}
-				state.StateIncident = false
-				state.StateEventID = ""
-				state.StateOccurrences = 0
-				state.StateMatchingSince = time.Time{}
-				state.Attempts = 0
-				state.NextAttempt = time.Time{}
-			}
+// normalizeStableIncident closes incidents after the expected state has been
+// confirmed for the full quiet period by fresh observations.
+func normalizeStableIncident(unit protectedUnit, observed systemd.UnitState, enablement string, state unitProgress,
+	effects chan<- securityEffect, now time.Time,
+) unitProgress {
+	if state.StateIncident && stateMatchesDesired(unit, observed) &&
+		!state.StateMatchingSince.IsZero() && now.Sub(state.StateMatchingSince) >= normalizationStablePeriod {
+		effects <- securityEffect{
+			unit: unit, eventID: state.StateEventID, kind: "runtime", operation: "normalize",
+			message: "Expected runtime state restored: " + unit.Name,
 		}
-		if state.EnablementIncident {
-			enablement, err := systemd.EnablementState(ctx, name)
-			if err != nil {
-				state.EnablementMatchingSince = time.Time{}
-				log.Error("watchdog normalization enablement inspection failed", "unit", name, "error", err)
-			} else if enablement != unit.ExpectedEnablement {
-				state.EnablementMatchingSince = time.Time{}
-			} else if state.EnablementMatchingSince.IsZero() {
-				state.EnablementMatchingSince = now
-			} else if now.Sub(state.EnablementMatchingSince) >= normalizationStablePeriod {
-				effects <- securityEffect{
-					unit: unit, eventID: state.EnablementEventID, kind: "enablement", operation: "normalize",
-					message: "Expected service enablement restored: " + name,
-				}
-				state.EnablementIncident = false
-				state.EnablementEventID = ""
-				state.EnablementOccurrences = 0
-				state.EnablementMatchingSince = time.Time{}
-			}
-		}
-		progress[name] = state
+		state.StateIncident = false
+		state.StateEventID = ""
+		state.StateOccurrences = 0
+		state.StateMatchingSince = time.Time{}
+		state.Attempts = 0
+		state.NextAttempt = time.Time{}
 	}
+	if enablement == "" {
+		state.EnablementMatchingSince = time.Time{}
+	} else if state.EnablementIncident && enablement == unit.ExpectedEnablement &&
+		!state.EnablementMatchingSince.IsZero() && now.Sub(state.EnablementMatchingSince) >= normalizationStablePeriod {
+		effects <- securityEffect{
+			unit: unit, eventID: state.EnablementEventID, kind: "enablement", operation: "normalize",
+			message: "Expected service enablement restored: " + unit.Name,
+		}
+		state.EnablementIncident = false
+		state.EnablementEventID = ""
+		state.EnablementOccurrences = 0
+		state.EnablementMatchingSince = time.Time{}
+	}
+	return state
 }
 
 // recoverServices runs one fixed systemctl action at a time. The

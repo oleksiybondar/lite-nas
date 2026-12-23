@@ -2,6 +2,7 @@ package workers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -805,8 +806,8 @@ func sumUint64(values []uint64) uint64 {
 func newSocketSummaryAggregator() socketSummaryAggregator {
 	return socketSummaryAggregator{
 		byState:        make(map[string]uint64),
-		localPortCount: make(map[string]uint64),
-		remoteIPCount:  make(map[string]uint64),
+		localPortCount: make(map[socketPort]uint64),
+		remoteIPCount:  make(map[netip.Addr]uint64),
 	}
 }
 
@@ -819,10 +820,9 @@ func (a *socketSummaryAggregator) consumeTable(path string, protocol string) err
 	}
 	defer file.Close()
 
-	// Consume one row at a time so large socket tables do not need a full
-	// in-memory copy. ReadString also handles rows larger than the buffer.
+	// Consume each row before the next read can reuse the reader's buffer.
 	reader := bufio.NewReader(file)
-	if _, err := reader.ReadString('\n'); err != nil {
+	if _, err := readSocketRow(reader); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -830,7 +830,7 @@ func (a *socketSummaryAggregator) consumeTable(path string, protocol string) err
 	}
 
 	for {
-		line, readErr := reader.ReadString('\n')
+		line, readErr := readSocketRow(reader)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return fmt.Errorf("read %s: %w", path, readErr)
 		}
@@ -843,12 +843,19 @@ func (a *socketSummaryAggregator) consumeTable(path string, protocol string) err
 	}
 }
 
-func (a *socketSummaryAggregator) consumeSocketLine(path string, protocol string, rawLine string) error {
-	line := strings.TrimSpace(rawLine)
-	if line == "" {
-		return nil
+// readSocketRow borrows the reader buffer for normal rows and assembles oversized rows.
+func readSocketRow(reader *bufio.Reader) ([]byte, error) {
+	row, err := reader.ReadSlice('\n')
+	if !errors.Is(err, bufio.ErrBufferFull) {
+		return row, err
 	}
+	prefix := bytes.Clone(row)
+	suffix, err := reader.ReadBytes('\n')
+	return append(prefix, suffix...), err
+}
 
+// consumeSocketLine adds the counters from a complete socket table row.
+func (a *socketSummaryAggregator) consumeSocketLine(path string, protocol string, line []byte) error {
 	localPort, remoteIP, stateName, ok, err := parseSocketTableLine(line)
 	if err != nil {
 		return fmt.Errorf("parse socket row from %s: %w", path, err)
@@ -856,15 +863,14 @@ func (a *socketSummaryAggregator) consumeSocketLine(path string, protocol string
 	if ok {
 		a.record(protocol, localPort, remoteIP, stateName)
 	}
-
 	return nil
 }
 
 // parseSocketTableLine reads only the four columns used by the socket summary.
-func parseSocketTableLine(line string) (uint16, string, string, bool, error) {
-	var fields [4]string
+func parseSocketTableLine(line []byte) (uint16, netip.Addr, string, bool, error) {
+	var fields [4][]byte
 	n := 0
-	for field := range strings.FieldsSeq(line) {
+	for field := range bytes.FieldsSeq(line) {
 		fields[n] = field
 		n++
 		if n == len(fields) {
@@ -872,20 +878,24 @@ func parseSocketTableLine(line string) (uint16, string, string, bool, error) {
 		}
 	}
 	if n < len(fields) {
-		return 0, "", "", false, nil
+		return 0, netip.Addr{}, "", false, nil
 	}
 
 	_, localPort, err := parseProcAddress(fields[1])
 	if err != nil {
-		return 0, "", "", false, err
+		return 0, netip.Addr{}, "", false, err
 	}
 
 	remoteIP, _, err := parseProcAddress(fields[2])
 	if err != nil {
-		return 0, "", "", false, err
+		return 0, netip.Addr{}, "", false, err
 	}
 
-	return localPort, remoteIP, decodeSocketState(fields[3]), true, nil
+	stateName, known := socketStateNames[string(fields[3])]
+	if !known {
+		stateName = decodeSocketState(string(fields[3]))
+	}
+	return localPort, remoteIP, stateName, true, nil
 }
 
 // build materializes the final socket snapshot from the accumulator state.
@@ -903,7 +913,7 @@ func (a socketSummaryAggregator) build(sockStat metrics.NetworkSockStat) metrics
 func (a *socketSummaryAggregator) record(
 	protocol string,
 	localPort uint16,
-	remoteIP string,
+	remoteIP netip.Addr,
 	stateName string,
 ) {
 	a.total.All++
@@ -913,10 +923,9 @@ func (a *socketSummaryAggregator) record(
 		a.byState[stateName]++
 	}
 
-	portKey := fmt.Sprintf("%s:%d", protocol, localPort)
-	a.localPortCount[portKey]++
+	a.localPortCount[socketPort{protocol: protocol, port: localPort}]++
 
-	if shouldCountRemoteIP(remoteIP) {
+	if !remoteIP.IsUnspecified() {
 		a.remoteIPCount[remoteIP]++
 	}
 }
@@ -934,15 +943,6 @@ func incrementProtocolTotal(total *metrics.NetworkSocketTotals, protocol string)
 	}
 }
 
-func shouldCountRemoteIP(remoteIP string) bool {
-	if remoteIP == "" {
-		return false
-	}
-
-	addr, err := netip.ParseAddr(remoteIP)
-	return err == nil && !addr.IsUnspecified()
-}
-
 // copyCountMap copies one count map so callers cannot mutate accumulator state.
 func copyCountMap(source map[string]uint64) map[string]uint64 {
 	result := make(map[string]uint64, len(source))
@@ -953,73 +953,47 @@ func copyCountMap(source map[string]uint64) map[string]uint64 {
 	return result
 }
 
-// buildTopPortCounts converts port-count maps into ranked snapshot items.
-func buildTopPortCounts(source map[string]uint64, limit int) []metrics.NetworkSocketPortCount {
-	items := rankPortCountItems(source, limit)
+// socketPort is the per-protocol key for counting local sockets.
+type socketPort struct {
+	protocol string
+	port     uint16
+}
 
-	result := make([]metrics.NetworkSocketPortCount, 0, len(items))
-	for _, item := range items {
-		portCount, ok := parseTopPortCount(item.key, item.count)
-		if !ok {
-			continue
-		}
-
-		result = append(result, portCount)
+// buildTopPortCounts formats each distinct port once and preserves the lexical
+// ordering of equal counts in the published snapshot.
+func buildTopPortCounts(source map[socketPort]uint64, limit int) []metrics.NetworkSocketPortCount {
+	type rankedPort struct {
+		key  string
+		item metrics.NetworkSocketPortCount
 	}
+	ranked := make([]rankedPort, 0, len(source))
+	for key, count := range source {
+		ranked = append(ranked, rankedPort{
+			key:  key.protocol + ":" + strconv.Itoa(int(key.port)),
+			item: metrics.NetworkSocketPortCount{Protocol: key.protocol, Port: key.port, Count: count},
+		})
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].item.Count == ranked[j].item.Count {
+			return ranked[i].key < ranked[j].key
+		}
+		return ranked[i].item.Count > ranked[j].item.Count
+	})
 
+	count := min(len(ranked), limit)
+	result := make([]metrics.NetworkSocketPortCount, 0, count)
+	for _, rankedPort := range ranked[:count] {
+		result = append(result, rankedPort.item)
+	}
 	return result
 }
 
-type rankedPortCount struct {
-	key   string
-	count uint64
-}
-
-func rankPortCountItems(source map[string]uint64, limit int) []rankedPortCount {
-	items := make([]rankedPortCount, 0, len(source))
-	for key, count := range source {
-		items = append(items, rankedPortCount{key: key, count: count})
-	}
-
-	sort.Slice(items, func(i int, j int) bool {
-		if items[i].count == items[j].count {
-			return items[i].key < items[j].key
-		}
-
-		return items[i].count > items[j].count
-	})
-
-	if len(items) > limit {
-		items = items[:limit]
-	}
-
-	return items
-}
-
-func parseTopPortCount(key string, count uint64) (metrics.NetworkSocketPortCount, bool) {
-	protocol, portText, ok := strings.Cut(key, ":")
-	if !ok {
-		return metrics.NetworkSocketPortCount{}, false
-	}
-
-	portValue, err := strconv.ParseUint(portText, 10, 16)
-	if err != nil {
-		return metrics.NetworkSocketPortCount{}, false
-	}
-
-	return metrics.NetworkSocketPortCount{
-		Protocol: protocol,
-		Port:     uint16(portValue),
-		Count:    count,
-	}, true
-}
-
 // buildTopIPCounts converts remote-IP count maps into ranked snapshot items.
-func buildTopIPCounts(source map[string]uint64, limit int) []metrics.NetworkSocketIPCount {
+func buildTopIPCounts(source map[netip.Addr]uint64, limit int) []metrics.NetworkSocketIPCount {
 	items := make([]metrics.NetworkSocketIPCount, 0, len(source))
 	for ip, count := range source {
 		items = append(items, metrics.NetworkSocketIPCount{
-			IP:    ip,
+			IP:    ip.String(),
 			Count: count,
 		})
 	}
@@ -1039,68 +1013,46 @@ func buildTopIPCounts(source map[string]uint64, limit int) []metrics.NetworkSock
 	return items
 }
 
-// parseProcAddress parses one procfs socket address field into IP and port.
-func parseProcAddress(value string) (string, uint16, error) {
-	addressHex, portHex, ok := strings.Cut(value, ":")
+// parseProcAddress validates the procfs address and returns the numeric IP and port.
+func parseProcAddress(value []byte) (netip.Addr, uint16, error) {
+	addressHex, portHex, ok := bytes.Cut(value, []byte{':'})
 	if !ok {
-		return "", 0, fmt.Errorf("missing port separator in %q", value)
+		return netip.Addr{}, 0, fmt.Errorf("missing port separator in %q", value)
 	}
 
-	portValue, err := strconv.ParseUint(portHex, 16, 16)
+	portValue, err := strconv.ParseUint(string(portHex), 16, 16)
 	if err != nil {
-		return "", 0, err
+		return netip.Addr{}, 0, err
 	}
 
 	ipValue, err := decodeProcAddressHex(addressHex)
 	if err != nil {
-		return "", 0, err
+		return netip.Addr{}, 0, err
 	}
-
 	return ipValue, uint16(portValue), nil
 }
 
-// decodeProcAddressHex decodes one procfs socket-address hex value into a
-// human-readable IP string.
-func decodeProcAddressHex(addressHex string) (string, error) {
+// decodeProcAddressHex decodes a socket address into stack storage.
+func decodeProcAddressHex(addressHex []byte) (netip.Addr, error) {
 	switch len(addressHex) {
 	case 8:
-		return decodeProcIPv4Address(addressHex)
+		var address [4]byte
+		if _, err := hex.Decode(address[:], addressHex); err != nil {
+			return netip.Addr{}, err
+		}
+		return netip.AddrFrom4([4]byte{address[3], address[2], address[1], address[0]}), nil
 	case 32:
-		return decodeProcIPv6Address(addressHex)
+		var address [16]byte
+		if _, err := hex.Decode(address[:], addressHex); err != nil {
+			return netip.Addr{}, err
+		}
+		return netip.AddrFrom16(reorderProcIPv6Bytes(address[:])), nil
 	default:
-		return "", fmt.Errorf("unsupported address hex length %d", len(addressHex))
+		return netip.Addr{}, fmt.Errorf("unsupported address hex length %d", len(addressHex))
 	}
 }
 
-func decodeProcIPv4Address(addressHex string) (string, error) {
-	bytesValue, err := hex.DecodeString(addressHex)
-	if err != nil {
-		return "", err
-	}
-	if len(bytesValue) != 4 {
-		return "", errors.New("unexpected IPv4 length")
-	}
-
-	return netip.AddrFrom4([4]byte{
-		bytesValue[3],
-		bytesValue[2],
-		bytesValue[1],
-		bytesValue[0],
-	}).String(), nil
-}
-
-func decodeProcIPv6Address(addressHex string) (string, error) {
-	bytesValue, err := hex.DecodeString(addressHex)
-	if err != nil {
-		return "", err
-	}
-	if len(bytesValue) != 16 {
-		return "", errors.New("unexpected IPv6 length")
-	}
-
-	return netip.AddrFrom16(reorderProcIPv6Bytes(bytesValue)).String(), nil
-}
-
+// reorderProcIPv6Bytes converts procfs word order to network byte order.
 func reorderProcIPv6Bytes(bytesValue []byte) [16]byte {
 	var reordered [16]byte
 	for chunkIndex := 0; chunkIndex < 4; chunkIndex++ {
@@ -1248,6 +1200,6 @@ type procNetDevStats struct {
 type socketSummaryAggregator struct {
 	total          metrics.NetworkSocketTotals
 	byState        map[string]uint64
-	localPortCount map[string]uint64
-	remoteIPCount  map[string]uint64
+	localPortCount map[socketPort]uint64
+	remoteIPCount  map[netip.Addr]uint64
 }
