@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -121,12 +122,11 @@ func (c *connection) publish(subject string, payload []byte) error {
 	return nil
 }
 
-// request sends a request payload and waits for a reply within the provided
-// timeout.
+// request waits for a reply until the request context is canceled or expires.
 func (c *connection) request(
+	ctx context.Context,
 	subject string,
 	payload []byte,
-	timeout time.Duration,
 ) (*nats.Msg, error) {
 	if !c.isConnected() {
 		return nil, ErrNotConnected
@@ -136,8 +136,14 @@ func (c *connection) request(
 		return nil, ErrInvalidSubject
 	}
 
-	msg, err := c.conn.Request(subject, payload, timeout)
+	msg, err := c.conn.RequestWithContext(ctx, subject, payload)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: %w", ErrRequestTimeout, nats.ErrTimeout)
+		}
 		if errors.Is(err, nats.ErrTimeout) {
 			return nil, fmt.Errorf("%w: %w", ErrRequestTimeout, err)
 		}

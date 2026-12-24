@@ -236,8 +236,8 @@ func TestAlertsControllerCountUsesTotalCount(t *testing.T) {
 			return controller.Count(ctx, &alertsdto.CountInput{Page: 3, Size: 7})
 		},
 		func(t *testing.T, service *stubAlertsService) {
-			if service.listInput.Page != 3 || service.listInput.Size != 7 {
-				t.Fatalf("list input = %#v, want forwarded page and size", service.listInput)
+			if service.listInput.Page != 1 || service.listInput.Size != 1 || !service.listInput.CountOnly {
+				t.Fatalf("list input = %#v, want count-only request with one-row fallback", service.listInput)
 			}
 		},
 	)
@@ -251,8 +251,8 @@ func TestAlertsControllerCountActiveUsesTotalCount(t *testing.T) {
 			return controller.CountActive(ctx, &alertsdto.CountInput{Page: 3, Size: 7})
 		},
 		func(t *testing.T, service *stubAlertsService) {
-			if service.activeInput.Page != 3 || service.activeInput.Size != 7 {
-				t.Fatalf("active input = %#v, want forwarded page and size", service.activeInput)
+			if service.activeInput.Page != 1 || service.activeInput.Size != 1 || !service.activeInput.CountOnly {
+				t.Fatalf("active input = %#v, want count-only request with one-row fallback", service.activeInput)
 			}
 		},
 	)

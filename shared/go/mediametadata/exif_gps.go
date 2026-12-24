@@ -1,7 +1,6 @@
 package mediametadata
 
 import (
-	"bytes"
 	"encoding/binary"
 	"math"
 )
@@ -14,28 +13,7 @@ type Location struct {
 
 // JPEGGPSLocation follows the first EXIF segment to a complete GPS IFD.
 func JPEGGPSLocation(data []byte) *Location {
-	if len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
-		return nil
-	}
-	for offset := 2; offset+4 <= len(data); {
-		if data[offset] != 0xff {
-			return nil
-		}
-		marker := data[offset+1]
-		if marker == 0xda || marker == 0xd9 {
-			return nil
-		}
-		length := int(binary.BigEndian.Uint16(data[offset+2:]))
-		if length < 2 || offset+2+length > len(data) {
-			return nil
-		}
-		segment := data[offset+4 : offset+2+length]
-		if marker == 0xe1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
-			return tiffGPSLocation(segment[6:])
-		}
-		offset += 2 + length
-	}
-	return nil
+	return tiffGPSLocation(jpegEXIFPayload(data))
 }
 
 // gpsIFD returns checked 12-byte entries from one TIFF directory.

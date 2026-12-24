@@ -18,6 +18,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+// alertFilterValidator is configured once before concurrent requests use it.
+var alertFilterValidator, alertFilterValidatorErr = sharedloggingmanager.NewInputValidator()
+
 // AlertsController translates one alert-domain HTTP surface into backend service calls.
 type AlertsController struct {
 	service services.AlertsService
@@ -88,9 +91,9 @@ func (c AlertsController) ListUnacknowledged(ctx context.Context, input *alertsd
 }
 
 // Count returns the simplified count of all alerts in the configured domain.
-func (c AlertsController) Count(ctx context.Context, input *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
+func (c AlertsController) Count(ctx context.Context, _ *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
 	now := time.Now()
-	request, err := extractAlertCountInput(ctx, input)
+	request, err := extractAlertCountInput(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -104,9 +107,9 @@ func (c AlertsController) Count(ctx context.Context, input *alertsdto.CountInput
 }
 
 // CountActive returns the simplified count of active alerts in the configured domain.
-func (c AlertsController) CountActive(ctx context.Context, input *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
+func (c AlertsController) CountActive(ctx context.Context, _ *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
 	now := time.Now()
-	request, err := extractAlertCountInput(ctx, input)
+	request, err := extractAlertCountInput(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +123,9 @@ func (c AlertsController) CountActive(ctx context.Context, input *alertsdto.Coun
 }
 
 // CountUnacknowledged returns the simplified count of unacknowledged alerts in the configured domain.
-func (c AlertsController) CountUnacknowledged(ctx context.Context, input *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
+func (c AlertsController) CountUnacknowledged(ctx context.Context, _ *alertsdto.CountInput) (*alertsdto.CountOutput, error) {
 	now := time.Now()
-	request, err := extractAlertCountInput(ctx, input)
+	request, err := extractAlertCountInput(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -219,18 +222,13 @@ func extractAlertListInput(ctx context.Context, input *alertsdto.ListInput) (ser
 	}, nil
 }
 
-func extractAlertCountInput(ctx context.Context, input *alertsdto.CountInput) (services.AlertListInput, error) {
+// extractAlertCountInput requests only the total, with a one-row fallback on older servers.
+func extractAlertCountInput(ctx context.Context) (services.AlertListInput, error) {
 	accessToken, _, err := extractAuthenticatedAlertPrincipal(ctx)
 	if err != nil {
 		return services.AlertListInput{}, err
 	}
-	pagination := normalizeAlertPagination(input.Page, input.Size)
-
-	return services.AlertListInput{
-		AccessToken: accessToken,
-		Page:        pagination.Page,
-		Size:        pagination.Size,
-	}, nil
+	return services.AlertListInput{AccessToken: accessToken, Page: 1, Size: 1, CountOnly: true}, nil
 }
 
 func extractAlertGetInput(ctx context.Context, input *alertsdto.GetInput) (services.AlertGetInput, error) {
@@ -296,11 +294,10 @@ func parseAlertFilters(rawFilters []string) ([]loggingmanagerdto.Filter, error) 
 		filters = append(filters, filter)
 	}
 
-	validate, err := sharedloggingmanager.NewInputValidator()
-	if err != nil {
+	if alertFilterValidatorErr != nil {
 		return nil, huma.Error500InternalServerError("failed to initialize alert filter validation")
 	}
-	if err := validate.Struct(loggingmanagerdto.ListEventsInput{Page: alertsdto.DefaultPage, Filters: filters}); err != nil {
+	if err := alertFilterValidator.Struct(loggingmanagerdto.ListEventsInput{Page: alertsdto.DefaultPage, Filters: filters}); err != nil {
 		return nil, huma.Error422UnprocessableEntity("invalid filters query parameter")
 	}
 

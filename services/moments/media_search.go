@@ -33,14 +33,18 @@ type mediaMatchPage struct {
 	Offset int          `json:"offset"`
 }
 
+// newMediaMatchPage initializes a response page even when media search is skipped.
+func newMediaMatchPage(input *listGalleryInput) mediaMatchPage {
+	limit := input.MediaLimit
+	if limit == 0 {
+		limit = 50
+	}
+	return mediaMatchPage{Items: []mediaMatch{}, Limit: limit, Offset: input.MediaOffset}
+}
+
 // searchMedia finds visible gallery image links whose path-keyed tags match the query.
 func (c galleryController) searchMedia(ctx context.Context, user string, input *listGalleryInput, page *mediaMatchPage, queryVector *[]float32) error {
-	page.Items = []mediaMatch{}
-	page.Limit = input.MediaLimit
-	if page.Limit == 0 {
-		page.Limit = 50
-	}
-	page.Offset = input.MediaOffset
+	*page = newMediaMatchPage(input)
 	terms := strings.Fields(searchKey(input.Q))
 	if len(terms) == 0 && len(input.Location) == 0 {
 		return nil
@@ -86,8 +90,10 @@ func (c galleryController) searchMedia(ctx context.Context, user string, input *
 			args = append(args, key, key, key, key)
 		}
 	}
-	if err := c.store.db.QueryRowContext(ctx, `SELECT count(DISTINCT gm.path)`+where, args...).Scan(&page.Total); err != nil {
-		return huma.Error500InternalServerError("media search failed")
+	if input.SearchMode != "semantic" || len(terms) == 0 || input.DisableE5Vectors {
+		if err := c.store.db.QueryRowContext(ctx, `SELECT count(DISTINCT gm.path)`+where, args...).Scan(&page.Total); err != nil {
+			return huma.Error500InternalServerError("media search failed")
+		}
 	}
 	order := ` ORDER BY max(g.created_at) DESC,gm.path`
 	queryOffset := page.Offset

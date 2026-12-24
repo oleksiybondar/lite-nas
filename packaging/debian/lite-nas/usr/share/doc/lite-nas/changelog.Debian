@@ -1,3 +1,10 @@
+lite-nas (0.89.0) unstable; urgency=medium
+
+  * Reduce repeated work in Moments search and media metadata processing.
+  * Reduce Web Gateway work for alert counts, metrics polling, and RPC replies.
+
+ -- Oleksiy Bondar <bondaroleksiyandroyovich@gmail.com>  Thu, 24 Dec 2026 11:04:47 +0100
+
 lite-nas (0.88.0) unstable; urgency=medium
 
   * Prune live Docker overlay mounts and work directories from AIDE scans.

@@ -53,7 +53,8 @@ func Extract(path, contentType string, data []byte) Metadata {
 	if err == nil {
 		result.Width, result.Height = &imageInfo.Width, &imageInfo.Height
 	}
-	result.Tags = JPEGEXIFTags(data)
-	result.Location = JPEGGPSLocation(data)
+	exif := jpegEXIFPayload(data)
+	result.Tags = tiffEXIFTags(exif)
+	result.Location = tiffGPSLocation(exif)
 	return result
 }

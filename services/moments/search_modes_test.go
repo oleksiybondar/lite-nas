@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,13 +228,28 @@ func TestSemanticModeExcludesLiteralMatches(t *testing.T) {
 	places := &cityIndex{embeddingModel: "e5", embeddingScript: "/model", embeddingWorker: &embeddingWorker{rpc: searchVectorClient{}}}
 	scans := newScanManager(store, auth, fileServiceClient{}, places)
 	router = newRouterWithScanManager(auth, "", store, fileServiceClient{}, "", "", nil, scans)
-	body := mustGalleryRequest(t, router, http.MethodGet, "/api/galleries?searchMode=semantic&q=tree", "", http.StatusOK)
-	result := mustGalleryJSON[struct {
-		Items []struct {
-			ID string `json:"id"`
-		} `json:"items"`
-	}](t, body)
-	if len(result.Items) != 1 || result.Items[0].ID != want {
-		t.Fatalf("semantic-only results = %+v, body = %s", result.Items, body)
+	for _, test := range []struct {
+		name, category string
+		want           []string
+	}{
+		{"default results", "", []string{want}},
+		{"gallery results", "&resultCategory=gallery", []string{want}},
+		{"photo results omit galleries", "&resultCategory=photo", []string{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := mustGalleryRequest(t, router, http.MethodGet, "/api/galleries?searchMode=semantic&q=tree"+test.category, "", http.StatusOK)
+			result := mustGalleryJSON[struct {
+				Items []struct {
+					ID string `json:"id"`
+				} `json:"items"`
+			}](t, body)
+			ids := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				ids = append(ids, item.ID)
+			}
+			if !slices.Equal(ids, test.want) {
+				t.Fatalf("semantic gallery results = %v, want %v", ids, test.want)
+			}
+		})
 	}
 }

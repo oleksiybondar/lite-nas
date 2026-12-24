@@ -82,10 +82,10 @@ func (c fileServiceClient) grantMetadata(ctx context.Context, grant, path string
 	if err := json.NewDecoder(io.LimitReader(response.Body, 32<<20)).Decode(&info); err != nil {
 		return sourceMetadata{}, huma.Error503ServiceUnavailable("File Service returned invalid metadata")
 	}
-	if info.Path != path || fileaccess.ValidateHostPath(info.Path) != nil {
+	if info.Path != path {
 		return sourceMetadata{}, errors.New("File Service returned a different source")
 	}
-	return validateSourceMetadata(info)
+	return info, nil
 }
 
 // requestWithScheme keeps source path validation shared by user and job reads.
@@ -209,7 +209,7 @@ func (c fileServiceClient) metadata(ctx context.Context, token, path string) (so
 	if info.Path != path {
 		return sourceMetadata{}, errors.New("File Service returned a different source")
 	}
-	return validateSourceMetadata(info)
+	return info, nil
 }
 
 // validateSourceMetadata rejects malformed source identity and derived fields.

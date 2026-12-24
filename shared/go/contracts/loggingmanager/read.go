@@ -14,6 +14,7 @@ type (
 		AccessToken string                     `json:"access_token" validate:"required,min=1,max=8192"`
 		Page        int                        `json:"page" validate:"required,gte=1"`
 		PageSize    int                        `json:"page_size" validate:"omitempty,gte=1,lte=500"`
+		CountOnly   bool                       `json:"count_only,omitempty"`
 		Filters     []loggingmanagerdto.Filter `json:"filters,omitempty" validate:"omitempty,dive"`
 	}
 	// GetAlertInput defines single-alert read input including auth context.
@@ -31,9 +32,10 @@ type (
 // ToDTO converts read list contract input into core DTO input.
 func (input ListAlertsInput) ToDTO() loggingmanagerdto.ListEventsInput {
 	return loggingmanagerdto.ListEventsInput{
-		Page:     input.Page,
-		PageSize: input.PageSize,
-		Filters:  input.Filters,
+		Page:      input.Page,
+		PageSize:  input.PageSize,
+		CountOnly: input.CountOnly,
+		Filters:   input.Filters,
 	}
 }
 

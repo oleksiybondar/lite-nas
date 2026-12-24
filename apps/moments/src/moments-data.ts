@@ -250,6 +250,7 @@ export async function listGalleries(
   filters: z.input<typeof gallerySearchSchema> = {},
   options: {
     mediaOffset?: number;
+    resultCategory?: "both" | "gallery" | "photo";
     signal?: AbortSignal;
     disableE5Vectors?: boolean;
     lang?: Language;
@@ -270,6 +271,8 @@ export async function listGalleries(
       "mediaOffset",
       String(z.number().int().nonnegative().max(100000).parse(options.mediaOffset)),
     );
+  if (options.resultCategory !== undefined)
+    query.set("resultCategory", z.enum(["both", "gallery", "photo"]).parse(options.resultCategory));
   if (options.disableE5Vectors === true) query.set("disableE5Vectors", "true");
   appendGallerySearchOptions(query, options);
   appendGalleryFilters(query, gallerySearchSchema.parse(filters));

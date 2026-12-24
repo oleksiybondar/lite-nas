@@ -66,7 +66,7 @@ func (core *Core) ListEventsPage(input dto.ListEventsInput) (ListEventsPage, err
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // ListActiveEvents returns active events only.
@@ -91,7 +91,7 @@ func (core *Core) ListActiveEventsPage(input dto.ListEventsInput) (ListEventsPag
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // ListActiveUnacknowledgedEvents returns active and unacknowledged events.
@@ -117,7 +117,7 @@ func (core *Core) ListActiveUnacknowledgedEventsPage(input dto.ListEventsInput) 
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // SetState updates event state through the writer queue.
@@ -149,7 +149,12 @@ func (core *Core) listEventsPage(
 	ctx context.Context,
 	listQuery query.Query,
 	countQuery query.Query,
+	countOnly bool,
 ) (ListEventsPage, error) {
+	if countOnly {
+		totalCount, err := core.countEventsQuery(ctx, countQuery)
+		return ListEventsPage{TotalCount: totalCount}, err
+	}
 	items, err := core.listEventsQuery(ctx, listQuery)
 	if err != nil {
 		return ListEventsPage{}, err

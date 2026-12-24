@@ -75,9 +75,12 @@ afterEach(() => {
 });
 
 test("semantic gallery and photo pages append independently", async () => {
-  vi.mocked(listGalleries).mockImplementation(async (page, _owner, _filters, options) =>
-    pageResult(page, options?.mediaOffset ?? 0),
-  );
+  vi.mocked(listGalleries).mockImplementation(async (page, _owner, _filters, options) => {
+    const result = pageResult(page, options?.mediaOffset ?? 0);
+    if (options?.resultCategory === "photo") return { ...result, items: [] };
+    if (options?.resultCategory === "gallery") return { ...result, matchingMedia: undefined };
+    return result;
+  });
   render(<SemanticSearchResults {...props} />);
   await screen.findByText("Photo 0");
   fireEvent.click(screen.getByRole("button", { name: "Load more galleries" }));

@@ -42,16 +42,15 @@ type SearchData = {
   photos: MatchingMedia[];
   galleryPage: number;
   galleryPages: number;
-  photoOffset: number;
   photoTotal: number;
-  incomplete: boolean;
+  incomplete: { gallery: boolean; photo: boolean };
 };
 
 /** Validated response returned by the gallery search client. */
 type SearchResponse = Awaited<ReturnType<typeof listGalleries>>;
 
 /** Coordinates for one category's next semantic result page. */
-type PageRequest = { target: "gallery" | "photo"; page: number; offset: number };
+type PageRequest = { target: "gallery" | "photo"; page: number; offset?: number };
 
 /** Returns the empty state used when the search filters change. */
 function emptySearchData(): SearchData {
@@ -60,9 +59,8 @@ function emptySearchData(): SearchData {
     photos: [],
     galleryPage: 1,
     galleryPages: 0,
-    photoOffset: 0,
     photoTotal: 0,
-    incomplete: false,
+    incomplete: { gallery: false, photo: false },
   };
 }
 
@@ -74,11 +72,13 @@ function requestResults(
     page,
     signal,
     mediaOffset,
+    resultCategory,
   }: {
     language: Language;
     page: number;
     signal: AbortSignal;
     mediaOffset?: number;
+    resultCategory?: "both" | PageRequest["target"];
   },
 ): Promise<SearchResponse> {
   return listGalleries(
@@ -91,7 +91,7 @@ function requestResults(
       mediaType: filters.mediaTypes.length ? filters.mediaTypes : undefined,
       location: filters.location || undefined,
     },
-    { signal, searchMode: "semantic", mediaOffset, lang: language },
+    { signal, searchMode: "semantic", mediaOffset, resultCategory, lang: language },
   );
 }
 
@@ -102,9 +102,11 @@ function firstPage(result: SearchResponse): SearchData {
     photos: result.matchingMedia?.items ?? [],
     galleryPage: 1,
     galleryPages: result.metadata.total_pages,
-    photoOffset: 0,
     photoTotal: result.matchingMedia?.total ?? 0,
-    incomplete: result.semanticIncomplete ?? false,
+    incomplete: result.semanticIncompleteByCategory ?? {
+      gallery: result.semanticIncomplete ?? false,
+      photo: result.semanticIncomplete ?? false,
+    },
   };
 }
 
@@ -112,9 +114,12 @@ function firstPage(result: SearchResponse): SearchData {
 function appendPage(
   current: SearchData,
   result: SearchResponse,
-  { target, page, offset }: PageRequest,
+  { target, page }: PageRequest,
 ): SearchData {
-  const incomplete = result.semanticIncomplete ?? false;
+  const incomplete = {
+    ...current.incomplete,
+    [target]: result.semanticIncompleteByCategory?.[target] ?? result.semanticIncomplete ?? false,
+  };
   if (target === "gallery") {
     return {
       ...current,
@@ -128,7 +133,6 @@ function appendPage(
     ...current,
     incomplete,
     photos: [...current.photos, ...(result.matchingMedia?.items ?? [])],
-    photoOffset: offset,
     photoTotal: result.matchingMedia?.total ?? 0,
   };
 }
@@ -138,7 +142,7 @@ function nextPage(data: SearchData, target: PageRequest["target"]): PageRequest 
   return {
     target,
     page: target === "gallery" ? data.galleryPage + 1 : 1,
-    offset: target === "photo" ? data.photos.length : data.photoOffset,
+    offset: target === "photo" ? data.photos.length : undefined,
   };
 }
 
@@ -183,6 +187,7 @@ async function loadMoreResults({
       page: page.page,
       signal: controller.signal,
       mediaOffset: page.offset,
+      resultCategory: target,
     });
     applyPage(controller.signal, setData, result, page);
   } catch {
@@ -206,7 +211,7 @@ function useSemanticSearch(filters: SearchFilters, language: Language) {
     setBusy(true);
     void requestResults(
       { query, ownerId, kind, visibility, mediaTypes, location },
-      { language, page: 1, signal: controller.signal },
+      { language, page: 1, signal: controller.signal, resultCategory: "both" },
     )
       .then((result) => {
         if (!controller.signal.aborted) setData(firstPage(result));
@@ -293,7 +298,7 @@ export function SemanticSearchResults(props: SearchProps): ReactElement {
       <SemanticStatus
         busy={busy}
         error={error}
-        incomplete={data.incomplete}
+        incomplete={data.incomplete.gallery || data.incomplete.photo}
         empty={!shown.length && !shownPhotos.length}
       />
       <Box display="grid" gridTemplateColumns="repeat(auto-fill, minmax(230px, 1fr))" gap={2}>

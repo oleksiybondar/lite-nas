@@ -100,6 +100,19 @@ func TestListEventsPageReturnsTotalCountIndependentOfPageSize(t *testing.T) {
 	}
 }
 
+// TestCountOnlyListSkipsItems verifies that the total is returned without the matching page.
+func TestCountOnlyListSkipsItems(t *testing.T) {
+	rig := newRunningCoreRig(t)
+	mustCreateEvent(t, rig, "system")
+	page, err := rig.core.ListEventsPage(dto.ListEventsInput{Page: 1, PageSize: 1, CountOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalCount != 1 || len(page.Items) != 0 {
+		t.Fatalf("count-only page = %+v, want total 1 with no items", page)
+	}
+}
+
 func TestGetEventReturnsCreatedEventByEventID(t *testing.T) {
 	t.Parallel()
 

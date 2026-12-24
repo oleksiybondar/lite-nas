@@ -35,7 +35,7 @@ func (m *scanManager) processedSourceMetadata(ctx context.Context, grant, path s
 	if result.Path != path {
 		return sourceMetadata{}, errors.New("media processor returned a different source")
 	}
-	return validateSourceMetadata(result)
+	return result, nil
 }
 
 // uploadedSourceMetadata grants one uploaded path to the processor for this request.

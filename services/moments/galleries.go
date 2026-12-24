@@ -73,11 +73,18 @@ type galleryOutput struct{ Body galleryBody }
 // galleriesOutput contains a deterministic, paginated accessible list.
 type galleriesOutput struct {
 	Body struct {
-		Items              []galleryBody     `json:"items"`
-		Metadata           galleryPagination `json:"metadata"`
-		MatchingMedia      mediaMatchPage    `json:"matchingMedia"`
-		SemanticIncomplete bool              `json:"semanticIncomplete,omitempty"`
+		Items                        []galleryBody                 `json:"items"`
+		Metadata                     galleryPagination             `json:"metadata"`
+		MatchingMedia                mediaMatchPage                `json:"matchingMedia"`
+		SemanticIncomplete           bool                          `json:"semanticIncomplete,omitempty"`
+		SemanticIncompleteByCategory *semanticIncompleteByCategory `json:"semanticIncompleteByCategory,omitempty"`
 	}
+}
+
+// semanticIncompleteByCategory identifies which semantic result sets have missing vectors.
+type semanticIncompleteByCategory struct {
+	Gallery bool `json:"gallery"`
+	Photo   bool `json:"photo"`
 }
 
 // galleryPagination follows the page and size metadata used by LiteNAS lists.
@@ -121,6 +128,7 @@ type listGalleryInput struct {
 	SearchMode         string `query:"searchMode" enum:"literal,semantic"`
 	SearchThreshold    string `query:"searchThreshold" maxLength:"24"`
 	IncludeLiteral     bool   `query:"includeLiteral"`
+	ResultCategory     string `query:"resultCategory" enum:"both,gallery,photo"`
 	semanticIncomplete bool
 	DisableE5Vectors   bool     `query:"disableE5Vectors"`
 	Type               []string `query:"type,explode"`
@@ -439,6 +447,9 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	if input.SearchMode != "" && input.Q == "" {
 		return nil, huma.Error422UnprocessableEntity("search mode requires search text")
 	}
+	if input.ResultCategory != "" && input.SearchMode != "semantic" {
+		return nil, huma.Error422UnprocessableEntity("result category requires semantic mode")
+	}
 	if input.SearchMode == "semantic" && input.DisableE5Vectors {
 		return nil, huma.Error422UnprocessableEntity("semantic search is disabled")
 	}
@@ -502,6 +513,17 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 	if size == 0 {
 		size = 50
 	}
+	output := &galleriesOutput{}
+	output.Body.Items = []galleryBody{}
+	output.Body.Metadata.Page, output.Body.Metadata.Size = page, size
+	var queryVector []float32
+	if input.ResultCategory == "photo" {
+		if err := c.searchMedia(ctx, user, input, &output.Body.MatchingMedia, &queryVector); err != nil {
+			return nil, err
+		}
+		output.Body.SemanticIncomplete = input.semanticIncomplete
+		return output, nil
+	}
 	offset := (page - 1) * size
 	where := ` FROM galleries g WHERE ` + readableGalleryPredicate
 	args := []any{user, user}
@@ -556,14 +578,12 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 		}
 		where += `)`
 	}
-	output := &galleriesOutput{}
-	output.Body.Items = []galleryBody{}
-	output.Body.Metadata.Page, output.Body.Metadata.Size = page, size
-	if err := c.store.db.QueryRowContext(ctx, `SELECT count(*)`+where, args...).Scan(&output.Body.Metadata.TotalCount); err != nil {
-		return nil, huma.Error500InternalServerError("gallery list failed")
+	if input.SearchMode != "semantic" {
+		if err := c.store.db.QueryRowContext(ctx, `SELECT count(*)`+where, args...).Scan(&output.Body.Metadata.TotalCount); err != nil {
+			return nil, huma.Error500InternalServerError("gallery list failed")
+		}
 	}
 	order := ` ORDER BY CASE g.type WHEN 'COLLECTION' THEN 0 ELSE 1 END,g.created_at DESC,g.id DESC`
-	var queryVector []float32
 	if input.Q != "" && !input.DisableE5Vectors && (input.SearchMode == "semantic" || (input.SearchMode == "" && (wantsSemanticSearch(input.Q) || output.Body.Metadata.TotalCount == 0))) {
 		if ids, err := c.semanticGalleryIDs(ctx, user, input, &queryVector); err == nil {
 			if input.SearchMode == "semantic" && !input.IncludeLiteral {
@@ -647,9 +667,21 @@ func (c galleryController) list(ctx context.Context, input *listGalleryInput) (*
 			return nil, huma.Error500InternalServerError("gallery translation lookup failed")
 		}
 	}
-	if err := c.searchMedia(ctx, user, input, &output.Body.MatchingMedia, &queryVector); err != nil {
-		return nil, err
+	galleryIncomplete := input.semanticIncomplete
+	input.semanticIncomplete = false
+	if input.ResultCategory == "gallery" {
+		output.Body.MatchingMedia = newMediaMatchPage(input)
+	} else {
+		if err := c.searchMedia(ctx, user, input, &output.Body.MatchingMedia, &queryVector); err != nil {
+			return nil, err
+		}
 	}
+	if input.ResultCategory == "both" {
+		output.Body.SemanticIncompleteByCategory = &semanticIncompleteByCategory{
+			Gallery: galleryIncomplete, Photo: input.semanticIncomplete,
+		}
+	}
+	input.semanticIncomplete = galleryIncomplete || input.semanticIncomplete
 	output.Body.SemanticIncomplete = input.semanticIncomplete
 	return output, nil
 }

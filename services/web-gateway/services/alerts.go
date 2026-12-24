@@ -30,6 +30,7 @@ type AlertListInput struct {
 	AccessToken string
 	Page        int
 	Size        int
+	CountOnly   bool
 	Filters     []loggingmanagerdto.Filter
 }
 
@@ -169,6 +170,7 @@ func (s alertsService) requestList(ctx context.Context, subject string, input Al
 		AccessToken: input.AccessToken,
 		Page:        input.Page,
 		PageSize:    input.Size,
+		CountOnly:   input.CountOnly,
 		Filters:     input.Filters,
 	}
 	if err := s.client.Request(ctx, subject, request, &response); err != nil {

@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -114,7 +115,7 @@ func (c *client) Request(
 		return err
 	}
 
-	reply, err := c.requestReply(subject, request, timeout)
+	reply, err := c.requestReply(ctx, subject, request, timeout)
 	if err != nil {
 		return err
 	}
@@ -151,7 +152,25 @@ func (c *client) resolveTimeout(ctx context.Context) (time.Duration, error) {
 	return timeout, nil
 }
 
+// decodeRPCError recognizes marked and legacy error envelopes before decoding a typed reply.
 func (c *client) decodeRPCError(data []byte) error {
+	switch c.codec.(type) {
+	case JSONCodec, *JSONCodec:
+		// If the exact key is absent and no key can use JSON escapes, only the
+		// typed decoder needs to parse the reply.
+		if !bytes.Contains(data, []byte(`"error"`)) && bytes.IndexByte(data, '\\') < 0 {
+			return nil
+		}
+		// Skip large success fields without copying them into RawMessages. The
+		// full check below still decides exact field names and legacy envelopes.
+		var probe struct {
+			Error json.RawMessage `json:"error"`
+		}
+		if err := c.codec.Unmarshal(data, &probe); err != nil || len(probe.Error) == 0 {
+			return nil
+		}
+	}
+
 	var envelope map[string]json.RawMessage
 	if err := c.codec.Unmarshal(data, &envelope); err != nil {
 		return nil
@@ -177,13 +196,19 @@ func (c *client) decodeRPCError(data []byte) error {
 	return fmt.Errorf("%w: %s", ErrHandlerFailed, message)
 }
 
-func (c *client) requestReply(subject string, request any, timeout time.Duration) (*nats.Msg, error) {
+// requestReply sends the encoded request under the caller deadline or the configured default.
+func (c *client) requestReply(ctx context.Context, subject string, request any, timeout time.Duration) (*nats.Msg, error) {
 	requestPayload, err := c.codec.Marshal(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrEncodeFailed, err)
 	}
 
-	return c.connection.request(subject, requestPayload, timeout)
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	return c.connection.request(ctx, subject, requestPayload)
 }
 
 func (c *client) decodeRPCReply(data []byte, response any) error {

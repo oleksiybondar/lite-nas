@@ -37,43 +37,67 @@ func NewStaticController(files StaticFiles, logger sharedlogger.Logger) StaticCo
 
 // ServeIndex serves the packaged HTML entrypoint for the browser UI.
 func (c StaticController) ServeIndex(writer http.ResponseWriter, request *http.Request) {
-	c.serveFile(writer, c.files.IndexHTML, "index resource", "text/html; charset=utf-8")
+	c.serveFile(writer, request, c.files.IndexHTML, "index resource", "text/html; charset=utf-8")
 }
 
 // ServeIndexCSS serves the packaged stylesheet for the browser UI.
 func (c StaticController) ServeIndexCSS(writer http.ResponseWriter, request *http.Request) {
-	c.serveFile(writer, c.files.IndexCSS, "index stylesheet", "text/css; charset=utf-8")
+	c.serveFile(writer, request, c.files.IndexCSS, "index stylesheet", "text/css; charset=utf-8")
 }
 
 // ServeIndexJS serves the packaged JavaScript bundle for the browser UI.
 func (c StaticController) ServeIndexJS(writer http.ResponseWriter, request *http.Request) {
-	c.serveFile(writer, c.files.IndexJS, "index script", "application/javascript; charset=utf-8")
+	c.serveFile(writer, request, c.files.IndexJS, "index script", "application/javascript; charset=utf-8")
 }
 
 // ServeFavicon serves the packaged favicon for the browser UI.
 func (c StaticController) ServeFavicon(writer http.ResponseWriter, request *http.Request) {
-	c.serveFile(writer, c.files.Favicon, "favicon", "image/x-icon")
+	c.serveFile(writer, request, c.files.Favicon, "favicon", "image/x-icon")
 }
 
 func (c StaticController) serveFile(
 	writer http.ResponseWriter,
+	request *http.Request,
 	reader fileio.Reader,
 	resourceName string,
 	contentType string,
 ) {
-	data, err := reader.Read()
-	if err != nil {
-		c.logger.Error("failed to load static resource", "resource", resourceName, "error", err.Error())
-
-		if errors.Is(err, os.ErrNotExist) {
-			http.Error(writer, resourceName+" not found", http.StatusNotFound)
+	if opener, ok := reader.(interface{ Open() (*os.File, error) }); ok {
+		file, err := opener.Open()
+		if err != nil {
+			c.serveFileError(writer, resourceName, err)
 			return
 		}
-
-		http.Error(writer, "failed to load "+resourceName, http.StatusInternalServerError)
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			c.serveFileError(writer, resourceName, err)
+			return
+		}
+		if !info.Mode().IsRegular() {
+			c.serveFileError(writer, resourceName, errors.New("static resource is not a regular file"))
+			return
+		}
+		writer.Header().Set("Content-Type", contentType)
+		http.ServeContent(writer, request, info.Name(), info.ModTime(), file)
 		return
 	}
 
+	data, err := reader.Read()
+	if err != nil {
+		c.serveFileError(writer, resourceName, err)
+		return
+	}
 	writer.Header().Set("Content-Type", contentType)
 	_, _ = writer.Write(data)
+}
+
+// serveFileError retains the static routes' missing-file and read-error responses.
+func (c StaticController) serveFileError(writer http.ResponseWriter, resourceName string, err error) {
+	c.logger.Error("failed to load static resource", "resource", resourceName, "error", err.Error())
+	if errors.Is(err, os.ErrNotExist) {
+		http.Error(writer, resourceName+" not found", http.StatusNotFound)
+		return
+	}
+	http.Error(writer, "failed to load "+resourceName, http.StatusInternalServerError)
 }

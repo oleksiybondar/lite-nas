@@ -304,6 +304,7 @@ export const galleryListSchema = z.object({
     })
     .optional(),
   semanticIncomplete: z.boolean().optional(),
+  semanticIncompleteByCategory: z.object({ gallery: z.boolean(), photo: z.boolean() }).optional(),
 });
 
 /** Media types accepted by the paged gallery search API. */
