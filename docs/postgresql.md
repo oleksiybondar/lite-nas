@@ -44,9 +44,9 @@ selected LiteNAS performance profile.
 
 | Profile | Container RAM | Slice `MemoryHigh` | Slice `MemoryMax` |
 | --- | ---: | ---: | ---: |
-| `4gb` | 128 MiB | 128 MiB | 129 MiB |
-| `8gb` | 256 MiB | 256 MiB | 257 MiB |
-| `16gb` | 512 MiB | 512 MiB | 513 MiB |
+| `4gb` | 64 MiB | 64 MiB | 65 MiB |
+| `8gb` | 128 MiB | 128 MiB | 129 MiB |
+| `16gb` | 256 MiB | 256 MiB | 257 MiB |
 
 Docker's combined RAM and swap limit equals its RAM cap in every profile.
 Systemd also disables swap for the slice and the service launcher, which

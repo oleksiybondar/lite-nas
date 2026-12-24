@@ -3,6 +3,6 @@ Description=LiteNAS PostgreSQL container resource controls
 
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=512M
-MemoryMax=513M
+MemoryHigh=256M
+MemoryMax=257M
 MemorySwapMax=0
