@@ -48,8 +48,8 @@ ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh cloudf
     --read-only \
     --cgroup-parent=cloudflared.slice \
     --memory-reservation=32m \
-    --memory=288m \
-    --memory-swap=360m \
+    --memory=384m \
+    --memory-swap=456m \
     --cap-drop=ALL \
     --security-opt=no-new-privileges=true \
     --security-opt=apparmor=cloudflared-docker \
