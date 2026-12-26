@@ -21,7 +21,7 @@ ExecStart=/usr/bin/docker run \
     --label org.lite-nas.origin=lite-nas \
     --log-driver=none \
     --network lite-nas-security \
-    --uts=host \
+    --hostname=%H \
     --userns host \
     --read-only \
     --cap-drop=ALL \
@@ -47,6 +47,7 @@ ExecStart=/usr/bin/docker run \
     --volume /var/lib/dpkg:/var/lib/dpkg:ro \
     --volume /var/lib/aide:/var/lib/aide:rw \
     --volume /:/mnt/host:ro,rslave \
+    --mount type=bind,src=/var/lib/docker,dst=/mnt/host/var/lib/docker,readonly,bind-recursive=disabled \
     --volume /var/log/lite-nas/lite-nas-integrity.log:/var/log/lite-nas-integrity.log:rw \
     --tmpfs /tmp:rw,noexec,nosuid,size=64m \
     --tmpfs /run/sudo:rw,noexec,nosuid,size=1m,mode=0700 \

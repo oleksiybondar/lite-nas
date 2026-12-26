@@ -33,7 +33,9 @@ container writable layers are excluded. Image loads and builds refresh that
 rule list, while acceptance of a changed AIDE baseline remains an operator
 decision. This protects stored image bytes. It does not verify which image tag
 a unit starts or independently hash containerd's unpacked snapshots; those
-require a separate runtime image identity and filesystem check.
+require a separate runtime image identity and filesystem check. The Integrity
+container binds the Docker data directory read-only without its nested mounts
+so Docker mount churn stays outside the AIDE view.
 Do not combine Docker's `bind-recursive=readonly` option with
 `bind-propagation=rslave`; Docker rejects that combination. RBAC, Stream
 Service, Disk Metrics, and Sensor Monitor need newly mounted host filesystems

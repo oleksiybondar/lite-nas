@@ -89,7 +89,11 @@ func (m *Manager) Login(ctx context.Context) error {
 	defer m.lifecycleMu.Unlock()
 
 	var response authcontract.ServiceTokenLoginResponse
-	if err := m.client.Request(ctx, authcontract.ServiceTokenLoginRPCSubject, authcontract.ServiceTokenLoginRequest{
+	subject := authcontract.ServiceTokenLoginRPCSubject
+	if m.options.Service == authcontract.IntegrityServiceLogin {
+		subject = authcontract.IntegrityServiceLoginRPCSubject
+	}
+	if err := m.client.Request(ctx, subject, authcontract.ServiceTokenLoginRequest{
 		Service: m.options.Service,
 	}, &response); err != nil {
 		return err
@@ -114,7 +118,11 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 
 	var response authcontract.ServiceTokenRefreshResponse
-	if err := m.client.Request(ctx, authcontract.ServiceTokenRefreshRPCSubject, authcontract.ServiceTokenRefreshRequest{
+	subject := authcontract.ServiceTokenRefreshRPCSubject
+	if m.options.Service == authcontract.IntegrityServiceLogin {
+		subject = authcontract.IntegrityServiceRefreshRPCSubject
+	}
+	if err := m.client.Request(ctx, subject, authcontract.ServiceTokenRefreshRequest{
 		Service:      m.options.Service,
 		RefreshToken: refreshToken,
 	}, &response); err != nil {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
@@ -19,6 +20,7 @@ import (
 	sharedcontracts "lite-nas/shared/contracts"
 	authcontract "lite-nas/shared/contracts/auth"
 	rbaccontract "lite-nas/shared/contracts/rbac"
+	securitycontract "lite-nas/shared/contracts/securityloggingmanager"
 	"lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/pamauth"
@@ -319,7 +321,17 @@ func registerServiceRPCHandlers(server messaging.Server, runtimeDeps authRuntime
 	}); err != nil {
 		return err
 	}
+	if err := server.RegisterRPC(authcontract.IntegrityServiceLoginRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		return handleServiceTokenLoginRPC(runtimeDeps, envelope)
+	}); err != nil {
+		return err
+	}
 	if err := server.RegisterRPC(authcontract.ServiceTokenRefreshRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
+		return handleServiceTokenRefreshRPC(runtimeDeps, envelope)
+	}); err != nil {
+		return err
+	}
+	if err := server.RegisterRPC(authcontract.IntegrityServiceRefreshRPCSubject, func(_ context.Context, envelope messaging.Envelope) (any, error) {
 		return handleServiceTokenRefreshRPC(runtimeDeps, envelope)
 	}); err != nil {
 		return err
@@ -401,12 +413,15 @@ func handleLoginRPCWithContext(ctx context.Context, runtimeDeps authRuntime, env
 // issueLoginSession mints the token pair after PAM returns an authenticated result.
 func issueLoginSession(runtimeDeps authRuntime, request authcontract.LoginRequest, result pamauth.Result) authcontract.LoginResponse {
 	login := resolvedLogin(result.Username, request.Username)
-	subject, roles := resolvePrincipalRoles(runtimeDeps, login)
-	refreshToken, record, created := createRefreshToken(runtimeDeps, request, subject, login)
+	principal, err := resolveBrowserPrincipalRoles(runtimeDeps, login)
+	if err != nil {
+		return authcontract.LoginResponse{Status: authcontract.StatusServiceUnavailable}
+	}
+	refreshToken, record, created := createRefreshToken(runtimeDeps, request, principal.UID, login)
 	if !created {
 		return authcontract.LoginResponse{Status: authcontract.StatusDenied}
 	}
-	accessToken, issued := issueAccessToken(runtimeDeps, subject, login, roles, record.SessionID, request.Source)
+	accessToken, issued := issueAccessToken(runtimeDeps, principal.UID, login, principal.Groups, record.SessionID, request.Source)
 	if !issued {
 		_ = runtimeDeps.RefreshStore.Revoke(refreshToken)
 		return authcontract.LoginResponse{Status: authcontract.StatusDenied}
@@ -460,31 +475,53 @@ func issueAccessToken(runtimeDeps authRuntime, subject string, login string, rol
 	return accessToken, true
 }
 
+// resolvePrincipalRoles retains the fallback for internal service identities.
 func resolvePrincipalRoles(runtimeDeps authRuntime, username string) (string, []string) {
-	if runtimeDeps.Client == nil {
+	response, err := requestPrincipalRoles(runtimeDeps, username)
+	if err != nil {
 		return username, nil
+	}
+	if response.UID == "" {
+		return username, response.Groups
+	}
+	return response.UID, response.Groups
+}
+
+// resolveBrowserPrincipalRoles retries once before reporting a dependency failure.
+func resolveBrowserPrincipalRoles(runtimeDeps authRuntime, username string) (rbaccontract.GetSubjectRolesResponse, error) {
+	var err error
+	for attempt := 1; attempt <= 2; attempt++ {
+		var response rbaccontract.GetSubjectRolesResponse
+		response, err = requestPrincipalRoles(runtimeDeps, username)
+		if err == nil {
+			if response.UID != "" {
+				return response, nil
+			}
+			err = errors.New("RBAC returned no identity")
+		}
+		if runtimeDeps.Log != nil {
+			runtimeDeps.Log.Warn("browser session role lookup failed", "attempt", attempt, "error", err)
+		}
+	}
+	return rbaccontract.GetSubjectRolesResponse{}, errors.New("browser session role lookup unavailable")
+}
+
+func requestPrincipalRoles(runtimeDeps authRuntime, username string) (rbaccontract.GetSubjectRolesResponse, error) {
+	if runtimeDeps.Client == nil {
+		return rbaccontract.GetSubjectRolesResponse{}, errors.New("RBAC client unavailable")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), rbacLookupTimeout)
 	defer cancel()
 
-	response := rbaccontract.GetSubjectRolesResponse{}
+	var response rbaccontract.GetSubjectRolesResponse
 	err := runtimeDeps.Client.Request(
 		ctx,
 		rbaccontract.GetSubjectRolesRPCSubject,
 		rbaccontract.GetSubjectRolesRequest{Username: username},
 		&response,
 	)
-	if err != nil {
-		return username, nil
-	}
-
-	subject := response.UID
-	if subject == "" {
-		subject = username
-	}
-
-	return subject, response.Groups
+	return response, err
 }
 
 func createRefreshToken(runtimeDeps authRuntime, request authcontract.LoginRequest, subject string, username string) (string, sessions.RefreshRecord, bool) {
@@ -516,14 +553,25 @@ func handleRefreshRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (aut
 		}
 	}
 
-	refreshToken, record, rotated := rotateRefreshToken(runtimeDeps, request)
-	if !rotated {
+	requestContext := refreshContext(request.ClientIP, request.UserAgent)
+	record, err := runtimeDeps.RefreshStore.Lookup(request.RefreshToken, requestContext)
+	if err != nil {
 		return authcontract.RefreshResponse{}, nil
 	}
 
-	subject, roles := resolvePrincipalRoles(runtimeDeps, record.Login)
-	accessToken, issued := issueAccessToken(runtimeDeps, subject, record.Login, roles, record.SessionID, record.Source)
+	principal, err := resolveBrowserPrincipalRoles(runtimeDeps, record.Login)
+	if err != nil {
+		return authcontract.RefreshResponse{}, err
+	}
+	accessToken, issued := issueAccessToken(runtimeDeps, principal.UID, record.Login, principal.Groups, record.SessionID, record.Source)
 	if !issued {
+		return authcontract.RefreshResponse{}, nil
+	}
+
+	// Revalidate when rotating so concurrent refreshes and revocations win
+	// before this access token can be returned.
+	refreshToken, _, err := runtimeDeps.RefreshStore.Rotate(request.RefreshToken, requestContext)
+	if err != nil {
 		return authcontract.RefreshResponse{}, nil
 	}
 
@@ -531,18 +579,6 @@ func handleRefreshRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (aut
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken.Value,
 	}, nil
-}
-
-func rotateRefreshToken(
-	runtimeDeps authRuntime,
-	request authcontract.RefreshRequest,
-) (sessions.RefreshToken, sessions.RefreshRecord, bool) {
-	refreshToken, record, err := runtimeDeps.RefreshStore.Rotate(request.RefreshToken, refreshContext(request.ClientIP, request.UserAgent))
-	if err != nil {
-		return sessions.RefreshToken{}, sessions.RefreshRecord{}, false
-	}
-
-	return refreshToken, record, true
 }
 
 func handleLogoutRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (authcontract.LogoutResponse, error) {
@@ -636,7 +672,8 @@ func handleListSessionsRPC(runtimeDeps authRuntime, envelope messaging.Envelope)
 // handleServiceTokenLoginRPC mints a new service token pair for one service.
 func handleServiceTokenLoginRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (authcontract.ServiceTokenLoginResponse, error) {
 	var request authcontract.ServiceTokenLoginRequest
-	if !decodeRPCRequest(envelope, &request, runtimeDeps.Validator) {
+	if !decodeRPCRequest(envelope, &request, runtimeDeps.Validator) ||
+		(request.Service == authcontract.IntegrityServiceLogin) != (envelope.Subject == authcontract.IntegrityServiceLoginRPCSubject) {
 		return authcontract.ServiceTokenLoginResponse{}, nil
 	}
 
@@ -655,7 +692,8 @@ func handleServiceTokenLoginRPC(runtimeDeps authRuntime, envelope messaging.Enve
 // handleServiceTokenRefreshRPC rotates a service token pair from refresh token.
 func handleServiceTokenRefreshRPC(runtimeDeps authRuntime, envelope messaging.Envelope) (authcontract.ServiceTokenRefreshResponse, error) {
 	var request authcontract.ServiceTokenRefreshRequest
-	if !decodeRPCRequest(envelope, &request, runtimeDeps.Validator) {
+	if !decodeRPCRequest(envelope, &request, runtimeDeps.Validator) ||
+		(request.Service == authcontract.IntegrityServiceLogin) != (envelope.Subject == authcontract.IntegrityServiceRefreshRPCSubject) {
 		return authcontract.ServiceTokenRefreshResponse{}, nil
 	}
 
@@ -671,15 +709,23 @@ func handleServiceTokenRefreshRPC(runtimeDeps authRuntime, envelope messaging.En
 	}, nil
 }
 
+// serviceTokenPrincipal gives Integrity a bounded alert capability independent
+// of host group lookup. The Integrity login and refresh subjects mint this identity.
+func serviceTokenPrincipal(runtimeDeps authRuntime, service string) authtoken.Principal {
+	if service == authcontract.IntegrityServiceLogin {
+		return authtoken.Principal{
+			Subject: service,
+			Login:   service,
+			Scopes:  []string{securitycontract.IntegrityAlertScope},
+		}
+	}
+	subject, roles := resolvePrincipalRoles(runtimeDeps, service)
+	return authtoken.Principal{Subject: subject, Login: service, Roles: roles}
+}
+
 // issueServiceToken creates and stores one active service token session.
 func issueServiceToken(runtimeDeps authRuntime, service string) (string, string, time.Time, bool) {
-	subject, roles := resolvePrincipalRoles(runtimeDeps, service)
-
-	accessToken, claims, err := runtimeDeps.Tokens.ServiceIssuer.Issue(authtoken.Principal{
-		Subject: subject,
-		Login:   service,
-		Roles:   roles,
-	})
+	accessToken, claims, err := runtimeDeps.Tokens.ServiceIssuer.Issue(serviceTokenPrincipal(runtimeDeps, service))
 	if err != nil {
 		return "", "", time.Time{}, false
 	}
@@ -692,13 +738,7 @@ func issueServiceToken(runtimeDeps authRuntime, service string) (string, string,
 
 // rotateServiceToken rotates a service token session when refresh token matches.
 func rotateServiceToken(runtimeDeps authRuntime, service string, refreshToken string) (string, string, time.Time, bool) {
-	subject, roles := resolvePrincipalRoles(runtimeDeps, service)
-
-	accessToken, claims, err := runtimeDeps.Tokens.ServiceIssuer.Issue(authtoken.Principal{
-		Subject: subject,
-		Login:   service,
-		Roles:   roles,
-	})
+	accessToken, claims, err := runtimeDeps.Tokens.ServiceIssuer.Issue(serviceTokenPrincipal(runtimeDeps, service))
 	if err != nil {
 		return "", "", time.Time{}, false
 	}

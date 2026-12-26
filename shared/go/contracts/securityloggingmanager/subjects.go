@@ -1,6 +1,9 @@
 package securityloggingmanager
 
 const (
+	// IntegrityAlertScope permits publishing and recovering Integrity-owned alerts.
+	IntegrityAlertScope = "security-alerts.integrity.write"
+
 	AlertSubject           = "security-alert"
 	AlertOccurrenceSubject = "security-alert-occurrence"
 

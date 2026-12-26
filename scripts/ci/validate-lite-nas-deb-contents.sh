@@ -891,9 +891,12 @@ assert_cmd "Integrity container profile can execute trusted AIDE config fragment
 assert_cmd "Integrity container profile permits standard utility directories under confinement" \
 	assert_file_contains "$packaged_config_root/apparmor.d/lite-nas-litenas-integrity-container" \
 	'/usr/lib/cargo/bin/coreutils/** ix'
-assert_cmd "Integrity unit shares the host UTS namespace for host configuration fragments" \
+assert_cmd "Integrity unit sets a resolvable host name for host configuration fragments" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
-	'--uts=host'
+	'--hostname=%H'
+assert_cmd "Integrity unit excludes live Docker submounts" \
+	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
+	'type=bind,src=/var/lib/docker,dst=/mnt/host/var/lib/docker,readonly,bind-recursive=disabled'
 assert_cmd "Integrity unit mounts the host machine ID read-only" \
 	assert_file_contains "$packaged_config_root/systemd/system/lite-nas-integrity.service" \
 	'--volume /etc/machine-id:/etc/machine-id:ro'

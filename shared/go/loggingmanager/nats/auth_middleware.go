@@ -35,6 +35,8 @@ type accessClaimsContextKey struct{}
 type AuthorizationPolicy struct {
 	RPCRolesBySubject          map[string][]string
 	SubscriptionRolesBySubject map[string][]string
+	// AuthorizeService evaluates explicitly scoped service operations on protected subjects.
+	AuthorizeService func(authtoken.AccessClaims, sharedmessaging.Envelope) bool
 }
 
 // NewAccessTokenValidationSubscriptionMiddleware validates the access token
@@ -86,7 +88,8 @@ func NewRoleAuthorizationSubscriptionMiddleware(
 	) error {
 		requiredRoles, protected := policy.SubscriptionRolesBySubject[envelope.Subject]
 		claims := claimsFromContext(ctx)
-		if protected && !roleauth.HasAnyRole(claims.Roles, requiredRoles) {
+		if protected && !roleauth.HasAnyRole(claims.Roles, requiredRoles) &&
+			(policy.AuthorizeService == nil || !policy.AuthorizeService(claims, envelope)) {
 			return insufficientRoleError(envelope.Subject, claims, requiredRoles)
 		}
 		return next(ctx, envelope)
@@ -105,7 +108,8 @@ func NewRoleAuthorizationRPCMiddleware(
 	) (any, error) {
 		requiredRoles, protected := policy.RPCRolesBySubject[envelope.Subject]
 		claims := claimsFromContext(ctx)
-		if protected && !roleauth.HasAnyRole(claims.Roles, requiredRoles) {
+		if protected && !roleauth.HasAnyRole(claims.Roles, requiredRoles) &&
+			(policy.AuthorizeService == nil || !policy.AuthorizeService(claims, envelope)) {
 			return nil, insufficientRoleError(envelope.Subject, claims, requiredRoles)
 		}
 		return next(ctx, envelope)

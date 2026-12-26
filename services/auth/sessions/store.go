@@ -92,6 +92,14 @@ func (s *Store) Create(input CreateInput) (RefreshToken, RefreshRecord, error) {
 	return RefreshToken{Value: tokenValue, ExpiresAt: record.ExpiresAt}, record, nil
 }
 
+// Lookup validates a refresh token and returns its current record without consuming it.
+func (s *Store) Lookup(token string, context RefreshContext) (RefreshRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.requireCurrentRecordLocked(token, context)
+}
+
 // Rotate consumes a valid refresh token and replaces it with a new opaque
 // token while preserving the original absolute expiry.
 func (s *Store) Rotate(token string, context RefreshContext) (RefreshToken, RefreshRecord, error) {
@@ -103,13 +111,12 @@ func (s *Store) Rotate(token string, context RefreshContext) (RefreshToken, Refr
 		return RefreshToken{}, RefreshRecord{}, err
 	}
 
-	delete(s.records, hashToken(token))
-
 	tokenValue, err := newRefreshToken()
 	if err != nil {
 		return RefreshToken{}, RefreshRecord{}, err
 	}
 
+	delete(s.records, hashToken(token))
 	record.TokenHash = hashToken(tokenValue)
 	record.ClientIP = context.ClientIP
 	s.records[record.TokenHash] = record

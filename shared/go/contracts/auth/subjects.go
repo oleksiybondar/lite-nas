@@ -12,6 +12,11 @@ const (
 	// ServiceTokenRefreshRPCSubject rotates a service-to-service token pair.
 	// #nosec G101 -- NATS subject name, not a credential.
 	ServiceTokenRefreshRPCSubject = "auth.rpc.service_token.refresh"
+	// IntegrityServiceLoginRPCSubject and IntegrityServiceRefreshRPCSubject are
+	// restricted to the Integrity NATS identity by the broker.
+	IntegrityServiceLoginRPCSubject   = "auth.rpc.integrity.login"
+	IntegrityServiceRefreshRPCSubject = "auth.rpc.integrity.refresh"
+	IntegrityServiceLogin             = "lite-nas-integrity"
 	// CaptionGrantIssueRPCSubject creates a job-bound File Service read grant.
 	CaptionGrantIssueRPCSubject = "auth.rpc.caption_grant.issue"
 	// CaptionGrantValidateRPCSubject checks a grant for one File Service path.

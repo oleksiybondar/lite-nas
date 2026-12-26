@@ -241,6 +241,16 @@ var RPCByService = map[string]map[string]RPCContract{
 			Request:  authcontract.ServiceTokenRefreshRequest{},
 			Response: authcontract.ServiceTokenRefreshResponse{},
 		},
+		"login_integrity_service": {
+			Subject:  authcontract.IntegrityServiceLoginRPCSubject,
+			Request:  authcontract.ServiceTokenLoginRequest{},
+			Response: authcontract.ServiceTokenLoginResponse{},
+		},
+		"refresh_integrity_service": {
+			Subject:  authcontract.IntegrityServiceRefreshRPCSubject,
+			Request:  authcontract.ServiceTokenRefreshRequest{},
+			Response: authcontract.ServiceTokenRefreshResponse{},
+		},
 		"issue_caption_grant": {
 			Subject:  authcontract.CaptionGrantIssueRPCSubject,
 			Request:  authcontract.CaptionGrantIssueRequest{},
