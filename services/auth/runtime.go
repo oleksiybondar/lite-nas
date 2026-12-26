@@ -412,7 +412,13 @@ func handleLoginRPCWithContext(ctx context.Context, runtimeDeps authRuntime, env
 
 // issueLoginSession mints the token pair after PAM returns an authenticated result.
 func issueLoginSession(runtimeDeps authRuntime, request authcontract.LoginRequest, result pamauth.Result) authcontract.LoginResponse {
-	login := resolvedLogin(result.Username, request.Username)
+	login := result.Username
+	if login == "" {
+		if runtimeDeps.Log != nil {
+			runtimeDeps.Log.Warn("PAM reported successful authentication without a username")
+		}
+		return authcontract.LoginResponse{Status: authcontract.StatusServiceUnavailable}
+	}
 	principal, err := resolveBrowserPrincipalRoles(runtimeDeps, login)
 	if err != nil {
 		return authcontract.LoginResponse{Status: authcontract.StatusServiceUnavailable}
@@ -431,13 +437,6 @@ func issueLoginSession(runtimeDeps authRuntime, request authcontract.LoginReques
 	response.AccessToken = accessToken
 	response.RefreshToken = refreshToken
 	return response
-}
-
-func resolvedLogin(authenticatedUsername string, requestUsername string) string {
-	if authenticatedUsername != "" {
-		return authenticatedUsername
-	}
-	return requestUsername
 }
 
 func authenticatePrincipal(runtimeDeps authRuntime, request authcontract.LoginRequest) (pamauth.Result, bool) {

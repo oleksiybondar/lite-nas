@@ -750,6 +750,19 @@ func TestLoginDoesNotIssueTokensWithoutResolvedIdentity(t *testing.T) {
 	}
 }
 
+func TestLoginRequiresUsernameFromPAM(t *testing.T) {
+	deps := authRuntimeFixture(t, pamauth.Result{Code: pamauth.OutcomeAuthenticated})
+	response, err := handleLoginRPC(deps, rpcEnvelope(t, authcontract.LoginRequest{
+		Username: "testuser", Password: "testpassword", UserAgent: "lite-nas-test",
+	}))
+	if err != nil || response.Status != authcontract.StatusServiceUnavailable {
+		t.Fatalf("login status = %q, error = %v, want service unavailable", response.Status, err)
+	}
+	if response.AccessToken != "" || response.RefreshToken != "" || deps.RefreshStore.Len() != 0 {
+		t.Fatal("login issued a session without a username from PAM")
+	}
+}
+
 type retryRoleClient struct {
 	runtimeClientStub
 	attempts int
