@@ -16,6 +16,8 @@ export type GraphNode = {
   kind: "host" | "router" | "machine" | "interface" | "internet";
   at: Point;
   detail?: string;
+  /** Docker inventory provenance, when this node represents an observed container. */
+  origin?: "lite-nas" | "third-party" | "unknown";
 };
 
 /** A connection with optional waypoints, interface addresses, and network identity. */
@@ -57,10 +59,10 @@ function makeLanes(ids: string[], workloads: Workload[]): Lane[] {
   let left = 32;
   return ids.map((id) => {
     const count = workloads.filter(
-      ({ endpoints }) => endpoints.length === 1 && endpoints[0].network === id,
+      ({ endpoints }) => endpoints.length < 2 && (endpoints[0]?.network ?? "") === id,
     ).length;
     const columns = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(count))));
-    const width = columns * columnWidth + 64;
+    const width = columns * columnWidth + 28;
     const lane = { id, columns, left, width };
     left += width;
     return lane;
@@ -69,12 +71,17 @@ function makeLanes(ids: string[], workloads: Workload[]): Lane[] {
 
 /** Builds one container node, retaining its original name and Docker state. */
 function machine(container: TopologyContainer, x: number, y: number): GraphNode {
+  let origin: GraphNode["origin"] = "unknown";
+  if (container.is_lite_nas !== undefined) {
+    origin = container.is_lite_nas ? "lite-nas" : "third-party";
+  }
   return {
     id: `container:${container.id}`,
     name: containerName(container),
     kind: "machine",
     at: [x, y],
     detail: container.state,
+    origin,
   };
 }
 
@@ -96,7 +103,7 @@ function placeLane(lane: Lane, workloads: Workload[], top: number, source?: Grap
   const links: GraphLink[] = [];
   const nodes = members.map(({ container, endpoints }, index) => {
     const column = index % lane.columns;
-    const x = lane.left + 130 + column * columnWidth;
+    const x = lane.left + (columnWidth + 28) / 2 + column * columnWidth;
     const y = top + Math.floor(index / lane.columns) * rowHeight;
     const node = machine(container, x, y);
     const branch = y - 33 - column * 7;
@@ -303,7 +310,7 @@ export function buildTopologyGraph(
   ids.splice(Math.ceil(ids.length / 2), 0, "docker-host");
   const detached = workloads.some(({ endpoints }) => !endpoints.length) ? [""] : [];
   const lanes = makeLanes([...ids, ...physical.map(({ from }) => from), ...detached], workloads);
-  const routerY = 180 + uplinks.length * 18;
+  const routerY = 148 + uplinks.length * 18;
   const roots = placeRoots(lanes, {
     segments: routers,
     ports,
@@ -312,13 +319,13 @@ export function buildTopologyGraph(
   });
   const byId = new Map(roots.map((node) => [node.id, node]));
   const shared = placeShared(workloads, byId, routerY + 160);
-  const top = routerY + 190 + shared.nodes.length * rowHeight;
+  const top = (shared.nodes.at(-1)?.at[1] ?? routerY) + 148;
   const placements = lanes.map((lane) => placeLane(lane, workloads, top, byId.get(lane.id)));
   const nodes = [...roots, ...shared.nodes, ...placements.flatMap((lane) => lane.nodes)];
   const last = lanes.at(-1);
   return {
     width: (last ? last.left + last.width : 0) + 32,
-    height: Math.max(routerY + 100, ...nodes.map(({ at }) => at[1] + 98)),
+    height: Math.max(routerY + 84, ...nodes.map(({ at }) => at[1] + 84)),
     nodes,
     links: assignNetworks(
       [

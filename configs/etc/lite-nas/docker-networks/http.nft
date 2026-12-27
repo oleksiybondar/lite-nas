@@ -2,6 +2,10 @@ destroy table bridge lite_nas_http
 destroy table inet lite_nas_web_ingress
 
 table bridge lite_nas_http {
+    set cloudflared_origins {
+        type ether_addr . ipv4_addr . inet_service
+    }
+
     chain forward {
         type filter hook forward priority filter;
         policy accept;
@@ -11,6 +15,8 @@ table bridge lite_nas_http {
         meta ibrname "br-cloudflared" ether daddr 02:4c:4e:54:00:02 ip saddr 172.30.78.3 ip daddr 172.30.78.2 tcp sport 80 ct state established counter accept
         meta ibrname "br-tailscale" ether saddr 02:4c:4e:54:00:03 ip saddr 100.64.0.0/10 ip daddr 172.30.77.3 tcp dport 443 ct state { new, established } counter accept
         meta ibrname "br-tailscale" ether daddr 02:4c:4e:54:00:03 ip saddr 172.30.77.3 ip daddr 100.64.0.0/10 tcp sport 443 ct state established counter accept
+        meta ibrname "br-cloudflared" meta obrname "br-cloudflared" ether saddr 02:4c:4e:54:00:04 ip saddr 172.30.78.3 ether daddr . ip daddr . tcp dport @cloudflared_origins ct direction original ct state { new, established } counter accept
+        meta ibrname "br-cloudflared" meta obrname "br-cloudflared" ether daddr 02:4c:4e:54:00:04 ip daddr 172.30.78.3 ether saddr . ip saddr . tcp sport @cloudflared_origins ct direction reply ct state established counter accept
         meta ibrname { "br-ln-host", "br-ln-mom-eg", "br-cloudflared", "br-tailscale" } counter drop
         meta ibrname "br-ln-http" ether type arp accept
         meta ibrname "br-ln-http" ether type ip ct direction reply ct state established accept
@@ -35,6 +41,10 @@ table bridge lite_nas_http {
 }
 
 table inet lite_nas_web_ingress {
+    set cloudflared_origins {
+        type ipv4_addr . inet_service
+    }
+
     chain input {
         type filter hook input priority -10;
         policy accept;
@@ -56,7 +66,7 @@ table inet lite_nas_web_ingress {
 
         # Default-bridge workloads may initiate egress. Host callers use dedicated bridges.
         oifname "docker0" ct state != { established, related } counter drop
-        oifname "br-cloudflared" ip daddr 172.30.78.3 counter drop
+        oifname "br-cloudflared" ip daddr != 172.30.78.2 counter drop
         oifname "br-tailscale" ip daddr 172.30.77.3 counter drop
         oifname "br-ln-host" ip daddr 172.30.82.2 tcp dport { 80, 443, 8443 } meta skuid "lite-nas-web-ingress" ct state { new, established } counter accept
         oifname "br-ln-host" counter drop
@@ -68,11 +78,24 @@ table inet lite_nas_web_ingress {
         type filter hook forward priority -10;
         policy accept;
 
+        # Apply the same-bridge policy even when the optional tunnel is stopped.
+        iifname "br-cloudflared" oifname "br-cloudflared" jump cloudflared_bridge
+        iifname "br-cloudflared" ip saddr != 172.30.78.2 counter drop
+        oifname "br-cloudflared" ip daddr != 172.30.78.2 counter drop
+
         # Block new routed and Docker-published connections into the default bridge.
         oifname "docker0" iifname != "docker0" ct state != { established, related } counter drop
 
         # TCP for Nginx arrives from the host relay, which uses the output hook.
         oifname { "br-ln-host", "br-ln-mom-eg" } counter drop
         iifname { "br-ln-host", "br-ln-mom-eg" } counter drop
+    }
+
+    chain cloudflared_bridge {
+        ip saddr 172.30.78.2 ip daddr 172.30.78.3 tcp dport 80 ct state { new, established } counter accept
+        ip saddr 172.30.78.3 ip daddr 172.30.78.2 tcp sport 80 ct state established counter accept
+        ip saddr 172.30.78.3 ip daddr . tcp dport @cloudflared_origins ct direction original ct state { new, established } counter accept
+        ip daddr 172.30.78.3 ip saddr . tcp sport @cloudflared_origins ct direction reply ct state established counter accept
+        counter drop
     }
 }

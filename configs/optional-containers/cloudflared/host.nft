@@ -58,12 +58,8 @@ table inet cloudflared_docker_host {
         iifname "br-cloudflared" ct state invalid counter drop
         oifname "br-cloudflared" ct state invalid counter drop
 
-        iifname "br-cloudflared" oifname "br-cloudflared" \
-            ip saddr 172.30.78.2 ip daddr 172.30.78.3 tcp dport 80 \
-            ct state { new, established } counter accept
-        iifname "br-cloudflared" oifname "br-cloudflared" \
-            ip saddr 172.30.78.3 ip daddr 172.30.78.2 tcp sport 80 \
-            ct state established counter accept
+        # The required HTTP network unit filters same-bridge traffic independently.
+        iifname "br-cloudflared" oifname "br-cloudflared" return
 
         iifname "br-cloudflared" ip saddr != 172.30.78.2 counter drop
 

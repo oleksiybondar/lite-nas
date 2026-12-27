@@ -1,11 +1,11 @@
 [Unit]
 Description=Cloudflared Docker Host Network Preparation
 
-Requires=docker.service
+Requires=docker.service lite-nas-http-network.service
 Wants=lite-nas-before-startup.service
 Requires=ufw.service
 
-After=docker.service
+After=docker.service lite-nas-http-network.service
 After=lite-nas-before-startup.service
 After=ufw.service
 After=network-online.target

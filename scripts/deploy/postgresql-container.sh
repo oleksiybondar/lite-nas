@@ -6,7 +6,12 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/containerized-go-service.sh"
 
 package_upgrade=0
+network_only=0
 case "${1:-}" in
+--network-only)
+	[[ $# == 1 ]] || exit 2
+	network_only=1
+	;;
 --package-upgrade)
 	[[ $# == 1 ]] || exit 2
 	package_upgrade=1
@@ -15,12 +20,11 @@ case "${1:-}" in
 	[[ $# == 0 ]] || exit 2
 	;;
 *)
-	log.error "Usage: postgresql-container.sh"
+	log.error "Usage: postgresql-container.sh [--network-only]"
 	exit 2
 	;;
 esac
 sudo.guard.requireRoot "$0"
-deploy.containerizedGoService.requireTools
 
 unit=postgresql-docker.service
 container=postgresql18
@@ -28,12 +32,38 @@ bundle="$LITE_NAS_REPO_ROOT/configs/optional-containers"
 installed_bundle=/usr/libexec/lite-nas/configs/optional-containers
 env_file=/etc/lite-nas/postgresql-container.env
 archive="$LITE_NAS_REPO_ROOT/postgresql-image.tar"
+network_unit=lite-nas-postgresql-network.service
+
+# Install or refresh the bridge independently of the PostgreSQL image and cluster.
+install_network() {
+	if [[ "$bundle" != "$installed_bundle" ]]; then
+		deploy.installExecutable "$bundle/postgresql/network.sh" "$installed_bundle/postgresql/network.sh"
+		install -D -m 0644 "$bundle/postgresql/clients.nft" "$installed_bundle/postgresql/clients.nft"
+	fi
+	install -D -m 0644 "$bundle/postgresql/systemd/$network_unit" "/etc/systemd/system/$network_unit"
+	systemctl --no-pager daemon-reload
+	if systemctl --no-pager is-active --quiet "$network_unit"; then
+		systemctl --no-pager reload "$network_unit"
+	fi
+}
+
+if ((network_only)); then
+	install_network
+	systemctl --no-pager enable --now "$network_unit"
+	exit 0
+fi
 if ((package_upgrade)); then
 	[[ "$bundle" == "$installed_bundle" && -f "$archive" ]] || exit 1
-	# Avoid adopting a standalone deployment or activating an optional service.
-	[[ -f "$env_file" && -f "/etc/systemd/system/$unit" ]] || exit 0
+	if [[ ! -f "$env_file" || ! -f "/etc/systemd/system/$unit" ]]; then
+		# Refresh a separately installed bridge without adopting its PostgreSQL service.
+		if [[ -f "/etc/systemd/system/$network_unit" ]]; then
+			install_network
+		fi
+		exit 0
+	fi
 fi
 
+deploy.containerizedGoService.requireTools
 docker info >/dev/null
 if ((!package_upgrade)) && { systemctl is-active --quiet "$unit" || docker container inspect "$container" >/dev/null 2>&1; }; then
 	log.error "Stop the existing $unit and remove any stopped $container container before installing."
@@ -93,9 +123,11 @@ slice=system-lite_nas_postgresql.slice
 install -D -m 0644 "$bundle/postgresql/systemd/$slice" "/etc/systemd/system/$slice"
 install -D -m 0644 "$bundle/postgresql/systemd/$unit" "/etc/systemd/system/$unit"
 deploy.containerizedGoService.installEnvironment postgres postgres "$env_file" POSTGRES "$image"
-systemctl daemon-reload
+# Create the bridge before PostgreSQL can start or rebind during an upgrade.
+install_network
+systemctl --no-pager enable --now "$network_unit"
 if ((package_upgrade)); then
-	systemctl try-restart "$unit"
+	systemctl --no-pager try-restart "$unit"
 else
 	printf 'Installed %s. Start it with systemctl enable --now %s after verifying the migration.\n' "$unit" "$unit"
 fi

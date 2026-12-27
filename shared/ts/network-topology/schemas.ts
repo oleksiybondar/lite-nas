@@ -13,6 +13,7 @@ export const topologyContainerSchema = z.object({
   id: z.string().min(1),
   names: z.array(z.string()),
   state: z.string().optional(),
+  is_lite_nas: z.boolean().optional(),
   network_mode: z.string().optional(),
   networks: z.array(topologyAttachmentSchema).optional(),
 });

@@ -72,7 +72,8 @@ runs outside the container slice.
    active unit or an existing container. It uses the host's `postgres`
    account at 999:999 or creates it if those IDs are free. Resolve any
    existing account or group collision before running it. The installer
-   leaves the data and configuration datasets in place.
+   leaves the data and configuration datasets in place and automatically
+   creates and enables the private PostgreSQL bridge.
 4. Run `sudo systemctl enable --now postgresql-docker.service`. Check
    `journalctl -u postgresql-docker.service -b` and connect from an
    authorized client. Verify `SHOW data_directory`, `SHOW config_file`,
@@ -81,31 +82,87 @@ runs outside the container slice.
 
 ## Private Docker clients
 
-Keep PostgreSQL on the host network so existing clients can continue to
-use a host address. Use a dedicated Docker network for the containers that
-need database access. Keep the Cloudflare and Tailscale bridges separate
-from that network.
+The `lite-nas-postgresql` network gives independently managed Docker
+clients a path to the host PostgreSQL listener at **`172.30.85.1:5432`**. Its
+internal bridge, `br-ln-pg`, uses `172.30.85.0/28` with inter-container
+communication disabled. The host firewall allows only database connections from
+that bridge to its gateway. PostgreSQL authentication and database privileges
+still apply. [Docker internal network behavior](https://docs.docker.com/reference/cli/docker/network/create/#internal)
 
-1. Inspect the client container's network attachments with
-   `docker inspect --format '{{json .NetworkSettings.Networks}}' CONTAINER`.
-   Inspect the selected network's subnet and gateway with
-   `docker network inspect --format '{{json .IPAM.Config}}' NETWORK`.
-   If the app needs a new network, pick a subnet that does not overlap the
-   LAN or existing Docker networks and create it with
-   `docker network create --driver bridge --subnet SUBNET NETWORK`.
-   Add only the database clients to it through their Compose or container
-   configuration.
-2. Select a host address reachable from the client network. Make sure
-   `listen_addresses` includes it, while preserving any addresses used by
-   existing clients. Point the application at that address or a hostname
-   that resolves to it from the container.
-3. Allow the client subnet in `pg_hba.conf` for the required databases and
-   roles using the cluster's authentication policy. Scope the host firewall
-   allowance to the client bridge, source subnet, destination address, and
-   PostgreSQL port.
-4. Verify an authenticated connection from the actual application container.
-   Check its application user and database. Verify that only authorized
-   networks can reach the listener before treating the path as ready.
+1. Check that `172.30.85.0/28` does not overlap a LAN, VPN or Docker network.
+   LiteNAS creates this bridge automatically when PostgreSQL is installed or
+   upgraded through LiteNAS. For an independently managed PostgreSQL service,
+   enable only the bridge using this checkout's script or the packaged script
+   under `/usr/libexec/lite-nas`.
+
+   ```bash
+   sudo scripts/deploy/postgresql-container.sh --network-only
+   ```
+
+2. Check the effective `config_file`, `hba_file`, `listen_addresses` and `port`
+   on the running PostgreSQL server. Back up the files. Set
+   `listen_addresses = 'localhost,172.30.85.1'` for a deployment that only needs
+   localhost and the private bridge. Retain any listener addresses still used
+   by separately authorized clients during cutover. A listener change requires
+   a PostgreSQL restart. [PostgreSQL listener settings](https://www.postgresql.org/docs/18/runtime-config-connection.html)
+
+3. Keep the existing localhost HBA rules. Add a rule for each required database
+   and role from `172.30.85.0/28` at the correct first-match position. For
+   example, where the installation already uses TLS and SCRAM:
+
+   ```text
+   hostssl app_database app_role 172.30.85.0/28 scram-sha-256
+   ```
+
+   Use the deployment's existing TLS and authentication policy.
+   [PostgreSQL HBA matching](https://www.postgresql.org/docs/18/auth-pg-hba-conf.html)
+
+4. Restart the existing unit with
+   `sudo systemctl --no-pager restart postgresql-docker.service`.
+   Attach each authorized client to `lite-nas-postgresql` in its persistent
+   deployment configuration. For Compose, declare the network as external and
+   add it alongside the client's existing networks. Update its database host
+   to `172.30.85.1`, retaining its database name, role and credentials. If TLS
+   verifies the server name, use a certificate-matching DNS name that resolves
+   to that IP or an IP SAN that matches it.
+
+5. Confirm an authenticated application query and a localhost connection.
+   Verify that clients on `docker0` and `br-cloudflared` cannot reach the new
+   listener. After cutover, retire the application's old exact firewall
+   exceptions, firewall helpers and obsolete HBA entries. Keep rules and
+   listeners still used by other authorized clients.
+
+Authorization follows Docker network membership, so an authorized job may use
+any IP Docker assigns on this network. Limit Docker control and the ability
+to attach containers to trusted operators. Reusing an IP on `docker0` grants
+no access to this bridge. Reload the managed rules with
+`sudo systemctl --no-pager reload lite-nas-postgresql-network.service`.
+To retire the network, detach clients, remove the bridge address from
+PostgreSQL's listeners and restart PostgreSQL, disable and stop the network
+unit, then remove the Docker network and its two exact UFW rules tagged
+`LiteNAS private PostgreSQL` and `LiteNAS PostgreSQL bridge host isolation`.
+Remove the dedicated `lite_nas_postgresql` tables in nftables' `inet` and
+`bridge` families if they are still loaded. An enrolled PostgreSQL installation will
+recreate the bridge on its next LiteNAS upgrade.
+
+### Handoff for a deployment agent
+
+> Inspect the running PostgreSQL unit and the application's persistent
+> deployment configuration. Produce one copy-and-paste Bash command for the
+> operator to migrate the application to `lite-nas-postgresql` at
+> `172.30.85.1:5432`. Verify that the bridge exists. For an independently
+> managed PostgreSQL service, use the LiteNAS installer in `--network-only` mode. Discover the effective PostgreSQL configuration
+> and HBA paths and back up those files and the app configuration. Add
+> localhost and the gateway to the listener as needed and preserve any
+> other required listeners during cutover. Add only the app's existing
+> database and role to the new subnet HBA policy, preserving authentication
+> and TLS. Restart the same PostgreSQL service and verify both listeners.
+> Persist the external bridge attachment and update the database host while
+> keeping the app's other networks and settings. Redeploy that app and run an
+> authenticated read before retiring its exact legacy rules. Verify that
+> unapproved networks cannot reach the new listener. Make the command
+> rerunnable and restore backed-up configs if cutover checks fail. Keep
+> credentials out of output. Leave the PostgreSQL image and data in place.
 
 ## Back up the cluster and configuration
 

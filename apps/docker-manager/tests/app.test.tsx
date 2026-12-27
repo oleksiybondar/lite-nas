@@ -323,6 +323,21 @@ test("topology displays live inventory without planned tabs", async () => {
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
 });
 
+test.each([
+  [true, "LiteNAS container"],
+  [false, "Third-party container"],
+])("topology matches container provenance %s to its SVG legend color", async (liteNAS, label) => {
+  window.history.replaceState({}, "", "/apps/docker-manager/topology/");
+  stubGateway("docker", null, liteNAS, { inventoryCount: 1 });
+  render(<App />);
+  const canvas = await screen.findByTestId("docker-topology-canvas");
+  const container = within(canvas).getByRole("link", { name: "lite-nas-example" });
+  const legendIcon = within(canvas).getByText(label).previousElementSibling;
+  expect(container.querySelector("path")?.getAttribute("stroke")).toBe(
+    legendIcon?.getAttribute("stroke"),
+  );
+});
+
 test("topology disables export when inventory loading fails", async () => {
   window.history.replaceState({}, "", "/apps/docker-manager/topology/");
   stubGateway("docker");

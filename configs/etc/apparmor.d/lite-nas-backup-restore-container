@@ -128,6 +128,7 @@ profile lite-nas-backup-restore-container flags=(attach_disconnected,mediate_del
   /mnt/host/etc/docker/{daemon.json,.restore-*} rwk,
   /mnt/host/etc/lite-nas/docker-networks/ rw,
   /mnt/host/etc/lite-nas/docker-networks/{nats,cloudflared,tailscale}.args rwk,
+  /mnt/host/etc/lite-nas/docker-networks/cloudflared-origins.conf rwk,
   /mnt/host/etc/lite-nas/docker-networks/.restore-* rwk,
   /mnt/host/etc/containerd/ rw,
   /mnt/host/etc/containerd/{config.toml,.restore-*} rwk,

@@ -1056,6 +1056,32 @@ runtime settings.
 The PostgreSQL installer preserves the existing listener and client
 configuration. The operator configures its private client network and rules.
 
+### External HTTP origins on the Cloudflared bridge
+
+Deploy the origin independently on `cloudflared-docker` with a fixed IPv4 address
+from `172.30.78.4` through `172.30.78.254` and a fixed unicast MAC address. Leave
+its port unpublished. Keep the Nginx upstream configuration under your own
+management and point it at the authorized IP and TCP port.
+
+Create the root-owned `/etc/lite-nas/docker-networks/cloudflared-origins.conf`
+with one IPv4 address, TCP port, and MAC address per line, separated by
+whitespace. A `#` starts an optional description or comment. For example:
+
+```text
+172.30.78.4 8080 02:42:ac:1e:4e:04 # independently managed HTTP origin
+```
+
+Apply changes with `sudo systemctl --no-pager reload lite-nas-http-network.service`.
+After an upgrade, restart `lite-nas-nginx.service` to recreate Nginx with its
+fixed bridge MAC. If the optional tunnel is still running with the older host
+policy, restart `cloudflared-docker.service` to load the updated policy.
+
+An empty or absent file authorizes zero external origins. Remove the entry and
+reload to revoke access, including for established connections. The bridge
+uses the configured IP and MAC to identify each peer. Limit Docker control and
+bridge attachment to trusted operators, and drop `NET_RAW` and `NET_ADMIN`
+from external origin containers to prevent packet spoofing.
+
 ## Optional Cloudflare Tunnel and Tailscale
 
 Deploy All and Debian installation stage both tunnel images and units and
