@@ -11,6 +11,10 @@ log.pushTask "Validating performance profiles and deployment selector"
 bash "$SCRIPT_DIR/test-performance-profiles.sh"
 log.popTask
 
+log.pushTask "Testing UFW deployment rule preservation"
+bash "$SCRIPT_DIR/test-ufw-deployment.sh"
+log.popTask
+
 package_roots=(
 	"packaging/debian/lite-nas"
 )

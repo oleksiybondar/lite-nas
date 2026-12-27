@@ -200,9 +200,8 @@ scans. Moments and its auxiliary units are excluded from Service Watchdog.
 
 Deployment creates a stopped container for each auxiliary service image so
 `docker image prune -a` considers that image in use. LiteNAS container pruning
-keeps these references. For host-level Docker cleanup, use
-`docker system prune -a --filter 'label!=org.lite-nas.moments.model-image'`
-to retain the stopped references.
+keeps these references. Use Docker Manager for cleanup scoped to LiteNAS images
+and explicitly disposable containers and networks.
 
 The Debian package contains one compressed Docker archive for its target
 architecture (`amd64` or `arm64`). It includes the separately tagged Moments API,

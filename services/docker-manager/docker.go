@@ -260,13 +260,13 @@ func (d dockerClient) networks(ctx context.Context) ([]contract.Network, error) 
 // action performs one supported operation on a full Docker object ID.
 func (d dockerClient) action(ctx context.Context, action, id string) error {
 	if action == "prune-containers" {
-		return d.request(ctx, http.MethodPost, "/containers/prune?filters="+url.QueryEscape(`{"label!":["org.lite-nas.moments.model-image"]}`), nil)
+		return d.request(ctx, http.MethodPost, "/containers/prune?filters="+url.QueryEscape(`{"label":["org.lite-nas.cleanup=disposable"],"label!":["org.lite-nas.moments.model-image"]}`), nil)
 	}
 	if action == "prune-images" {
-		return d.request(ctx, http.MethodPost, "/images/prune?filters=%7B%22dangling%22%3A%5B%22false%22%5D%7D", nil)
+		return d.request(ctx, http.MethodPost, "/images/prune?filters="+url.QueryEscape(`{"dangling":["true"],"label":["org.lite-nas.origin=lite-nas"]}`), nil)
 	}
 	if action == "prune-networks" {
-		return d.request(ctx, http.MethodPost, "/networks/prune?filters="+url.QueryEscape(`{"label!":["org.lite-nas.origin=lite-nas"]}`), nil)
+		return d.request(ctx, http.MethodPost, "/networks/prune?filters="+url.QueryEscape(`{"label":["org.lite-nas.cleanup=disposable"],"label!":["org.lite-nas.origin=lite-nas"]}`), nil)
 	}
 	if action == "delete-image" {
 		if !fullImageID.MatchString(id) {

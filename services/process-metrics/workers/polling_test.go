@@ -37,7 +37,7 @@ func TestPollingWorkerPollBuildsLiveProcessSnapshot(t *testing.T) {
 func TestParseProcessStatSupportsSpacesAndParenthesesInNames(t *testing.T) {
 	t.Parallel()
 
-	sample, err := parseProcessStat("202 (worker (alpha beta)) S 100 0 0 0 0 0 0 0 0 0 4 5 0 0 0 0 8 0 250 16384 7")
+	sample, err := parseProcessStat([]byte("202 (worker (alpha beta)) S 100 0 0 0 0 0 0 0 0 0 4 5 0 0 0 0 8 0 250 16384 7"))
 	if err != nil {
 		t.Fatalf("parseProcessStat() error = %v", err)
 	}

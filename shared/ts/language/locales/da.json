@@ -302,7 +302,7 @@
     "networkInternal": "Internt",
     "networkSubnets": "Undernet",
     "pruneNetworks": "Ryd op i ubrugte netværk",
-    "confirmPruneNetworks": "Fjern ubrugte brugerdefinerede Docker-netværk, og behold de broer, LiteNAS administrerer?",
+    "confirmPruneNetworks": "Fjern ubrugte Docker-netværk, der er markeret til oprydning?",
     "goToPage": "Side {page}",
     "pageAction": {
       "previous": "Forrige side",
@@ -360,9 +360,9 @@
       "on-failure": "Ved fejl"
     },
     "interactive": "Hold stdin åben og opret en TTY",
-    "confirmPruneContainers": "Fjern alle stoppede containere? Deres skrivbare data slettes; volumes bevares.",
-    "confirmPruneImages": "Fjern alle images, som ingen container bruger?",
-    "confirmPruneAll": "Fjern alle stoppede containere og derefter alle ubrugte images? Containernes skrivbare data slettes; volumes bevares.",
+    "confirmPruneContainers": "Fjern stoppede containere, der er markeret til oprydning? Deres skrivbare data slettes. Diskenheder bevares.",
+    "confirmPruneImages": "Fjern ubrugte LiteNAS-images uden tags?",
+    "confirmPruneAll": "Fjern stoppede containere, der er markeret til oprydning, og derefter ubrugte LiteNAS-images uden tags? Containernes skrivbare data slettes. Diskenheder bevares.",
     "status": "Status",
     "cpuUsage": "CPU-forbrug",
     "ramUsage": "RAM-forbrug",

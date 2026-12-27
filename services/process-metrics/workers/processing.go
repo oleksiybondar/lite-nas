@@ -65,7 +65,7 @@ func (w *ProcessingWorker) processAndSend(
 	snapshot metrics.ProcessMetricsSnapshot,
 ) {
 	processed := buildProcessedProcessSnapshot(w.previous, snapshot)
-	w.previous = &snapshot
+	w.previous = &processed
 
 	select {
 	case <-ctx.Done():
@@ -74,46 +74,30 @@ func (w *ProcessingWorker) processAndSend(
 	}
 }
 
-// buildProcessedProcessSnapshot derives per-process CPU percentages from the
-// previous and current raw process snapshots.
+// buildProcessedProcessSnapshot enriches the owned current snapshot before publication.
+// Polling sorts both snapshots by PID, so their samples can be matched in one pass.
 func buildProcessedProcessSnapshot(
 	previous *metrics.ProcessMetricsSnapshot,
 	current metrics.ProcessMetricsSnapshot,
 ) metrics.ProcessMetricsSnapshot {
-	processed := current
-	processed.Processes = make([]metrics.ProcessMetric, 0, len(current.Processes))
-
-	previousProcessesByPID := indexProcessesByPID(previous)
+	var previousProcesses []metrics.ProcessMetric
+	if previous != nil {
+		previousProcesses = previous.Processes
+	}
 	systemDeltaTicks := resolveSystemDeltaTicks(previous, current)
 
-	for _, process := range current.Processes {
-		process.CPU.CPUPct = calculateProcessCPUPct(
-			resolvePreviousProcess(previousProcessesByPID, process),
-			process,
-			systemDeltaTicks,
-		)
-		processed.Processes = append(processed.Processes, process)
+	for i := range current.Processes {
+		process := &current.Processes[i]
+		for len(previousProcesses) > 0 && previousProcesses[0].PID < process.PID {
+			previousProcesses = previousProcesses[1:]
+		}
+		process.CPU.CPUPct = 0
+		if len(previousProcesses) > 0 && previousProcesses[0].PID == process.PID &&
+			isSameProcessInstance(previousProcesses[0], *process) {
+			process.CPU.CPUPct = calculateProcessCPUPct(&previousProcesses[0], *process, systemDeltaTicks)
+		}
 	}
-
-	return processed
-}
-
-// indexProcessesByPID groups the previous snapshot by PID for fast lookup
-// during CPU percentage calculation.
-func indexProcessesByPID(
-	previous *metrics.ProcessMetricsSnapshot,
-) map[int]*metrics.ProcessMetric {
-	if previous == nil {
-		return nil
-	}
-
-	processesByPID := make(map[int]*metrics.ProcessMetric, len(previous.Processes))
-	for i := range previous.Processes {
-		process := &previous.Processes[i]
-		processesByPID[process.PID] = process
-	}
-
-	return processesByPID
+	return current
 }
 
 // resolveSystemDeltaTicks returns the host CPU tick delta between two
@@ -127,24 +111,6 @@ func resolveSystemDeltaTicks(
 	}
 
 	return current.SystemTotalCPUTicks - previous.SystemTotalCPUTicks
-}
-
-// resolvePreviousProcess returns the matching previous process sample when the
-// PID and start time identify the same process instance.
-func resolvePreviousProcess(
-	previousProcessesByPID map[int]*metrics.ProcessMetric,
-	current metrics.ProcessMetric,
-) *metrics.ProcessMetric {
-	if previousProcessesByPID == nil {
-		return nil
-	}
-
-	previous, ok := previousProcessesByPID[current.PID]
-	if !ok || !isSameProcessInstance(*previous, current) {
-		return nil
-	}
-
-	return previous
 }
 
 // isSameProcessInstance checks whether two PID samples describe the same live

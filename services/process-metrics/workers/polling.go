@@ -119,7 +119,7 @@ func (w PollingWorker) collectProcess(pidDirName string, bootTime *time.Time, sc
 		return metrics.ProcessMetric{}, false
 	}
 
-	statSample, err := readProcessStat(filepath.Join(w.procRoot, pidDirName, "stat"), scratch)
+	statSample, err := readProcessStat(w.procRoot+"/"+pidDirName+"/stat", scratch)
 	if err != nil || statSample.PID != pid {
 		return metrics.ProcessMetric{}, false
 	}
@@ -235,11 +235,11 @@ func readProcessStat(path string, scratch *bytes.Buffer) (processStatSample, err
 		return processStatSample{}, err
 	}
 
-	return parseProcessStat(string(bytes.TrimSpace(scratch.Bytes())))
+	return parseProcessStat(bytes.TrimSpace(scratch.Bytes()))
 }
 
-func parseProcessStat(line string) (processStatSample, error) {
-	var fields [22]string
+func parseProcessStat(line []byte) (processStatSample, error) {
+	var fields [22][]byte
 	pid, name, n, err := splitProcessStatRecord(line, &fields)
 	if err != nil {
 		return processStatSample{}, err
@@ -251,26 +251,27 @@ func parseProcessStat(line string) (processStatSample, error) {
 	}
 
 	sample.PID = pid
-	sample.Name = name
+	// Only published text escapes the scratch buffer.
+	sample.Name = string(name)
 	return sample, nil
 }
 
 // splitProcessStatRecord separates the procfs stat prefix from the numeric fields.
-func splitProcessStatRecord(line string, fields *[22]string) (int, string, int, error) {
-	openIdx := strings.IndexByte(line, '(')
-	closeIdx := strings.LastIndexByte(line, ')')
+func splitProcessStatRecord(line []byte, fields *[22][]byte) (int, []byte, int, error) {
+	openIdx := bytes.IndexByte(line, '(')
+	closeIdx := bytes.LastIndexByte(line, ')')
 	if openIdx <= 0 || closeIdx <= openIdx || closeIdx+2 > len(line) {
-		return 0, "", 0, errors.New("invalid process stat format")
+		return 0, nil, 0, errors.New("invalid process stat format")
 	}
 
-	pid, err := strconv.Atoi(strings.TrimSpace(line[:openIdx]))
+	pid, err := strconv.Atoi(string(bytes.TrimSpace(line[:openIdx])))
 	if err != nil {
-		return 0, "", 0, err
+		return 0, nil, 0, err
 	}
 
 	// Only fields through RSS are used. Avoid allocating for the unused tail.
 	n := 0
-	for field := range strings.FieldsSeq(line[closeIdx+2:]) {
+	for field := range bytes.FieldsSeq(line[closeIdx+2:]) {
 		fields[n] = field
 		n++
 		if n == len(fields) {
@@ -281,7 +282,7 @@ func splitProcessStatRecord(line string, fields *[22]string) (int, string, int, 
 }
 
 // parseProcessStatFields parses the numeric procfs stat fields used by LiteNAS.
-func parseProcessStatFields(fields []string) (processStatSample, error) {
+func parseProcessStatFields(fields [][]byte) (processStatSample, error) {
 	if len(fields) < 22 {
 		return processStatSample{}, errors.New("short process stat record")
 	}
@@ -307,7 +308,7 @@ func parseProcessStatFields(fields []string) (processStatSample, error) {
 	}
 
 	return processStatSample{
-		State:       fields[0],
+		State:       string(fields[0]),
 		PPID:        ppid,
 		UserTicks:   cpuSample.userTicks,
 		SystemTicks: cpuSample.systemTicks,
@@ -324,7 +325,7 @@ type processCPUSample struct {
 }
 
 // parseProcessCPUFields parses the CPU-related stat fields used by the snapshot.
-func parseProcessCPUFields(fields []string) (processCPUSample, error) {
+func parseProcessCPUFields(fields [][]byte) (processCPUSample, error) {
 	userTicks, err := parseUint64Field(fields, 11)
 	if err != nil {
 		return processCPUSample{}, err
@@ -349,7 +350,7 @@ func parseProcessCPUFields(fields []string) (processCPUSample, error) {
 
 // readProcessFile reads one procfs file into storage reused throughout a poll.
 func readProcessFile(path string, scratch *bytes.Buffer) error {
-	file, err := os.Open(filepath.Clean(path))
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
@@ -392,18 +393,18 @@ func rssPagesToBytes(rssPages int64, pageSize uint64) uint64 {
 }
 
 // parseIntField parses one indexed decimal field from a procfs record.
-func parseIntField(fields []string, idx int) (int, error) {
-	return strconv.Atoi(fields[idx])
+func parseIntField(fields [][]byte, idx int) (int, error) {
+	return strconv.Atoi(string(fields[idx]))
 }
 
 // parseUint64Field parses one indexed unsigned decimal field from a procfs record.
-func parseUint64Field(fields []string, idx int) (uint64, error) {
-	return strconv.ParseUint(fields[idx], 10, 64)
+func parseUint64Field(fields [][]byte, idx int) (uint64, error) {
+	return strconv.ParseUint(string(fields[idx]), 10, 64)
 }
 
 // parseInt64Field parses one indexed signed decimal field from a procfs record.
-func parseInt64Field(fields []string, idx int) (int64, error) {
-	return strconv.ParseInt(fields[idx], 10, 64)
+func parseInt64Field(fields [][]byte, idx int) (int64, error) {
+	return strconv.ParseInt(string(fields[idx]), 10, 64)
 }
 
 func systemClockTicksPerSecond() uint64 {

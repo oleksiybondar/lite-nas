@@ -47,10 +47,10 @@ func mountManagementRouters(api huma.API, controllers modules.Controllers, authe
 	huma.Register(docker, managementOperation("docker-container-stop", http.MethodPost, "/containers/{id}/stop", "Stop Docker container", "Stops a running Docker container."), dockerController.Stop)
 	huma.Register(docker, managementOperation("docker-container-remove", http.MethodDelete, "/containers/{id}", "Remove Docker container", "Removes a stopped Docker container without force or volume deletion."), dockerController.Remove)
 	huma.Register(docker, managementOperation("docker-image-delete", http.MethodDelete, "/images/{id}", "Delete Docker image", "Removes an unused Docker image without force."), dockerController.DeleteImage)
-	huma.Register(docker, managementOperation("docker-containers-prune", http.MethodPost, "/containers/prune", "Clean up stopped Docker containers", "Removes all stopped containers without deleting volumes."), dockerController.PruneContainers)
-	huma.Register(docker, managementOperation("docker-images-prune", http.MethodPost, "/images/prune", "Clean up unused Docker images", "Removes every image unused by a container."), dockerController.PruneImages)
+	huma.Register(docker, managementOperation("docker-containers-prune", http.MethodPost, "/containers/prune", "Clean up stopped Docker containers", "Removes stopped containers labeled for disposable cleanup without deleting volumes."), dockerController.PruneContainers)
+	huma.Register(docker, managementOperation("docker-images-prune", http.MethodPost, "/images/prune", "Clean up unused Docker images", "Removes unused, untagged images with the LiteNAS ownership label."), dockerController.PruneImages)
 	huma.Register(docker, managementOperation("docker-networks", http.MethodGet, "/networks", "List Docker networks", "Lists networks visible to Docker."), dockerController.Networks)
-	huma.Register(docker, managementOperation("docker-networks-prune", http.MethodPost, "/networks/prune", "Clean up unused Docker networks", "Removes networks Docker considers unused."), dockerController.PruneNetworks)
+	huma.Register(docker, managementOperation("docker-networks-prune", http.MethodPost, "/networks/prune", "Clean up unused Docker networks", "Removes unused networks labeled for disposable cleanup and preserves LiteNAS deployment networks."), dockerController.PruneNetworks)
 
 	services := huma.NewGroup(api, "/services")
 	services.UseSimpleModifier(func(op *huma.Operation) { op.Tags = []string{"services-management"} })

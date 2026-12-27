@@ -315,12 +315,6 @@ retire_legacy_cloudflared_container() {
 		esac
 		docker container rm "$old_container" || return 1
 	done
-	if [[ -z "$(docker container ls --all --quiet --filter 'ancestor=cloudflare/cloudflared:latest')" ]] &&
-		docker image inspect cloudflare/cloudflared:latest >/dev/null 2>&1; then
-		if ! docker image rm cloudflare/cloudflared:latest >/dev/null; then
-			log.warn "Could not remove the unused cloudflare/cloudflared:latest image."
-		fi
-	fi
 }
 
 profile="$service-docker"

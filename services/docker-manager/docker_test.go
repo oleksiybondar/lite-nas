@@ -285,9 +285,9 @@ func TestDockerNetworksReturnsConfiguredSubnets(t *testing.T) {
 // TestPruneUsesSeparateDockerEndpoints verifies the endpoint and filter for each prune action.
 func TestPruneUsesSeparateDockerEndpoints(t *testing.T) {
 	for _, tc := range []struct{ action, path, filters string }{
-		{"prune-containers", "/v1.53/containers/prune", `{"label!":["org.lite-nas.moments.model-image"]}`},
-		{"prune-images", "/v1.53/images/prune", `{"dangling":["false"]}`},
-		{"prune-networks", "/v1.53/networks/prune", `{"label!":["org.lite-nas.origin=lite-nas"]}`},
+		{"prune-containers", "/v1.53/containers/prune", `{"label":["org.lite-nas.cleanup=disposable"],"label!":["org.lite-nas.moments.model-image"]}`},
+		{"prune-images", "/v1.53/images/prune", `{"dangling":["true"],"label":["org.lite-nas.origin=lite-nas"]}`},
+		{"prune-networks", "/v1.53/networks/prune", `{"label":["org.lite-nas.cleanup=disposable"],"label!":["org.lite-nas.origin=lite-nas"]}`},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			seen := false

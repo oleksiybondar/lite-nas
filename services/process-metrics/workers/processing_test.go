@@ -98,3 +98,30 @@ func TestProcessingWorkerStartEmitsProcessedSnapshot(t *testing.T) {
 		t.Fatal("processed snapshot was not emitted")
 	}
 }
+
+// TestProcessingWorkerMergesSortedPIDs covers processes entering and leaving between ticks.
+func TestProcessingWorkerMergesSortedPIDs(t *testing.T) {
+	previous := metrics.ProcessMetricsSnapshot{
+		SystemTotalCPUTicks: 100,
+		Processes: []metrics.ProcessMetric{
+			{PID: 1, CPU: metrics.ProcessCPU{TotalTicks: 1}},
+			{PID: 3, CPU: metrics.ProcessCPU{TotalTicks: 3}},
+			{PID: 6, CPU: metrics.ProcessCPU{TotalTicks: 6}},
+		},
+	}
+	current := metrics.ProcessMetricsSnapshot{
+		SystemTotalCPUTicks: 200,
+		Processes: []metrics.ProcessMetric{
+			{PID: 2, CPU: metrics.ProcessCPU{TotalTicks: 2}},
+			{PID: 3, CPU: metrics.ProcessCPU{TotalTicks: 8}},
+			{PID: 6, CPU: metrics.ProcessCPU{TotalTicks: 16}},
+			{PID: 7, CPU: metrics.ProcessCPU{TotalTicks: 7}},
+		},
+	}
+	processed := buildProcessedProcessSnapshot(&previous, current)
+	for i, want := range []float64{0, 5, 10, 0} {
+		if got := processed.Processes[i].CPU.CPUPct; got != want {
+			t.Errorf("PID %d CPU = %v, want %v", processed.Processes[i].PID, got, want)
+		}
+	}
+}

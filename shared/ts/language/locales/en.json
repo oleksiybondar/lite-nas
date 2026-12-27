@@ -302,7 +302,7 @@
     "networkInternal": "Internal",
     "networkSubnets": "Subnets",
     "pruneNetworks": "Clean up unused networks",
-    "confirmPruneNetworks": "Remove unused custom Docker networks and keep LiteNAS-managed bridges?",
+    "confirmPruneNetworks": "Remove unused Docker networks marked as disposable?",
     "goToPage": "Page {page}",
     "pageAction": {
       "previous": "Previous page",
@@ -360,9 +360,9 @@
       "on-failure": "On failure"
     },
     "interactive": "Keep stdin open and allocate a TTY",
-    "confirmPruneContainers": "Remove all stopped containers? Their writable data will be deleted; volumes will remain.",
-    "confirmPruneImages": "Remove all images unused by any container?",
-    "confirmPruneAll": "Remove all stopped containers, then all unused images? Container writable data will be deleted; volumes will remain.",
+    "confirmPruneContainers": "Remove stopped containers marked as disposable? Their writable data will be deleted. Volumes will remain.",
+    "confirmPruneImages": "Remove unused, untagged LiteNAS images?",
+    "confirmPruneAll": "Remove stopped containers marked as disposable, then unused, untagged LiteNAS images? Container writable data will be deleted. Volumes will remain.",
     "status": "Status",
     "cpuUsage": "CPU usage",
     "ramUsage": "RAM usage",

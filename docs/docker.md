@@ -27,6 +27,12 @@ and all host-mounted configuration, credentials, logs, and application data.
 Do not use broad Docker cleanup that removes volumes or unreferenced images
 without checking those retention requirements.
 
+Docker Manager prunes only unused, untagged images carrying
+`org.lite-nas.origin=lite-nas`. Tagged images remain available even when no
+container exists. Container and network cleanup require the explicit
+`org.lite-nas.cleanup=disposable` label. Stopped model image holders and
+LiteNAS deployment networks are excluded from those cleanup actions.
+
 The host AIDE policy hashes containerd image blobs. For classic `overlay2`,
 deployment generates rules for the layer IDs in Docker's image layer database;
 container writable layers are excluded. Image loads and builds refresh that
@@ -1086,7 +1092,7 @@ use `--adopt --start` to start it and check readiness during migration.
 After a successful started migration, the old source tree is moved into that
 private backup. Cloudflare cleanup removes only stopped
 `cloudflared-legacy-*` containers using the legacy image and exact read-only
-token bind mount; the token file is retained. This leaves boot enablement
+token bind mount; the token file and upstream image tag are retained. This leaves boot enablement
 unchanged. Tailscale migration requires
 `PORT=41641` and reuses `FLAGS` from `/etc/default/tailscaled` through
 `/etc/lite-nas/tailscale-standalone.env`. Protect the backup as
