@@ -4,11 +4,13 @@ import (
 	"context"
 
 	"lite-nas/services/system-metrics/modules"
+	sharedconfig "lite-nas/shared/config"
 	sharedcontracts "lite-nas/shared/contracts"
 	systemmetricscontract "lite-nas/shared/contracts/systemmetrics"
 	sharedlogger "lite-nas/shared/logger"
 	"lite-nas/shared/messaging"
 	"lite-nas/shared/metrics"
+	sharedworkers "lite-nas/shared/workers"
 )
 
 const (
@@ -32,7 +34,10 @@ func run(ctx context.Context) error {
 	defer infra.Close()
 
 	channels := modules.NewChannelsModule(infra.Config.Metrics.HistorySize)
-	ioModule, err := modules.NewIOModule(procStatPath, procMemInfoPath)
+	ioModule, err := modules.NewIOModule(
+		sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procStatPath),
+		sharedconfig.HostPath(infra.Config.Metrics.HostPrefix, procMemInfoPath),
+	)
 	if err != nil {
 		return err
 	}
@@ -54,13 +59,17 @@ func run(ctx context.Context) error {
 
 	infra.Logger.Info("system metrics service started", "config", packagedConfigPath)
 
-	return serveSnapshots(
-		ctx,
-		channels.SystemSnapshots,
-		stateModule.SnapshotStore,
-		infra.Client,
-		infra.Logger,
-	)
+	publisherDone := make(chan error, 1)
+	sharedworkers.NewBaseWorker(func(workerCtx context.Context) {
+		publisherDone <- serveSnapshots(
+			workerCtx,
+			channels.SystemSnapshots,
+			stateModule.SnapshotStore,
+			infra.Client,
+			infra.Logger,
+		)
+	}).Start(ctx)
+	return <-publisherDone
 }
 
 // startWorkers starts the polling and processing workers for the service

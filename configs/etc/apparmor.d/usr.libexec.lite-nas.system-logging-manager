@@ -2,16 +2,22 @@ abi <abi/4.0>,
 
 include <tunables/global>
 
-profile /usr/libexec/lite-nas/system-logging-manager flags=(attach_disconnected,mediate_deleted) {
+profile lite-nas-system-logging-manager flags=(attach_disconnected,mediate_deleted) {
   include <abstractions/lite-nas-go-base>
-  include <abstractions/lite-nas-nats-client>
 
-  /usr/libexec/lite-nas/system-logging-manager mr,
+  network inet stream,
+  network inet6 stream,
+  /usr/libexec/lite-nas/system-logging-manager ix,
+  /lib/** mr,
+  /usr/lib/** mr,
   /etc/lite-nas/system-logging-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-sys-log-mgr/{client.crt,client.key} r,
   /etc/lite-nas/certificates/auth/token-signing.crt r,
-  /var/log/lite-nas/system-logging-manager.log rw,
   /var/lib/lite-nas/system-logging-manager/ rw,
   /var/lib/lite-nas/system-logging-manager/** rwk,
+  /var/log/ r,
+  /var/log/system-logging-manager.log rw,
 
   include if exists <local/usr.libexec.lite-nas.system-logging-manager>
 }

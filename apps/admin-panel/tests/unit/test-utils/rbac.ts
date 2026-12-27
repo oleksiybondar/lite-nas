@@ -11,6 +11,7 @@ type MockRbacAccessInput = {
 export const mockRbacAccess = ({ requireOperator, requireSecurity }: MockRbacAccessInput): void => {
   vi.mocked(useRbac).mockReturnValue({
     requireAdmin: () => false,
+    requireDocker: () => false,
     requireOperator: () => requireOperator,
     requireSecurity: () => requireSecurity,
     roles: [],

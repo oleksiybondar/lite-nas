@@ -1,0 +1,13 @@
+[Unit]
+Description=Set ZFS ARC min/max limits
+After=zfs-import.target
+Wants=zfs-import.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lite-nas/zfs/arc.env
+ExecStart=/usr/libexec/lite-nas/set-zfs-arc-limits.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS Moments vectors model memory controls
+
+[Slice]
+MemoryHigh=384M
+MemoryMax=385M
+MemorySwapMax=1025M

@@ -19,6 +19,7 @@ type MultiValueFilterOption = {
  */
 type AlertsControlPanelMultiValueFilterProps = {
   label: string;
+  formatSelection?: (values: string[]) => string;
   name: string;
   onChange: (value: string[]) => void;
   options: MultiValueFilterOption[];
@@ -30,6 +31,7 @@ type AlertsControlPanelMultiValueFilterProps = {
  */
 export const AlertsControlPanelMultiValueFilter = ({
   label,
+  formatSelection,
   name,
   onChange,
   options,
@@ -38,7 +40,7 @@ export const AlertsControlPanelMultiValueFilter = ({
   const labelId = `${name}-label`;
 
   return (
-    <FormControl sx={{ width: 220, maxWidth: "100%" }}>
+    <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
       <InputLabel id={labelId}>{label}</InputLabel>
       <Select
         data-testid={`${name}-select`}
@@ -50,7 +52,8 @@ export const AlertsControlPanelMultiValueFilter = ({
           onChange(readSelectValues(event));
         }}
         renderValue={(selected) => {
-          return formatFilterSelection(selected as string[]);
+          const values = selected as string[];
+          return formatSelection?.(values) ?? formatFilterSelection(values);
         }}
         value={value.map(String)}
       >

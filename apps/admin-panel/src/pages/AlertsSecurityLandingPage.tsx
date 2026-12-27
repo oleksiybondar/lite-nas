@@ -1,4 +1,6 @@
 import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage";
+import { buildAlertsPageTitle, buildAlertsRoutePath } from "@helpers/alerts";
+import { useLanguage } from "@lite-nas/language";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
 import TableRowsIcon from "@mui/icons-material/TableRows";
@@ -8,31 +10,38 @@ import type { ReactElement } from "react";
  * Landing page for security alert dashboards.
  */
 export const AlertsSecurityLandingPage = (): ReactElement => {
+  const { getLabel } = useLanguage();
   return (
     <CategoryLandingPage
       cards={[
         {
-          description: "Security alerts that still require acknowledgement or triage.",
+          description: getLabel("admin.landing.securityAlertsActiveUnacknowledged"),
           icon: <NotificationImportantIcon />,
-          path: "/alerts/security/unacknowledged",
-          title: "Unacknowledged alerts",
+          path: buildAlertsRoutePath("security", "active-unacknowledged"),
+          title: buildAlertsPageTitle("active-unacknowledged", getLabel),
         },
         {
-          description: "Security alerts that remain active and need ongoing attention.",
+          description: getLabel("admin.landing.securityAlertsActive"),
           icon: <PrivacyTipIcon />,
-          path: "/alerts/security/active",
-          title: "Active alerts",
+          path: buildAlertsRoutePath("security", "active"),
+          title: buildAlertsPageTitle("active", getLabel),
         },
         {
-          description: "Complete security alert history for reviews, audits, and investigations.",
+          description: getLabel("admin.landing.securityAlertsUnacknowledged"),
+          icon: <NotificationImportantIcon />,
+          path: buildAlertsRoutePath("security", "unacknowledged"),
+          title: buildAlertsPageTitle("unacknowledged", getLabel),
+        },
+        {
+          description: getLabel("admin.landing.securityAlertsHistory"),
           icon: <TableRowsIcon />,
-          path: "/alerts/security/all",
-          title: "All alerts",
+          path: buildAlertsRoutePath("security", "all"),
+          title: buildAlertsPageTitle("all", getLabel),
         },
       ]}
-      overline="Alerts"
-      summary="Review security alert queues by status so investigation and acknowledgement workflows stay separated."
-      title="Security"
+      overline={getLabel("navigation.Alerts")}
+      summary={getLabel("admin.landing.securityAlertsSummary")}
+      title={getLabel("navigation.Security")}
     />
   );
 };

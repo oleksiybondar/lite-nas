@@ -1,5 +1,6 @@
 import {
   requireAdmin,
+  requireDocker,
   requireOperator,
   requireRole,
   requireScope,
@@ -25,6 +26,13 @@ describe("RBAC helper primitives", () => {
 });
 
 describe("RBAC domain guards", () => {
+  test.each([
+    { role: "docker", allowed: true },
+    { role: "sudo", allowed: true },
+    { role: "admin", allowed: false },
+  ])("requireDocker checks the $role host group", ({ role, allowed }) => {
+    expect(requireDocker([role])).toBe(allowed);
+  });
   test("requireAdmin accepts sudo as an administrator role", () => {
     expect(requireAdmin(["sudo"])).toBe(true);
   });

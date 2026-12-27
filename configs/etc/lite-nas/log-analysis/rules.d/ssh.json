@@ -1,0 +1,64 @@
+{
+  "instances": [
+    {
+      "id": "ssh_source_probing",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 10,
+      "window": "5m",
+      "cooldown": "30m",
+      "idle": "1h",
+      "key_by": "source",
+      "max_keys": 2048,
+      "event_id_prefix": "secssh"
+    },
+    {
+      "id": "ssh_root_login_event",
+      "enabled": true,
+      "type": "keyed_threshold",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "30m",
+      "idle": "1h",
+      "key_by": "source",
+      "max_keys": 2048,
+      "event_id_prefix": "secssh"
+    }
+  ],
+  "rules": [
+    {
+      "id": "ssh_root_login",
+      "enabled": true,
+      "source": "auth",
+      "category": "privilege_escalation",
+      "pattern": "^Accepted (publickey|password|keyboard-interactive/pam) for root from [0-9A-Fa-f:.]+ port [0-9]+",
+      "instance": "ssh_root_login_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "Root SSH login",
+      "explanation": "Records a successful root login over SSH.",
+      "possible_reactions": [
+        "Confirm the source address and administrator activity.",
+        "Disable direct root SSH access if it is not approved."
+      ]
+    },
+    {
+      "id": "ssh_preauth_probing",
+      "enabled": true,
+      "source": "auth",
+      "category": "password_guessing",
+      "pattern": "^(Invalid user \\S* from|Failed [a-z/-]+ for \\S+ from) ",
+      "instance": "ssh_source_probing",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "SSH login probing",
+      "explanation": "Detects repeated SSH invalid user or failed login attempts from one source within five minutes.",
+      "possible_reactions": [
+        "Review the source address and affected accounts.",
+        "Block the source if the activity is hostile."
+      ]
+    }
+  ]
+}

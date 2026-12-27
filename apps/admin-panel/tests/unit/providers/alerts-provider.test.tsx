@@ -1,10 +1,28 @@
 import { useAcknowledgeAlert } from "@domain/alerts/hooks/useAcknowledgeAlert";
 import { useAlertsList } from "@domain/alerts/hooks/useAlertsList";
+import type { AlertCategory } from "@dto/alerts/alerts";
 import { useAlerts } from "@hooks/useAlerts";
 import { AlertsProvider } from "@providers/AlertsProvider";
-import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
+
+let queryClient: QueryClient;
+
+beforeEach(() => {
+  queryClient = new QueryClient();
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.restoreAllMocks();
+});
 
 vi.mock("@domain/alerts/hooks/useAlertsList", () => ({
   useAlertsList: vi.fn(),
@@ -22,12 +40,12 @@ describe("AlertsProvider", () => {
     renderAlertsProvider();
 
     expect(screen.getByTestId("alerts-domain")).toHaveTextContent("system");
-    expect(screen.getByTestId("alerts-category")).toHaveTextContent("unacknowledged");
+    expect(screen.getByTestId("alerts-category")).toHaveTextContent("active-unacknowledged");
     expect(screen.getByTestId("alerts-api-path")).toHaveTextContent(
       "/api/alerts/system/unacknowledged?page=1&size=20",
     );
     expect(screen.getByTestId("alerts-route-path")).toHaveTextContent(
-      "/alerts/system/unacknowledged",
+      "/alerts/system/active-unacknowledged",
     );
     expect(screen.getByTestId("alerts-total-count")).toHaveTextContent("3");
     expect(screen.getByTestId("alerts-total-pages")).toHaveTextContent("2");
@@ -46,8 +64,9 @@ describe("AlertsProvider", () => {
     });
   });
 
-  test("acknowledgeMany stops on first failure and refetches only after success", async () => {
+  test("acknowledgeMany invalidates alert queries after a successful acknowledgement", async () => {
     const refetch = vi.fn().mockResolvedValue({});
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
     const mutateAsync = vi
       .fn()
       .mockResolvedValueOnce(undefined)
@@ -62,11 +81,23 @@ describe("AlertsProvider", () => {
       fireEvent.click(screen.getByTestId("acknowledge-many"));
     });
 
-    expect(mutateAsync).toHaveBeenCalledTimes(2);
+    expect(mutateAsync).toHaveBeenCalledTimes(3);
     expect(mutateAsync).toHaveBeenNthCalledWith(1, { id: "1" });
     expect(mutateAsync).toHaveBeenNthCalledWith(2, { id: "2" });
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(mutateAsync).toHaveBeenNthCalledWith(3, { id: "3" });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["alerts", "system"] });
   });
+});
+
+test("requests unacknowledged alerts across all statuses using the list filter", () => {
+  mockAlertsList();
+  mockAcknowledgeAlert();
+  renderAlertsProvider("unacknowledged");
+
+  const path = screen.getByTestId("alerts-api-path").textContent ?? "";
+  expect(decodeURIComponent(path)).toBe(
+    '/api/alerts/system?page=1&size=20&filters={"key":"acknowledged","condition":"eq","values":["false"]}',
+  );
 });
 
 /**
@@ -104,11 +135,13 @@ const AlertsContextProbe = (): ReactElement => {
 /**
  * Renders the alerts provider around the shared test probe.
  */
-const renderAlertsProvider = (): void => {
+const renderAlertsProvider = (category: AlertCategory = "active-unacknowledged"): void => {
   render(
-    <AlertsProvider category="unacknowledged" domain="system">
-      <AlertsContextProbe />
-    </AlertsProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AlertsProvider category={category} domain="system">
+        <AlertsContextProbe />
+      </AlertsProvider>
+    </QueryClientProvider>,
   );
 };
 

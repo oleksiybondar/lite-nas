@@ -85,7 +85,9 @@ current_deb_version() {
 
 current_shared_version() {
 	local first_consumer=""
-	first_consumer="$(shared_consumer_go_mods | head -n 1)"
+	local consumers=()
+	mapfile -t consumers < <(shared_consumer_go_mods)
+	first_consumer="${consumers[0]:-}"
 
 	if [ -z "$first_consumer" ]; then
 		return

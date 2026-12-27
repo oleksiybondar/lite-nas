@@ -1,0 +1,2 @@
+auth    requisite pam_google_authenticator.so user=root secret=/var/lib/lite-nas-auth/mfa-pending/${USER}/secret noskewadj [authtok_prompt=LiteNAS verification code: ]
+account required  pam_permit.so

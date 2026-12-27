@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_nats",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-nats"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "nats_permission_denied",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secnats"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_nats_permission_violation",
+      "enabled": true,
+      "source": "container_nats",
+      "category": "container_security_rejection",
+      "pattern": "(?:Publish|Subscription) Violation",
+      "instance": "nats_permission_denied",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "NATS permission violation",
+      "explanation": "NATS rejected a publish or subscribe operation under its configured permissions.",
+      "possible_reactions": ["Review the NATS log and the client identity."]
+    }
+  ]
+}

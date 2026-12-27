@@ -3,6 +3,15 @@
 These instructions apply to the top-level `tests/` project. They supplement the
 repository-level `AGENTS.md`.
 
+## Troubleshooting
+
+- When asking the user to run troubleshooting commands, provide one
+  copy-and-paste shell block per diagnostic step so they can run it once and
+  share the output.
+- Always pass `--no-pager` to every `systemctl`, `loginctl`, `journalctl`, and
+  similar command that supports it, including commands inside shell blocks and
+  pipelines. A pager can block the rest of the block from running.
+
 ## System Test Scope
 
 - Treat this directory as system-level HyperionTF tests for an installed or

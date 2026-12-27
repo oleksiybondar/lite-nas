@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lite-nas.local/contracts/backgroundtasks/active-tasks-response.schema.json",
+  "title": "Active background tasks response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tasks"],
+  "properties": {
+    "tasks": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "status-check-response.schema.json"
+      }
+    }
+  }
+}

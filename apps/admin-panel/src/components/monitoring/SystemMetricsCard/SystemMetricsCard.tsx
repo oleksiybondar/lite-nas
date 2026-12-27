@@ -4,6 +4,7 @@ import Stack from "@mui/material/Stack";
 import type { ReactElement } from "react";
 import { SystemMetricsCardMetadata } from "./SystemMetricsCardMetadata";
 import { SystemMetricsCardPerCoreChart } from "./SystemMetricsCardPerCoreChart";
+import { SystemMetricsCardSwapChart } from "./SystemMetricsCardSwapChart";
 import { SystemMetricsCardTotalCharts } from "./SystemMetricsCardTotalCharts";
 import type { SystemMetricsCardProps } from "./types";
 
@@ -19,6 +20,23 @@ export const SystemMetricsCard = ({ capacity, metrics }: SystemMetricsCardProps)
         <SystemMetricsCardTotalCharts capacity={capacity} metrics={metrics} />
         <Divider />
         <SystemMetricsCardPerCoreChart capacity={capacity} metrics={metrics} />
+        <Divider />
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1}>
+          <SystemMetricsCardSwapChart
+            capacity={capacity}
+            kind="swap"
+            sample={metrics.swap}
+            series={metrics.swapSeries}
+          />
+          {metrics.zram && (
+            <SystemMetricsCardSwapChart
+              capacity={capacity}
+              kind="zram"
+              sample={metrics.zram.sample}
+              series={metrics.zram.series}
+            />
+          )}
+        </Stack>
       </Stack>
     </Paper>
   );

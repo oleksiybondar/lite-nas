@@ -16,6 +16,16 @@ type ListEventsPage struct {
 	TotalCount int
 }
 
+// ListEventOccurrences returns all stored occurrences for one event ID.
+func (core *Core) ListEventOccurrences(input dto.GetEventHistoryInput) ([]dto.OccurrenceRow, error) {
+	if err := core.validator.Struct(input); err != nil {
+		return nil, err
+	}
+
+	builtQuery := query.BuildGetEventHistoryQuery(input)
+	return core.listOccurrencesQuery(context.Background(), builtQuery)
+}
+
 // GetEvent returns one event by business event ID.
 func (core *Core) GetEvent(input dto.GetEventHistoryInput) (model.Event, bool, error) {
 	if err := core.validator.Struct(input); err != nil {
@@ -56,7 +66,7 @@ func (core *Core) ListEventsPage(input dto.ListEventsInput) (ListEventsPage, err
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // ListActiveEvents returns active events only.
@@ -81,7 +91,7 @@ func (core *Core) ListActiveEventsPage(input dto.ListEventsInput) (ListEventsPag
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // ListActiveUnacknowledgedEvents returns active and unacknowledged events.
@@ -107,7 +117,7 @@ func (core *Core) ListActiveUnacknowledgedEventsPage(input dto.ListEventsInput) 
 	if err != nil {
 		return ListEventsPage{}, err
 	}
-	return core.listEventsPage(context.Background(), builtQuery, countQuery)
+	return core.listEventsPage(context.Background(), builtQuery, countQuery, input.CountOnly)
 }
 
 // SetState updates event state through the writer queue.
@@ -118,12 +128,13 @@ func (core *Core) SetState(input dto.SetStateInput) error {
 	return core.setState(context.Background(), input)
 }
 
-// AcknowledgeEvent updates lifecycle acknowledgement through the writer queue.
-func (core *Core) AcknowledgeEvent(input dto.AcknowledgeEventInput) error {
+// AcknowledgeEvent updates lifecycle acknowledgement through the writer queue
+// and returns only after the containing transaction commits or fails.
+func (core *Core) AcknowledgeEvent(ctx context.Context, input dto.AcknowledgeEventInput) error {
 	if err := core.validator.Struct(input); err != nil {
 		return err
 	}
-	return core.acknowledgeEvent(context.Background(), input)
+	return core.acknowledgeEvent(ctx, input)
 }
 
 // MuteEvent updates lifecycle mute state through the writer queue.
@@ -138,7 +149,12 @@ func (core *Core) listEventsPage(
 	ctx context.Context,
 	listQuery query.Query,
 	countQuery query.Query,
+	countOnly bool,
 ) (ListEventsPage, error) {
+	if countOnly {
+		totalCount, err := core.countEventsQuery(ctx, countQuery)
+		return ListEventsPage{TotalCount: totalCount}, err
+	}
 	items, err := core.listEventsQuery(ctx, listQuery)
 	if err != nil {
 		return ListEventsPage{}, err

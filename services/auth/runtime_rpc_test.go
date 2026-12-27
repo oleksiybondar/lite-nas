@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"lite-nas/services/auth/modules"
-	"lite-nas/services/auth/pamauth"
 	"lite-nas/services/auth/sessions"
 	"lite-nas/shared/authtoken"
 	authcontract "lite-nas/shared/contracts/auth"
 	rbaccontract "lite-nas/shared/contracts/rbac"
 	"lite-nas/shared/messaging"
-	"lite-nas/shared/testutil/authtokentest"
+	"lite-nas/shared/pamauth"
+	"lite-nas/shared/testutil/cryptotest"
 )
 
 type runtimeAuthenticatorStub struct {
@@ -22,11 +22,17 @@ type runtimeAuthenticatorStub struct {
 	err    error
 }
 
-func (a runtimeAuthenticatorStub) Authenticate(pamauth.AuthenticateRequest) (pamauth.Result, error) {
-	return a.result, a.err
+// TestRevokeMatchedSessionsRPCRejectsOptionShapedIP validates the service
+// boundary before any active browser session is touched.
+func TestRevokeMatchedSessionsRPCRejectsOptionShapedIP(t *testing.T) {
+	runtimeDeps, _ := loginRPCFixture(t)
+	response, err := handleRevokeMatchedSessionsRPC(runtimeDeps, rpcEnvelope(t, authcontract.RevokeMatchedSessionsRequest{Login: "alice", ClientIP: "--all"}))
+	if err != nil || response.Revoked != 0 {
+		t.Fatalf("malformed target accepted: %+v, %v", response, err)
+	}
 }
 
-func (a runtimeAuthenticatorStub) ChangePassword(pamauth.PasswordChangeRequest) (pamauth.Result, error) {
+func (a runtimeAuthenticatorStub) Authenticate(pamauth.AuthenticateRequest) (pamauth.Result, error) {
 	return a.result, a.err
 }
 
@@ -58,13 +64,20 @@ func (s *runtimeRecordingServer) Drain() error { return nil }
 func (s *runtimeRecordingServer) Close()       {}
 
 type runtimeClientStub struct {
-	response rbaccontract.GetSubjectRolesResponse
-	err      error
+	expectedUsername string
+	response         rbaccontract.GetSubjectRolesResponse
+	err              error
 }
 
 func (c runtimeClientStub) Publish(context.Context, string, any) error { return nil }
 
-func (c runtimeClientStub) Request(_ context.Context, _ string, _ any, response any) error {
+func (c runtimeClientStub) Request(_ context.Context, subject string, request any, response any) error {
+	if c.expectedUsername != "" {
+		lookup, ok := request.(rbaccontract.GetSubjectRolesRequest)
+		if !ok || subject != rbaccontract.GetSubjectRolesRPCSubject || lookup.Username != c.expectedUsername {
+			return errors.New("RBAC lookup did not use the authenticated username")
+		}
+	}
 	if c.err != nil {
 		return c.err
 	}
@@ -209,7 +222,7 @@ func TestHandleValidateAccessTokenRPCReturnsAuthenticated(t *testing.T) {
 	t.Parallel()
 
 	runtimeDeps := authRuntimeFixture(t, pamauth.Result{})
-	accessToken, issued := issueAccessToken(runtimeDeps, "testuser", "testuser", nil)
+	accessToken, issued := issueAccessToken(runtimeDeps, "testuser", "testuser", nil, "", "moments")
 	if !issued {
 		t.Fatal("issueAccessToken() failed")
 	}
@@ -226,6 +239,136 @@ func TestHandleValidateAccessTokenRPCReturnsAuthenticated(t *testing.T) {
 	}
 	if response.Username != "testuser" {
 		t.Fatalf("Username = %q, want testuser", response.Username)
+	}
+	if response.Application != "moments" {
+		t.Fatalf("Application = %q, want moments", response.Application)
+	}
+}
+
+// TestHandleRefreshPreservesApplicationClaim keeps the session app identity across rotation.
+func TestHandleRefreshPreservesApplicationClaim(t *testing.T) {
+	runtimeDeps, loginResponse := loginRPCFixture(t)
+	refreshed, err := handleRefreshRPC(runtimeDeps, rpcEnvelope(t, authcontract.RefreshRequest{
+		RefreshToken: loginResponse.RefreshToken,
+		UserAgent:    "lite-nas-test",
+	}))
+	if err != nil {
+		t.Fatalf("handleRefreshRPC() error = %v", err)
+	}
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(refreshed.AccessToken)
+	if err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	if claims.Application != "admin-panel" {
+		t.Fatalf("refreshed application = %q, want admin-panel", claims.Application)
+	}
+}
+
+// TestHandleLoginSignsRequestedApplication includes the server-selected app in its access token.
+func TestHandleLoginSignsRequestedApplication(t *testing.T) {
+	runtimeDeps := authRuntimeFixture(t, pamauth.Result{Code: pamauth.OutcomeAuthenticated, Username: "testuser"})
+	response, err := handleLoginRPC(runtimeDeps, rpcEnvelope(t, authcontract.LoginRequest{
+		Username: "testuser", Password: "testpassword", UserAgent: "lite-nas-test", Source: "moments",
+	}))
+	if err != nil {
+		t.Fatalf("handleLoginRPC() error = %v", err)
+	}
+	if response.AccessToken == "" {
+		t.Fatalf("login response = %#v, want an access token", response)
+	}
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(response.AccessToken)
+	if err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	if claims.Application != "moments" {
+		t.Fatalf("application claim = %q, want moments", claims.Application)
+	}
+}
+
+// TestRevokeSessionRejectsItsAccessToken covers live session revocation.
+func TestRevokeSessionRejectsItsAccessToken(t *testing.T) {
+	runtimeDeps, login := loginRPCFixture(t)
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(login.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken, issued := issueAccessToken(runtimeDeps, "admin", "admin", []string{"admin"}, "")
+	if !issued {
+		t.Fatal("admin token issuance failed")
+	}
+	response, err := handleRevokeSessionRPC(runtimeDeps, rpcEnvelope(t, authcontract.RevokeSessionRequest{AccessToken: adminToken, SessionID: claims.SessionID}))
+	if err != nil || !response.Revoked {
+		t.Fatalf("revoke = %#v, %v", response, err)
+	}
+	validated, err := handleValidateAccessTokenRPC(runtimeDeps, rpcEnvelope(t, authcontract.ValidateAccessTokenRequest{AccessToken: login.AccessToken}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validated.Valid {
+		t.Fatal("revoked access token accepted")
+	}
+}
+
+// TestListSessionsReturnsLoginSession covers administrator session discovery.
+func TestListSessionsReturnsLoginSession(t *testing.T) {
+	runtimeDeps, login := loginRPCFixture(t)
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(login.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken, issued := issueAccessToken(runtimeDeps, "admin", "admin", []string{"admin"}, "")
+	if !issued {
+		t.Fatal("admin token issuance failed")
+	}
+	response, err := handleListSessionsRPC(runtimeDeps, rpcEnvelope(t, authcontract.ListSessionsRequest{AccessToken: adminToken}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Sessions) != 1 || response.Sessions[0].SessionID != claims.SessionID {
+		t.Fatalf("sessions = %#v, want login session", response.Sessions)
+	}
+	if response.Sessions[0].Source != "admin-panel" {
+		t.Fatalf("source = %q, want admin-panel", response.Sessions[0].Source)
+	}
+}
+
+// TestRevokeSessionRequiresAdministrator covers the revocation RPC authorization boundary.
+func TestRevokeSessionRequiresAdministrator(t *testing.T) {
+	runtimeDeps, login := loginRPCFixture(t)
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(login.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := handleRevokeSessionRPC(runtimeDeps, rpcEnvelope(t, authcontract.RevokeSessionRequest{AccessToken: login.AccessToken, SessionID: claims.SessionID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Revoked {
+		t.Fatal("non-administrator revoked session")
+	}
+}
+
+// TestRevokeSessionRejectsRefreshToken covers refresh credential invalidation.
+func TestRevokeSessionRejectsRefreshToken(t *testing.T) {
+	runtimeDeps, login := loginRPCFixture(t)
+	claims, err := runtimeDeps.Tokens.Verifier.Verify(login.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken, issued := issueAccessToken(runtimeDeps, "admin", "admin", []string{"admin"}, "")
+	if !issued {
+		t.Fatal("admin token issuance failed")
+	}
+	response, err := handleRevokeSessionRPC(runtimeDeps, rpcEnvelope(t, authcontract.RevokeSessionRequest{AccessToken: adminToken, SessionID: claims.SessionID}))
+	if err != nil || !response.Revoked {
+		t.Fatalf("revoke = %#v, %v", response, err)
+	}
+	refreshed, err := handleRefreshRPC(runtimeDeps, rpcEnvelope(t, authcontract.RefreshRequest{RefreshToken: login.RefreshToken, UserAgent: "lite-nas-test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.AccessToken != "" {
+		t.Fatal("revoked refresh token accepted")
 	}
 }
 
@@ -504,8 +647,11 @@ func TestRegisterRPCHandlersRegistersAuthSubjects(t *testing.T) {
 		authcontract.RefreshRPCSubject,
 		authcontract.LogoutRPCSubject,
 		authcontract.ValidateAccessTokenRPCSubject,
+		authcontract.RevokeLoginSessionsRPCSubject,
 		authcontract.ServiceTokenLoginRPCSubject,
+		authcontract.IntegrityServiceLoginRPCSubject,
 		authcontract.ServiceTokenRefreshRPCSubject,
+		authcontract.IntegrityServiceRefreshRPCSubject,
 	} {
 		if server.handlers[subject] == nil {
 			t.Fatalf("handler for %q was not registered", subject)
@@ -525,6 +671,49 @@ func TestRegisterRPCHandlersReturnsRegistrationError(t *testing.T) {
 	}
 }
 
+// TestRegisterRPCHandlersStopsAtEachFailedSubject checks startup error propagation.
+func TestRegisterRPCHandlersStopsAtEachFailedSubject(t *testing.T) {
+	for _, subject := range []string{
+		authcontract.PasswordChangeStartRPCSubject,
+		authcontract.PasswordChangeReplyRPCSubject,
+		authcontract.RefreshRPCSubject,
+		authcontract.LogoutRPCSubject,
+		authcontract.ValidateAccessTokenRPCSubject,
+		authcontract.CaptionGrantIssueRPCSubject,
+		authcontract.CaptionGrantValidateRPCSubject,
+		authcontract.CaptionGrantRevokeRPCSubject,
+		authcontract.ServiceTokenLoginRPCSubject,
+		authcontract.IntegrityServiceLoginRPCSubject,
+		authcontract.ServiceTokenRefreshRPCSubject,
+		authcontract.IntegrityServiceRefreshRPCSubject,
+		authcontract.SetLockdownRPCSubject,
+	} {
+		t.Run(subject, func(t *testing.T) {
+			failure := errors.New("registration failed")
+			server := &runtimeRecordingServer{errs: map[string]error{subject: failure}}
+			if err := registerRPCHandlers(server, authRuntimeFixture(t, pamauth.Result{})); !errors.Is(err, failure) {
+				t.Fatalf("registration error = %v, want %v", err, failure)
+			}
+		})
+	}
+}
+
+// TestRegisteredRPCHandlersRejectMalformedPayloads checks every NATS adapter boundary.
+func TestRegisteredRPCHandlersRejectMalformedPayloads(t *testing.T) {
+	server := &runtimeRecordingServer{}
+	if err := registerRPCHandlers(server, authRuntimeFixture(t, pamauth.Result{})); err != nil {
+		t.Fatalf("register handlers: %v", err)
+	}
+	for subject, handler := range server.handlers {
+		t.Run(subject, func(t *testing.T) {
+			_, err := handler(t.Context(), messaging.Envelope{Payload: []byte("{")})
+			if (err != nil) != (subject == authcontract.SetLockdownRPCSubject) {
+				t.Fatalf("malformed payload error = %v for %s", err, subject)
+			}
+		})
+	}
+}
+
 func TestResolvePrincipalRolesReturnsFallbackOnRPCFailure(t *testing.T) {
 	t.Parallel()
 
@@ -540,14 +729,98 @@ func TestResolvePrincipalRolesReturnsFallbackOnRPCFailure(t *testing.T) {
 	}
 }
 
-func TestHandleLoginRPCUsesRBACUIDAndGroupsInToken(t *testing.T) {
+func TestLoginDoesNotIssueTokensWithoutResolvedIdentity(t *testing.T) {
+	for name, stub := range map[string]runtimeClientStub{
+		"RPC failure": {err: errors.New("rbac unavailable")},
+		"empty reply": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := authRuntimeFixture(t, pamauth.Result{Code: pamauth.OutcomeAuthenticated, Username: "testuser"})
+			deps.Client = stub
+			response, err := handleLoginRPC(deps, rpcEnvelope(t, authcontract.LoginRequest{
+				Username: "testuser", Password: "testpassword", UserAgent: "lite-nas-test",
+			}))
+			if err != nil || response.Status != authcontract.StatusServiceUnavailable {
+				t.Fatalf("login status = %q, error = %v, want service unavailable", response.Status, err)
+			}
+			if response.AccessToken != "" || response.RefreshToken != "" || deps.RefreshStore.Len() != 0 {
+				t.Fatal("login issued a session before resolving the user's identity")
+			}
+		})
+	}
+}
+
+func TestLoginRequiresUsernameFromPAM(t *testing.T) {
+	deps := authRuntimeFixture(t, pamauth.Result{Code: pamauth.OutcomeAuthenticated})
+	response, err := handleLoginRPC(deps, rpcEnvelope(t, authcontract.LoginRequest{
+		Username: "testuser", Password: "testpassword", UserAgent: "lite-nas-test",
+	}))
+	if err != nil || response.Status != authcontract.StatusServiceUnavailable {
+		t.Fatalf("login status = %q, error = %v, want service unavailable", response.Status, err)
+	}
+	if response.AccessToken != "" || response.RefreshToken != "" || deps.RefreshStore.Len() != 0 {
+		t.Fatal("login issued a session without a username from PAM")
+	}
+}
+
+type retryRoleClient struct {
+	runtimeClientStub
+	attempts int
+}
+
+func (c *retryRoleClient) Request(ctx context.Context, subject string, request any, response any) error {
+	c.attempts++
+	if c.attempts == 1 {
+		return context.DeadlineExceeded
+	}
+	return c.runtimeClientStub.Request(ctx, subject, request, response)
+}
+
+func TestLoginRetriesTransientRoleLookupFailure(t *testing.T) {
+	deps := authRuntimeFixture(t, pamauth.Result{Code: pamauth.OutcomeAuthenticated, Username: "testuser"})
+	client := &retryRoleClient{runtimeClientStub: runtimeClientStub{
+		response: rbaccontract.GetSubjectRolesResponse{UID: "1002", Groups: []string{"lite-nas-operator"}},
+	}}
+	deps.Client = client
+	response, err := handleLoginRPC(deps, rpcEnvelope(t, authcontract.LoginRequest{
+		Username: "testuser", Password: "testpassword", UserAgent: "lite-nas-test",
+	}))
+	assertLoginIssued(t, response, err)
+	assertAccessTokenClaims(t, deps, response.AccessToken, "1002", 1)
+	if client.attempts != 2 {
+		t.Fatalf("role lookup attempts = %d, want 2", client.attempts)
+	}
+}
+
+func TestRefreshCanRetryWithSameTokenAfterRoleLookupFailure(t *testing.T) {
+	deps, login := loginRPCFixture(t)
+	client := deps.Client
+	deps.Client = runtimeClientStub{err: errors.New("rbac unavailable")}
+	request := rpcEnvelope(t, authcontract.RefreshRequest{
+		RefreshToken: login.RefreshToken, UserAgent: "lite-nas-test",
+	})
+
+	failed, err := handleRefreshRPC(deps, request)
+	if err == nil || failed.AccessToken != "" || failed.RefreshToken != "" {
+		t.Fatal("refresh should report a role lookup error without issuing tokens")
+	}
+
+	deps.Client = client
+	recovered, err := handleRefreshRPC(deps, request)
+	if err != nil || recovered.AccessToken == "" || recovered.RefreshToken == "" || recovered.RefreshToken == login.RefreshToken {
+		t.Fatalf("original refresh token could not be rotated after recovery: %v", err)
+	}
+}
+
+func TestHandleLoginRPCResolvesAuthenticatedUsernameBeforeIssuingToken(t *testing.T) {
 	t.Parallel()
 
 	runtimeDeps := authRuntimeFixture(t, pamauth.Result{
 		Code:     pamauth.OutcomeAuthenticated,
-		Username: "testuser",
+		Username: "authenticated-user",
 	})
 	runtimeDeps.Client = runtimeClientStub{
+		expectedUsername: "authenticated-user",
 		response: rbaccontract.GetSubjectRolesResponse{
 			UID:    "1002",
 			Groups: []string{"wheel", "lite-nas-operator"},
@@ -555,12 +828,17 @@ func TestHandleLoginRPCUsesRBACUIDAndGroupsInToken(t *testing.T) {
 	}
 
 	response, err := handleLoginRPC(runtimeDeps, rpcEnvelope(t, authcontract.LoginRequest{
-		Username:  "testuser",
+		Username:  "submitted-user",
 		Password:  "testpassword",
 		UserAgent: "lite-nas-test",
+		Source:    "admin-panel",
 	}))
 	assertLoginIssued(t, response, err)
-	assertAccessTokenClaims(t, runtimeDeps, response.AccessToken, "1002", 2)
+	claims := mustVerifyAccessToken(t, runtimeDeps, response.AccessToken)
+	if claims.Login != "authenticated-user" || claims.Subject != "1002" {
+		t.Fatalf("issued identity = %q (%q), want authenticated-user (1002)", claims.Login, claims.Subject)
+	}
+	assertClaimRoles(t, claims.Roles, []string{"wheel", "lite-nas-operator"})
 }
 
 func assertLoginIssued(t *testing.T, response authcontract.LoginResponse, err error) {
@@ -592,7 +870,7 @@ func assertAccessTokenClaims(t *testing.T, runtimeDeps authRuntime, token string
 func authRuntimeFixture(t *testing.T, authResult pamauth.Result) authRuntime {
 	t.Helper()
 
-	publicKey, privateKey := authtokentest.MustGenerateEd25519Key(t)
+	publicKey, privateKey := cryptotest.MustGenerateEd25519Key(t)
 	issuer, err := authtoken.NewIssuer(authtoken.IssuerOptions{
 		Issuer:         "lite-nas-auth",
 		Audience:       "lite-nas-management-api",
@@ -625,6 +903,7 @@ func authRuntimeFixture(t *testing.T, authResult pamauth.Result) authRuntime {
 		RefreshStore:      sessions.NewStore(time.Now, sessions.StoreOptions{}),
 		ServiceTokenStore: newServiceTokenStore(time.Now),
 		Validator:         newRequestValidator(),
+		Client:            runtimeClientStub{response: rbaccontract.GetSubjectRolesResponse{UID: "1000"}},
 	}
 }
 
@@ -683,10 +962,22 @@ func loginRPCFixture(t *testing.T) (authRuntime, authcontract.LoginResponse) {
 		Username:  "testuser",
 		Password:  "testpassword",
 		UserAgent: "lite-nas-test",
+		Source:    "admin-panel",
 	}))
 	if err != nil {
 		t.Fatalf("handleLoginRPC() error = %v", err)
 	}
 
 	return runtimeDeps, loginResponse
+}
+
+func TestIntegrityServiceLoginRequiresDedicatedSubject(t *testing.T) {
+	deps := authRuntimeFixture(t, pamauth.Result{})
+	envelope := rpcEnvelope(t, authcontract.ServiceTokenLoginRequest{Service: authcontract.IntegrityServiceLogin})
+	envelope.Subject = authcontract.ServiceTokenLoginRPCSubject
+
+	response, err := handleServiceTokenLoginRPC(deps, envelope)
+	if err != nil || response.AccessToken != "" {
+		t.Fatalf("generic login issued an Integrity token: issued=%v, error=%v", response.AccessToken != "", err)
+	}
 }

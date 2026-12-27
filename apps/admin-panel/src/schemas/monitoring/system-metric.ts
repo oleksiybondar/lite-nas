@@ -29,6 +29,8 @@ export const systemMetricMemSampleSchema = z.object({
 export const systemMetricSnapshotSchema = z.object({
   CPU: systemMetricCpuSampleSchema,
   Mem: systemMetricMemSampleSchema,
+  Swap: systemMetricMemSampleSchema.optional(),
+  Zram: systemMetricMemSampleSchema.extend({ RamUsedBytes: z.number().optional() }).optional(),
   Timestamp: z.string(),
 });
 

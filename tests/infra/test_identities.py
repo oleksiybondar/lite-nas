@@ -6,6 +6,7 @@ from hyperiontf import CLIClient
 NON_INTERACTIVE_USERS = [
     "lite-nas-web-gateway",
     "lite-nas-system-metrics",
+    "lite-nas-zfs-metrics",
     "lite-nas-sys-log-mgr",
     "lite-nas-sec-log-mgr",
 ]
@@ -13,6 +14,7 @@ NON_INTERACTIVE_USERS = [
 USER_DOMAIN_MARKS = {
     "lite-nas-web-gateway": pytest.mark.WebGateway,
     "lite-nas-system-metrics": pytest.mark.SystemMetrics,
+    "lite-nas-zfs-metrics": pytest.mark.ZFSMetrics,
     "lite-nas-sys-log-mgr": pytest.mark.SystemLoggingManager,
     "lite-nas-sec-log-mgr": pytest.mark.SecurityLoggingManager,
 }

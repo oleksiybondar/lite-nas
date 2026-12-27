@@ -45,7 +45,7 @@ ETC_PERMISSION_CASES = [
     pytest.param(
         "/etc/lite-nas",
         f"root:{LITE_NAS_GROUP}",
-        "711",
+        "751",
         id="etc-lite-nas-dir",
     ),
     pytest.param(
@@ -108,6 +108,27 @@ ETC_PERMISSION_CASES = [
         "640",
         id="security-logging-manager-cli-conf",
     ),
+]
+
+ENV_FILE_CASES = [
+    "antivirus.env",
+    "file-service.env",
+    "log-analysis.env",
+    "network-metrics.env",
+    "network-security.env",
+    "nginx.env",
+    "process-metrics.env",
+    "rbac-service.env",
+    "resources-monitor.env",
+    "security-email-notifier.env",
+    "security-logging-manager.env",
+    "stream-service.env",
+    "system-email-notifier.env",
+    "system-logging-manager.env",
+    "system-metrics.env",
+    "web-gateway.env",
+    "zfs-manager.env",
+    "zfs-metrics.env",
 ]
 
 LOG_PERMISSION_CASES = [
@@ -254,6 +275,34 @@ def test_lite_nas_etc_paths_have_expected_permissions(
     - The path exists and matches the expected owner/group and mode.
     """
     assert_path_owner_and_mode(cli_client, path, owner_group, mode)
+
+
+@pytest.mark.infra
+@pytest.mark.parametrize("env_file", ENV_FILE_CASES)
+def test_container_identity_environment_files_are_visible_but_unreadable(
+    cli_client: CLIClient,
+    env_file: str,
+) -> None:
+    """Test case: container identity env files can be located but not read by the test account.
+
+    Preparation:
+    - The LiteNAS package has generated the parametrized container identity file.
+
+    Action:
+    - Inspect the known path's metadata and check read access as the test account.
+
+    Expected result:
+    - The file exists, is owned by root with mode 0600, and is not readable by
+      the unprivileged test account.
+    """
+    path = f"/etc/lite-nas/{env_file}"
+    cli_client.execute(
+        f"ls -1 /etc/lite-nas | grep -Fxq '{env_file}' && "
+        f"test -f '{path}' && "
+        f"test \"$(stat -c '%U:%G %a' '{path}')\" = 'root:root 600' && "
+        f"! test -r '{path}'"
+    )
+    cli_client.assert_exit_code(0)
 
 
 @pytest.mark.infra

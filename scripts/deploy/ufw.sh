@@ -12,12 +12,7 @@ readonly LITE_NAS_UFW_CONF_TARGET="${LITE_NAS_UFW_CONF_TARGET:-/etc/ufw/ufw.conf
 deploy.ufw.requireTools() {
 	local tool
 	local tools=(
-		awk
-		grep
 		install
-		sed
-		sort
-		yes
 	)
 
 	for tool in "${tools[@]}"; do
@@ -41,53 +36,19 @@ deploy.ufw.installConfig() {
 	install -m 0644 "$LITE_NAS_UFW_CONF_SOURCE" "$LITE_NAS_UFW_CONF_TARGET"
 }
 
-deploy.ufw.deleteNumberedRule() {
-	local rule_number="$1"
-
-	yes | ufw delete "$rule_number" >/dev/null
-}
-
-deploy.ufw.removeAllowRulesForPort() {
-	local port="$1"
-	local status_output
-	local rule_numbers
-	local rule_number
-
-	status_output="$(ufw status numbered || true)"
-	rule_numbers="$(printf '%s\n' "$status_output" |
-		awk -v port="$port" '$0 ~ (port "/tcp") && /ALLOW IN/ {
-			if (match($0, /^\[[[:space:]]*[0-9]+]/)) {
-				rule = substr($0, RSTART + 1, RLENGTH - 2)
-				gsub(/[[:space:]]/, "", rule)
-				print rule
-			}
-		}' |
-		sort -rn)"
-
-	if [ -z "$rule_numbers" ]; then
-		return 0
-	fi
-
-	log.pushTask "Removing UFW allow rules for ${port}/tcp"
-	while IFS= read -r rule_number; do
-		if [ -z "$rule_number" ]; then
-			continue
-		fi
-		deploy.ufw.deleteNumberedRule "$rule_number"
-	done <<<"$rule_numbers"
-	log.popTask
-}
-
 deploy.ufw.applyPolicy() {
 	log.requireCommand "ufw" "Install UFW and retry."
 	log.pushTask "Applying LiteNAS UFW policy"
+	# Keep the allow list extensible through explicit rules before the default policy.
 	ufw default deny incoming
+	ufw default deny routed
 	ufw default allow outgoing
-	deploy.ufw.removeAllowRulesForPort 80
-	deploy.ufw.removeAllowRulesForPort 25
-	deploy.ufw.removeAllowRulesForPort 465
-	deploy.ufw.removeAllowRulesForPort 587
+	ufw insert 1 deny in on docker0 comment 'LiteNAS default bridge host isolation'
+	# Install the managed rules without deleting operator rules that share a port.
 	ufw allow 443/tcp
+	ufw insert 1 allow in on br-ln-smtp from 172.30.79.2 to 172.30.79.1 port 25 proto tcp comment 'LiteNAS system SMTP'
+	ufw insert 1 allow in on br-ln-smtp from 172.30.79.3 to 172.30.79.1 port 25 proto tcp comment 'LiteNAS security SMTP'
+	ufw insert 1 allow in on br-ln-mom-eg from 172.30.84.2 to 172.30.84.1 port 8084 proto tcp comment 'LiteNAS Moments geocoder'
 	ufw deny 25/tcp
 	ufw deny 465/tcp
 	ufw deny 587/tcp

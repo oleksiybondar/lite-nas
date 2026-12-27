@@ -72,6 +72,23 @@ export const toSystemRamChartSeries = (items: SystemMetricSnapshotDTO[]): Metric
   values: items.map((item) => item.Mem.UsedPct),
 });
 
+/** Builds swap usage history from snapshots that contain the requested swap counters. */
+export const toSystemSwapChartSeries = (
+  items: SystemMetricSnapshotDTO[],
+  source: "Swap" | "Zram" = "Swap",
+): MetricChartSeries => {
+  const stamps: string[] = [];
+  const values: number[] = [];
+  for (const item of items) {
+    const sample = item[source];
+    if (sample !== undefined) {
+      stamps.push(item.Timestamp);
+      values.push(sample.UsedPct);
+    }
+  }
+  return { stamps, values };
+};
+
 /**
  * Browser-facing summary and series data consumed by the system metrics card.
  */
@@ -88,6 +105,12 @@ export type SystemMetricsCardData = {
   availableRam: string;
   totalCpuSeries: MetricChartSeries;
   ramSeries: MetricChartSeries;
+  swapSeries: MetricChartSeries;
+  swap?: SystemMetricSnapshotDTO["Swap"];
+  zram?: {
+    sample: NonNullable<SystemMetricSnapshotDTO["Zram"]>;
+    series: MetricChartSeries;
+  };
   perCoreCpuSeries: MetricMultiChartSeries;
 };
 
@@ -128,6 +151,11 @@ export const buildSystemMetricsCardData = (
     availableRam: formatMetricBytes(latestItem.Mem.TotalBytes - latestItem.Mem.UsedBytes),
     totalCpuSeries: toSystemTotalCpuChartSeries(items),
     ramSeries: toSystemRamChartSeries(items),
+    swapSeries: toSystemSwapChartSeries(items),
+    ...(latestItem.Swap === undefined ? {} : { swap: latestItem.Swap }),
+    ...(latestItem.Zram === undefined
+      ? {}
+      : { zram: { sample: latestItem.Zram, series: toSystemSwapChartSeries(items, "Zram") } }),
     perCoreCpuSeries: toSystemPerCoreCpuChartSeries(items),
   };
 };
@@ -150,5 +178,6 @@ const buildEmptySystemMetricsCardData = (
   availableRam: "N/A",
   totalCpuSeries: toSystemTotalCpuChartSeries(items),
   ramSeries: toSystemRamChartSeries(items),
+  swapSeries: toSystemSwapChartSeries(items),
   perCoreCpuSeries: toSystemPerCoreCpuChartSeries(items),
 });

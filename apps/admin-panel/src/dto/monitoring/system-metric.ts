@@ -21,6 +21,8 @@ export type SystemMetricMemSampleDTO = {
 export type SystemMetricSnapshotDTO = {
   CPU: SystemMetricCPUSampleDTO;
   Mem: SystemMetricMemSampleDTO;
+  Swap?: SystemMetricMemSampleDTO | undefined;
+  Zram?: (SystemMetricMemSampleDTO & { RamUsedBytes?: number | undefined }) | undefined;
   Timestamp: string;
 };
 

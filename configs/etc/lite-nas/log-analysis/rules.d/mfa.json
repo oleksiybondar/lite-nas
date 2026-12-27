@@ -1,0 +1,49 @@
+{
+  "instances": [
+    {
+      "id": "mfa_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "one_shot": true,
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2,
+      "event_id_prefix": "secmfa"
+    }
+  ],
+  "rules": [
+    {
+      "id": "mfa_login_failed",
+      "enabled": true,
+      "source": "auth",
+      "category": "mfa_login_failed",
+      "pattern": "^(sshd|login|su|su-l|litenas-auth)\\(pam_google_auth\\): Invalid verification code for [A-Za-z0-9_.-]+$",
+      "account_pattern": "Invalid verification code for ([A-Za-z0-9_.-]+)$",
+      "instance": "mfa_security_event",
+      "severity": "error",
+      "lockdown": false,
+      "name": "Login blocked by OTP verification failure",
+      "explanation": "An invalid verification code caused a PAM login attempt to fail.",
+      "possible_reactions": ["Review recent authentication activity for the account."],
+      "email": true
+    },
+    {
+      "id": "mfa_disabled",
+      "enabled": true,
+      "source": "container_auth",
+      "category": "mfa_disabled",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=mfa_disabled user=[A-Za-z0-9_.-]+$",
+      "account_pattern": "user=([A-Za-z0-9_.-]+)$",
+      "instance": "mfa_security_event",
+      "severity": "error",
+      "lockdown": false,
+      "name": "MFA disabled",
+      "explanation": "The user disabled MFA through LiteNAS settings.",
+      "possible_reactions": ["Confirm the change was authorized."],
+      "email": true
+    }
+  ]
+}

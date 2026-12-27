@@ -37,6 +37,8 @@ export type ValueLineChartLine = {
  * Input contract accepted by the dynamic value line chart component.
  */
 export type ValueLineChartProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * Maximum number of values represented by the fixed X scale.
    */
@@ -53,4 +55,14 @@ export type ValueLineChartProps = {
    * Ordered value series plotted on a dynamic vertical scale.
    */
   valuesByKey: Record<string, number[]>;
+  /** Optional value/color stops for a single-series sensor chart. */
+  colorStops?: { value: number; color: string }[];
+  /** Optional labeled horizontal guides for sensor thresholds. */
+  guideStops?: {
+    value: number;
+    color: string;
+    label: string;
+    showBar: boolean;
+    showLabel: boolean;
+  }[];
 };

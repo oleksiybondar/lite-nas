@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS antivirus scanner and signature updater resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=200%
+MemoryHigh=2400M
+MemoryMax=3381M
+MemorySwapMax=1691M

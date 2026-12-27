@@ -2,6 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"regexp"
+	"slices"
+
+	"lite-nas/shared/authtoken"
+	authcontract "lite-nas/shared/contracts/auth"
+	loggingcontract "lite-nas/shared/contracts/loggingmanager"
+	"lite-nas/shared/loggingmanager/enum"
+	"lite-nas/shared/messaging"
 
 	sharedcontracts "lite-nas/shared/contracts"
 	securityloggingmanagercontract "lite-nas/shared/contracts/securityloggingmanager"
@@ -40,6 +49,7 @@ func buildNATSSubjects() sharedloggingmanagernats.Subjects {
 		AlertOccurrenceSubject:                  securityloggingmanagercontract.AlertOccurrenceSubject,
 		GetAlertsRPCSubject:                     securityloggingmanagercontract.GetAlertsRPCSubject,
 		GetAlertRPCSubject:                      securityloggingmanagercontract.GetAlertRPCSubject,
+		GetAlertOccurrencesRPCSubject:           securityloggingmanagercontract.GetAlertOccurrencesRPCSubject,
 		GetActiveAlertsRPCSubject:               securityloggingmanagercontract.GetActiveAlertsRPCSubject,
 		GetUnacknowledgedActiveAlertsRPCSubject: securityloggingmanagercontract.GetUnacknowledgedActiveAlertsRPCSubject,
 		UpdateAlertStateRPCSubject:              securityloggingmanagercontract.UpdateAlertStateRPCSubject,
@@ -52,9 +62,11 @@ func buildAuthorizationPolicy(subjects sharedloggingmanagernats.Subjects) shared
 	allowedRoles := roleauth.AllowedRoles(roleauth.RequirementSecurity)
 
 	return sharedloggingmanagernats.AuthorizationPolicy{
+		AuthorizeService: authorizeIntegrityAlert,
 		RPCRolesBySubject: map[string][]string{
 			subjects.GetAlertsRPCSubject:                     allowedRoles,
 			subjects.GetAlertRPCSubject:                      allowedRoles,
+			subjects.GetAlertOccurrencesRPCSubject:           allowedRoles,
 			subjects.GetActiveAlertsRPCSubject:               allowedRoles,
 			subjects.GetUnacknowledgedActiveAlertsRPCSubject: allowedRoles,
 			subjects.UpdateAlertStateRPCSubject:              allowedRoles,
@@ -65,5 +77,28 @@ func buildAuthorizationPolicy(subjects sharedloggingmanagernats.Subjects) shared
 			subjects.AlertSubject:           allowedRoles,
 			subjects.AlertOccurrenceSubject: allowedRoles,
 		},
+	}
+}
+
+var integrityEventID = regexp.MustCompile(`^integrity_[0-9]{8}$`)
+
+// authorizeIntegrityAlert limits the Integrity token to creating and resolving its own alerts.
+// The registered handlers still validate the complete payload before modifying state.
+func authorizeIntegrityAlert(claims authtoken.AccessClaims, envelope messaging.Envelope) bool {
+	if claims.Login != authcontract.IntegrityServiceLogin || !slices.Contains(claims.Scopes, securityloggingmanagercontract.IntegrityAlertScope) {
+		return false
+	}
+	switch envelope.Subject {
+	case securityloggingmanagercontract.AlertSubject:
+		var input loggingcontract.AlertPayload
+		return json.Unmarshal(envelope.Payload, &input) == nil &&
+			input.Category == "integrity" && input.Source == sharedcontracts.ServiceLiteNASIntegrity &&
+			integrityEventID.MatchString(input.EventID)
+	case securityloggingmanagercontract.UpdateAlertStateRPCSubject:
+		var input loggingcontract.UpdateAlertStateInput
+		return json.Unmarshal(envelope.Payload, &input) == nil &&
+			input.Status == enum.StatusNormal && integrityEventID.MatchString(input.EventID)
+	default:
+		return false
 	}
 }

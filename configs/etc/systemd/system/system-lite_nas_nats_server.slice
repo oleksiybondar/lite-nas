@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS NATS container resource controls
+
+[Slice]
+CPUWeight=200
+CPUQuota=100%
+MemoryHigh=128M
+MemoryMax=142M
+MemorySwapMax=142M

@@ -1,0 +1,2 @@
+Defaults:lite-nas-journal-manager timestamp_timeout=0, !pam_session, !pam_setcred, !use_pty
+lite-nas-journal-manager ALL=(root) NOPASSWD: /usr/libexec/lite-nas/journal-manager vacuum *

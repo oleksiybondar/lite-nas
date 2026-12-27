@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS mount-monitor container resource controls
+
+[Slice]
+CPUWeight=200
+CPUQuota=20%
+MemoryHigh=16M
+MemoryMax=19M
+MemorySwapMax=19M

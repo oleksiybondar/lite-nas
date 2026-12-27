@@ -11,10 +11,14 @@ import (
 // Tail intents:
 //   - RuntimeStateUpdates are de-duplicated by key; only the latest value per
 //     key is persisted at flush tail.
-//   - TouchesOccurrences indicates the batch touched occurrence inserts and
-//     should append max-occurrence cleanup once for the transaction.
+//   - OccurrenceEventID, when present, requests retention for the event
+//     receiving an occurrence. Each event is pruned once per transaction.
 type WriteRequest struct {
 	Query               query.Query
 	RuntimeStateUpdates []dto.RuntimeStateRow
-	TouchesOccurrences  bool
+	OccurrenceEventID   *string
+	// Completion is optional. For lifecycle writes the Core owns a capacity-one
+	// channel and reads exactly one result; the Writer is the sole sender and
+	// never closes it. The result follows the transaction containing this query.
+	Completion chan<- error
 }

@@ -1,0 +1,58 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-nfs flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+
+  capability setuid,
+  capability setgid,
+  capability kill,
+  capability dac_read_search,
+  capability dac_override,
+  capability chown,
+  capability fowner,
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix,
+  signal (send, receive),
+
+  /sbin/docker-init ix,
+  /usr/local/bin/{share-container,nfs-manager} ix,
+  /usr/bin/{ganesha.nfsd,dbus-daemon,dbus-send} ix,
+  /usr/lib/** mr,
+  /usr/local/share/lite-nas/nfs-management-bus.conf r,
+  /etc/ganesha/** r,
+  /etc/idmapd.conf r,
+  /var/lib/lite-nas/nfs/** rwk,
+  /var/lib/nfs/** rwkl,
+  /run/ganesha/** rwkl,
+  /run/lite-nas-sharing/ r,
+  /run/lite-nas-sharing/** rwk,
+  /etc/lite-nas/nfs-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-nfs-manager/client.{crt,key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/nfs-manager.log rw,
+  # VFS walks export paths from the container root and probes mounted directories.
+  owner / r,
+  owner /dev/ r,
+  /shares/ r,
+  /shares/** rwkl,
+  /share-sources/ r,
+  /share-sources/** rwkl,
+  /run/lite-nas-share-sources/broker.sock rw,
+  # The host broker binds this path in its own mount namespace.
+  /run/lite-nas-share-sources-nfs/control/broker.sock rw,
+  /tmp/** rwkl,
+  /proc/*/mountinfo r,
+  # Ganesha resolves /etc/mtab through /proc/self/mounts for VFS exports.
+  owner /proc/[0-9]*/mounts r,
+  /sys/fs/cgroup/cpu.max r,
+
+  include if exists <local/usr.libexec.lite-nas.nfs-container>
+}

@@ -1,0 +1,71 @@
+[Unit]
+Description=LiteNAS NATS container
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target lite-nas-cli-nats.service
+Requires=system-lite_nas_nats_server.slice
+After=system-lite_nas_nats_server.slice
+
+[Service]
+MemorySwapMax=0
+EnvironmentFile=/etc/lite-nas/nats-server.env
+ExecStartPre=/usr/libexec/lite-nas/scripts/deploy/nats-networks.sh
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-nats \
+    --cgroup-parent=system-lite_nas_nats_server.slice \
+    --memory=141m \
+    --memory-swap=282m \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network=name=lite-nas-operational,alias=lite-nas-nats-operational,mac-address=02:4c:4e:4d:00:05 \
+    --network=name=lite-nas-security,alias=lite-nas-nats-security,mac-address=02:4c:4e:4d:00:06 \
+    --network=name=lite-nas-ai,alias=lite-nas-nats-ai,mac-address=02:4c:4e:4d:00:07 \
+    --network=name=lite-nas-monitoring,mac-address=02:4c:4e:4d:00:01 \
+    --network=name=lite-nas-auth,mac-address=02:4c:4e:4d:00:02 \
+    --network=name=lite-nas-moments,alias=lite-nas-nats-moments,mac-address=02:4c:4e:4d:00:03 \
+    --network=name=lite-nas-cli,mac-address=02:4c:4e:4d:00:04 \
+    --sysctl=net.ipv4.ip_forward=0 \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-nats \
+    --pids-limit=128 \
+    --user=${NATS_UID}:${NATS_GID} \
+    --tmpfs /tmp:rw,nosuid,nodev,size=32m \
+    --volume /etc/nats-server.conf:/etc/nats-server.conf:ro \
+    --volume /etc/nats-server/service.conf:/etc/nats-server/service.conf:ro \
+    --volume /etc/nats-server/jetstream.conf:/etc/nats-server/jetstream.conf:ro \
+    --volume /etc/nats-server/authorization.conf:/etc/nats-server/authorization.conf:ro \
+    --mount type=bind,src=/etc/nats-server/accounts,dst=/etc/nats-server/accounts,readonly \
+    --volume /etc/nats-server/tls.conf:/etc/nats-server/tls.conf:ro \
+    --volume /etc/nats-server/logging.conf:/etc/nats-server/logging.conf:ro \
+    --volume /etc/nats-server/certificates/server.crt:/etc/nats-server/certificates/server.crt:ro \
+    --volume /etc/nats-server/certificates/server.key:/etc/nats-server/certificates/server.key:ro \
+    --volume /etc/nats-server/certificates/root-ca.crt:/etc/nats-server/certificates/root-ca.crt:ro \
+    --volume /var/log/lite-nas/nats-server.log:/var/log/nats-server.log:rw \
+    ${NATS_IMAGE} $NATS_LISTEN_ARGS -c /etc/nats-server.conf -l /var/log/nats-server.log
+ExecStop=/usr/bin/docker stop --timeout 20 lite-nas-nats
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-nats
+ExecReload=/usr/bin/docker kill --signal=HUP lite-nas-nats
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

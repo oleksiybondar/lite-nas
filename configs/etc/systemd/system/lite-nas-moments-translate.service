@@ -1,0 +1,66 @@
+[Unit]
+Description=LiteNAS Moments translation model service
+After=docker.service nats-server.service lite-nas-before-startup.service
+Wants=docker.service nats-server.service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_moments_models-translate.slice
+After=system-lite_nas_moments_models-translate.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+User=root
+EnvironmentFile=/etc/lite-nas/moments-translate.env
+ExecStartPre=/usr/bin/docker image inspect ${MODEL_IMAGE}
+# Config and transport trust/identity are read-only. OPUS ONNX weights are
+# mounted read-only, and no host media paths are exposed. Attached Docker
+# reports the image-installed model process output and exit. Only this worker's
+# host log file is writable.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-moments-translate \
+    --cgroup-parent=system-lite_nas_moments_models-translate.slice \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network lite-nas-moments \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-moments-translate \
+    --pids-limit=64 \
+    --oom-score-adj=500 \
+    --memory=96m \
+    --memory-swap=1120m \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+    --user=${MODEL_USER_ID}:${MODEL_GROUP_ID} \
+    --volume /etc/lite-nas/moments.conf:/etc/lite-nas/moments.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-moments-translate:/etc/lite-nas/certificates/transport/lite-nas-moments-translate:ro \
+    --volume /usr/local/lib/lite-nas/moments/opus-onnx-model:/usr/local/lib/lite-nas/moments/opus-onnx-model:ro \
+    --volume /var/log/lite-nas/moments-translate.log:/var/log/lite-nas/moments-translate.log:rw \
+    ${MODEL_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-moments-translate
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-moments-translate
+Restart=no
+TimeoutStartSec=300s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

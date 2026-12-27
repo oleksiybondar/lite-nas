@@ -1,0 +1,140 @@
+{
+  "rules": [
+    {
+      "id": "cpu_warning",
+      "name": "Reduce CPU cap for power or temperature warning",
+      "description": "Protect the host when input voltage or CPU temperature reaches a warning level.",
+      "explanation": "A warning, error, or critical power or CPU-temperature alert starts the first protective stage. After source alerts clear for five minutes, the service verifies the 1900 MHz recovery cap.",
+      "mitigation": "The service caps the CPU at 1800 MHz. Check the live policy with `cpupower frequency-info`. For a manual change, use `sudo cpupower frequency-set --max 1800MHz`; restore 1900 MHz only after the condition clears.",
+      "enabled": true,
+      "correlate_by": "event_id",
+      "steps": [
+        { "id_prefix": "snsvwrn", "source": "sensor-monitor", "category": "sensor.power.input" },
+        { "id_prefix": "snsverr", "source": "sensor-monitor", "category": "sensor.power.input" },
+        { "id_prefix": "snsvcrit", "source": "sensor-monitor", "category": "sensor.power.input" },
+        {
+          "id_prefix": "snstwrn",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        },
+        {
+          "id_prefix": "snsterr",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        },
+        {
+          "id_prefix": "snstcrit",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        }
+      ],
+      "action": {
+        "kind": "cpu_stage",
+        "level": "warning",
+        "active_khz": 1800000,
+        "normal_khz": 1900000,
+        "cooldown": "5m"
+      },
+      "output": {
+        "id_prefix": "opswarn",
+        "category": "operational_safety.cpu",
+        "severity": "warning",
+        "message": "CPU capped at 1800 MHz for power or temperature"
+      }
+    },
+    {
+      "id": "cpu_error",
+      "name": "Reduce CPU cap for power or temperature error",
+      "description": "Tighten the CPU cap when input voltage or CPU temperature reaches an error level.",
+      "explanation": "An error or critical alert activates this stage after the warning stage. After its source alerts and the critical stage clear, the service waits five minutes and verifies the parent stage's 1800 MHz cap.",
+      "mitigation": "The service caps the CPU at 1600 MHz. Check the live policy with `cpupower frequency-info`. For a manual change, use `sudo cpupower frequency-set --max 1600MHz`; restore 1800 MHz only after the error condition clears.",
+      "enabled": true,
+      "correlate_by": "event_id",
+      "steps": [
+        { "id_prefix": "snsverr", "source": "sensor-monitor", "category": "sensor.power.input" },
+        { "id_prefix": "snsvcrit", "source": "sensor-monitor", "category": "sensor.power.input" },
+        {
+          "id_prefix": "snsterr",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        },
+        {
+          "id_prefix": "snstcrit",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        }
+      ],
+      "action": {
+        "kind": "cpu_stage",
+        "level": "error",
+        "parent_rule": "cpu_warning",
+        "active_khz": 1600000,
+        "normal_khz": 1800000,
+        "cooldown": "5m"
+      },
+      "output": {
+        "id_prefix": "opserr",
+        "category": "operational_safety.cpu",
+        "severity": "error",
+        "message": "CPU capped at 1600 MHz for power or temperature"
+      }
+    },
+    {
+      "id": "cpu_critical",
+      "name": "Reduce CPU cap for critical power or temperature",
+      "description": "Apply the strongest configured CPU cap during critical power or temperature conditions.",
+      "explanation": "A critical alert activates this stage after the warning and error stages. After critical source alerts clear for five minutes, the service verifies the parent stage's 1600 MHz cap.",
+      "mitigation": "The service caps the CPU at 1500 MHz. Check the live policy with `cpupower frequency-info`. For a manual change, use `sudo cpupower frequency-set --max 1500MHz`; restore 1600 MHz only after the critical condition clears.",
+      "enabled": true,
+      "correlate_by": "event_id",
+      "steps": [
+        { "id_prefix": "snsvcrit", "source": "sensor-monitor", "category": "sensor.power.input" },
+        {
+          "id_prefix": "snstcrit",
+          "source": "sensor-monitor",
+          "category": "sensor.temperature.cpu"
+        }
+      ],
+      "action": {
+        "kind": "cpu_stage",
+        "level": "critical",
+        "parent_rule": "cpu_error",
+        "active_khz": 1500000,
+        "normal_khz": 1600000,
+        "cooldown": "5m"
+      },
+      "output": {
+        "id_prefix": "opscrit",
+        "category": "operational_safety.cpu",
+        "severity": "critical",
+        "message": "CPU capped at 1500 MHz for power or temperature"
+      }
+    },
+    {
+      "id": "cpu_normal",
+      "name": "Record verified return to normal CPU cap",
+      "description": "Record that the CPU cap has returned to its configured normal level.",
+      "explanation": "This rule matches the normalized warning-stage event after staged recovery has verified the 1900 MHz cap. It publishes an informational record and does not change the CPU cap.",
+      "mitigation": "No CPU change is performed by this rule. Inspect the restored policy with `cpupower frequency-info`.",
+      "enabled": true,
+      "correlate_by": "event_id",
+      "steps": [
+        { "id_prefix": "opswarn", "source": "operational-safety-automation", "state": "normal" }
+      ],
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 1,
+        "max_keys": 128,
+        "max_idle": "10m"
+      },
+      "action": { "kind": "emit_normal" },
+      "output": {
+        "id_prefix": "opsnorm",
+        "category": "operational_safety.cpu",
+        "severity": "info",
+        "message": "CPU restored to the configured normal cap"
+      }
+    }
+  ]
+}

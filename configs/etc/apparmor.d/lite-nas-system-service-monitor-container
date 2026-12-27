@@ -1,0 +1,22 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-system-service-monitor-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+
+  /usr/libexec/lite-nas/system-service-monitor ix,
+  /usr/bin/systemctl ix,
+  /etc/lite-nas/system-service-monitor.conf r,
+  /var/log/system-service-monitor.log rw,
+  /run/systemd/system/ r,
+  /run/dbus/system_bus_socket rw,
+  dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),
+
+  /tmp/ rw,
+  /tmp/** rwk,
+
+  include if exists <local/lite-nas-system-service-monitor-container>
+}

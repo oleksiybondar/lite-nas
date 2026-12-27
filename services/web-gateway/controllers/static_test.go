@@ -3,8 +3,36 @@ package controllers
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"lite-nas/shared/fileio"
 )
+
+// TestPackagedStaticFileRevalidates verifies conditional requests for an on-disk bundle.
+func TestPackagedStaticFileRevalidates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.js")
+	if err := os.WriteFile(path, []byte("example bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := fileio.NewFileReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := staticControllerFixture()
+	controller.files.IndexJS = reader
+	request := httptest.NewRequest(http.MethodGet, "/assets/index.js", nil)
+	request.Header.Set("If-Modified-Since", time.Now().UTC().Add(time.Second).Format(http.TimeFormat))
+	recorder := httptest.NewRecorder()
+
+	controller.ServeIndexJS(recorder, request)
+
+	if recorder.Code != http.StatusNotModified || recorder.Body.Len() != 0 {
+		t.Fatalf("conditional response = %d, %q, want 304 with no body", recorder.Code, recorder.Body.String())
+	}
+}
 
 type stubReader struct {
 	data []byte

@@ -17,7 +17,7 @@ func NewWorkersModule(
 	cfg serviceconfig.MetricsConfig,
 	channels Channels,
 ) (Workers, error) {
-	timerWorker, pollTicks, err := sharedworkers.NewPollingTimerWorker(cfg.PollInterval, 1)
+	timerWorker, pollTicks, err := sharedworkers.NewNonBlockingPollingTimerWorker(cfg.PollInterval)
 	if err != nil {
 		return Workers{}, err
 	}

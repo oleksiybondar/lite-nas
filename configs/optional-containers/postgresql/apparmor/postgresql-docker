@@ -1,0 +1,45 @@
+#include <tunables/global>
+
+profile postgresql-docker flags=(attach_disconnected,mediate_deleted) {
+    #include <abstractions/base>
+    #include <abstractions/nameservice>
+    #include <abstractions/ssl_certs>
+
+    network inet stream,
+    network inet dgram,
+    network inet6 stream,
+    network inet6 dgram,
+    network unix stream,
+    network unix dgram,
+
+    /usr/lib/postgresql/18/bin/{postgres,psql,pg_isready,pg_controldata} mrix,
+    /usr/lib/postgresql/18/lib/** mr,
+    /usr/share/postgresql/18/** r,
+
+    /etc/postgresql-custom/ r,
+    /etc/postgresql-custom/** r,
+    /var/lib/postgresql/ r,
+    /var/lib/postgresql/** rwk,
+    /run/postgresql/ rw,
+    /run/postgresql/** rwk,
+    /tmp/ rw,
+    /tmp/.s.PGSQL.* rwk,
+    /dev/shm/ r,
+    /dev/shm/PostgreSQL.* rwk,
+    /proc/sys/kernel/shmmax r,
+    /proc/sys/kernel/shmall r,
+    /proc/sys/vm/overcommit_memory r,
+    owner @{PROC}/@{pid}/mountinfo r,
+
+    deny capability,
+    deny mount,
+    deny umount,
+    deny pivot_root,
+    deny ptrace,
+
+    signal (send, receive) peer=postgresql-docker,
+    signal (receive) peer=unconfined,
+    signal (receive) set=(int, term, kill) peer=runc,
+
+    include if exists <local/postgresql-docker>
+}

@@ -1,0 +1,61 @@
+[Unit]
+Description=LiteNAS PostgreSQL 18 container
+Requires=docker.service lite-nas-before-startup.service apparmor.service system-lite_nas_postgresql.slice
+Wants=network-online.target zfs-mount.service
+After=docker.service lite-nas-before-startup.service apparmor.service network-online.target zfs-mount.service system-lite_nas_postgresql.slice
+PartOf=docker.service
+RequiresMountsFor=/var/lib/docker /var/lib/postgresql-docker /etc/postgresql-docker
+AssertPathIsMountPoint=/var/lib/postgresql-docker
+AssertPathIsMountPoint=/etc/postgresql-docker
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+MemorySwapMax=0
+EnvironmentFile=/etc/lite-nas/postgresql-container.env
+ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh postgresql-docker /usr/bin/docker run \
+    --rm \
+    --name postgresql18 \
+    --pull=never \
+    --cgroup-parent=system-lite_nas_postgresql.slice \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network=host \
+    --userns=host \
+    --user=${POSTGRES_UID}:${POSTGRES_GID} \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=postgresql-docker \
+    --stop-signal=SIGINT \
+    --stop-timeout=90 \
+    --memory=256m \
+    --memory-swap=256m \
+    --tmpfs /run/postgresql:rw,nosuid,nodev,noexec,size=1m,mode=0755,uid=${POSTGRES_UID},gid=${POSTGRES_GID} \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=8m,mode=1777 \
+    --mount type=bind,src=/var/lib/postgresql-docker,dst=/var/lib/postgresql \
+    --mount type=bind,src=/etc/postgresql-docker,dst=/etc/postgresql-custom,readonly \
+    ${POSTGRES_IMAGE} \
+    -c config_file=/etc/postgresql-custom/postgresql.conf \
+    -c shared_buffers=24MB \
+    -c work_mem=1MB \
+    -c maintenance_work_mem=16MB \
+    -c autovacuum_work_mem=8MB \
+    -c logging_collector=off
+ExecStop=/usr/bin/docker stop --timeout 90 postgresql18
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=120s
+TimeoutStopSec=120s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/lite-nas/postgresql-docker.log
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=postgresql-docker
+
+[Install]
+WantedBy=multi-user.target

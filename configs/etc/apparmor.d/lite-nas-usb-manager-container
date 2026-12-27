@@ -1,0 +1,20 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-usb-manager-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+
+  network unix stream,
+  /usr/libexec/lite-nas/usb-manager ix,
+  /run/lite-nas-usb-manager/command.sock rw,
+  /etc/lite-nas/usb-manager.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-usb-manager/ r,
+  /etc/lite-nas/certificates/transport/lite-nas-usb-manager/** r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /var/log/usb-manager.log rw,
+
+  include if exists <local/lite-nas-usb-manager-container>
+}

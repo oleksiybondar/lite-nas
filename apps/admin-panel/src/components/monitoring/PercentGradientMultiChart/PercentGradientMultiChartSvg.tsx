@@ -11,6 +11,8 @@ import {
 import type { PercentGradientMultiChartAxisLabel, PercentGradientMultiChartLine } from "./types";
 
 type PercentGradientMultiChartSvgProps = {
+  /** Fills the remaining height of the parent layout. */
+  fillHeight?: boolean | undefined;
   /**
    * X-axis labels positioned against the full chart capacity scale.
    */
@@ -107,11 +109,13 @@ export const PercentGradientMultiChartSvg = ({
   lines,
   stamps,
   valuesByKey,
+  fillHeight,
 }: PercentGradientMultiChartSvgProps): ReactElement => {
   return (
     <ChartSvgContainer
       ariaLabel="Percent gradient multi chart"
       capacity={capacity}
+      fillHeight={fillHeight}
       frame={percentGradientMultiChartFrame}
       length={stamps.length}
       testId="percent-gradient-multi-chart"

@@ -1,0 +1,5 @@
+# Immutable image content in the two supported Docker image stores. Classic
+# overlay2 image-layer paths are appended by refresh-docker-aide-rules.py.
+/var/lib/containerd/io\.containerd\.content\.v1\.content/blobs/sha256/[0-9a-f]{64}$ f LiteNASDockerImage
+/var/lib/docker/image/overlay2/imagedb/content/sha256/[0-9a-f]{64}$ f LiteNASDockerImage
+/var/lib/docker/image/overlay2/layerdb/sha256/[0-9a-f]{64}/(cache-id|diff|parent|size|tar-split\.json\.gz)$ f LiteNASDockerImage

@@ -1,0 +1,36 @@
+{
+  "rules": [
+    {
+      "id": "web_password_guessing",
+      "name": "Web password guessing",
+      "description": "Three Web/API password failures for one account and direct HTTPS source within five minutes.",
+      "explanation": "A Log Analysis account-and-source alert revokes active Admin Panel sessions matching that exact account and verified direct HTTPS client IP. Cloudflare Tunnel and Tailscale requests are excluded; revocation is one-way.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "5m",
+        "threshold": 1,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "event_id",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secweb",
+          "category": "password_guessing",
+          "source": "log-analysis",
+          "severity": "critical",
+          "message": {
+            "regex": "^Security rule triggered: pam_web_api_password_guessing via Web/API for account [A-Za-z0-9_][A-Za-z0-9_.-]{0,127} from [0-9A-Fa-f:.]+$"
+          }
+        }
+      ],
+      "action": {
+        "kind": "builtin",
+        "name": "revoke_web_sessions",
+        "required_operands": ["username", "requester_ip_address"]
+      }
+    }
+  ]
+}

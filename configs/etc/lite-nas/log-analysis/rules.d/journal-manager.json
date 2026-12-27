@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_journal_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-journal-manager"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "journal_manager_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "jrnauth"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_journal_manager_security_rejection",
+      "enabled": true,
+      "source": "container_journal_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "journal_manager_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Journal Manager rejected unauthorized access",
+      "explanation": "An RPC caller failed Journal Manager authorization.",
+      "possible_reactions": [
+        "Check whether a service made the request using an expired or unauthorized session."
+      ]
+    }
+  ]
+}

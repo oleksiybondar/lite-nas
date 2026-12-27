@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -53,6 +54,11 @@ func (runner scriptedRunner) Run(_ context.Context, name string, args ...string)
 
 	result, ok := runner.results[key]
 	if !ok {
+		if name == "getfacl" && len(args) == 3 && args[0] == "-p" && args[1] == "--" {
+			if info, err := os.Stat(args[2]); err == nil && info.IsDir() {
+				return []byte("# owner: root\n# group: root\nuser::rwx\ngroup::--x\nother::--x\n"), nil
+			}
+		}
 		return nil, errors.New("unexpected command")
 	}
 
@@ -89,6 +95,24 @@ func TestRegisterRPCHandlersHandlesWriteAndExec(t *testing.T) {
 	)
 }
 
+// TestOperationRPCRejectsMalformedRequests covers rbac-service/RR-001 RPC validation.
+func TestOperationRPCRejectsMalformedRequests(t *testing.T) {
+	t.Parallel()
+	server, path := mustRegisterHandlersWithFixtures(t)
+	handler := server.handlers[sharedcontracts.CheckPathOperationRPCSubject]
+	assertDecisionRPC(t, handler, sharedcontracts.CheckPathOperationRequest{UID: "1002", Path: path, Operation: "unknown"}, false)
+	assertDecisionRPC(t, handler, sharedcontracts.CheckPathOperationRequest{UID: "bad", Path: path, Operation: sharedcontracts.PathOperationDelete}, false)
+	assertDecisionRPC(t, handler, sharedcontracts.CheckPathOperationRequest{UID: "1002", Path: "relative", Operation: sharedcontracts.PathOperationDelete}, false)
+}
+
+// TestOperationRPCAllowsDirectoryEntryDecision covers rbac-service/FR-002 RPC wiring.
+func TestOperationRPCAllowsDirectoryEntryDecision(t *testing.T) {
+	t.Parallel()
+	server, path := mustRegisterHandlersWithFixtures(t)
+	assertDecisionRPC(t, server.handlers[sharedcontracts.CheckPathOperationRPCSubject],
+		sharedcontracts.CheckPathOperationRequest{UID: "1002", Path: path, Operation: sharedcontracts.PathOperationReplace}, true)
+}
+
 func TestRegisterRPCHandlersHandlesSudoRolesAndInvalidation(t *testing.T) {
 	t.Parallel()
 
@@ -110,7 +134,7 @@ func TestRegisterRPCHandlersReturnsRegisterError(t *testing.T) {
 	err := registerRPCHandlers(
 		&rpcTestServer{registerErr: wantErr},
 		validator.New(validator.WithRequiredStructEnabled()),
-		newDecisionService(rbaccache.NewStore(make(chan struct{}, 1)), scriptedRunner{}, time.Minute, time.Minute),
+		newDecisionService(rbaccache.NewStore(make(chan struct{}, 1)), scriptedRunner{}, time.Minute, time.Minute, "/"),
 	)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("registerRPCHandlers() error = %v, want %v", err, wantErr)
@@ -178,16 +202,22 @@ func mustRegisterHandlersWithFixtures(t *testing.T) (*rpcTestServer, string) {
 		rbaccache.NewStore(make(chan struct{}, 1)),
 		scriptedRunner{
 			results: map[string]scriptedResult{
-				"id\x001002": {output: "uid=1002(testuser) gid=100(testgroup) groups=100(testgroup),10(wheel)\n"},
-				"getfacl\x00-p\x00" + resolvedPath: {
+				"id\x00--\x001002": {output: "uid=1002(testuser) gid=100(testgroup) groups=100(testgroup),10(wheel)\n"},
+				"getfacl\x00-p\x00--\x00" + filepath.Dir(resolvedPath): {
+					output: "# owner: testuser\n# group: testgroup\nuser::rwx\ngroup::--x\nother::--x\n",
+				},
+				"getfacl\x00-p\x00--\x00" + resolvedPath: {
 					output: "# owner: root\n# group: testgroup\nuser::rwx\ngroup::r--\nother::---\n",
 				},
-				"sudo\x00-n\x00-l\x00-U\x00testuser\x00/usr/bin/zfs": {output: "ok\n"},
-				"getent\x00passwd\x001002":                           {output: "testuser:x:1002:100::/home/testuser:/bin/bash\n"},
+				"sudo\x00-n\x00--\x00/usr/bin/sudo\x00-n\x00-ll\x00-U\x00testuser": {
+					output: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/usr/bin/zfs\n",
+				},
+				"getent\x00passwd\x001002": {output: "testuser:x:1002:100::/home/testuser:/bin/bash\n"},
 			},
 		},
 		time.Hour,
 		24*time.Hour,
+		"/",
 	)
 
 	if err = registerRPCHandlers(server, validatorInstance, service); err != nil {

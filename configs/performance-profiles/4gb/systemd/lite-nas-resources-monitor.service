@@ -1,0 +1,72 @@
+[Unit]
+Description=LiteNAS resources monitor service
+AssertSecurity=apparmor
+After=docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
+Wants=network-online.target
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+Requires=system-lite_nas_resources_monitor.slice
+After=system-lite_nas_resources_monitor.slice
+
+[Service]
+MemorySwapMax=0
+# The application appends to its dedicated host log.
+Type=simple
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/resources-monitor.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-resources-monitor \
+    --cgroup-parent=system-lite_nas_resources_monitor.slice \
+    --memory=18m \
+    --memory-swap=36m \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network lite-nas-operational \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-resources-monitor \
+    --user=${RESOURCES_MONITOR_UID}:${RESOURCES_MONITOR_GID} \
+    --group-add=${RESOURCES_MONITOR_LITE_NAS_GID} \
+    --volume /etc/lite-nas/resources-monitor.conf:/etc/lite-nas/resources-monitor.conf:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-resources-monitor:/etc/lite-nas/certificates/transport/lite-nas-resources-monitor:ro \
+    --volume /etc/lite-nas/resources-monitor:/etc/lite-nas/resources-monitor:ro \
+    --volume /var/log/lite-nas/resources-monitor.log:/var/log/resources-monitor.log:rw \
+    ${RESOURCES_MONITOR_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-resources-monitor
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-resources-monitor
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

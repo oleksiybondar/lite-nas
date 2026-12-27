@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|purge)
+        rm -f /usr/share/lite-nas/nginx/file-explorer.conf
+        if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet lite-nas-nginx.service; then
+            docker exec lite-nas-nginx nginx -t
+            systemctl reload lite-nas-nginx.service
+        fi
+        ;;
+esac

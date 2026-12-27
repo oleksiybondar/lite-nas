@@ -36,6 +36,11 @@ func NewFileReader(path string) (FileReader, error) {
 	return FileReader{FilePath: path}, nil
 }
 
+// Open opens the configured file for callers that stream its contents.
+func (r FileReader) Open() (*os.File, error) {
+	return os.Open(r.FilePath) // #nosec G304 -- path is configured by the application
+}
+
 // Read reads the full contents of the configured file.
 //
 // The file path is fixed when the reader is created and is not supplied at

@@ -136,6 +136,7 @@ func TestPollingWorkerStartEmitsSnapshot(t *testing.T) {
 	worker := NewPollingWorker(
 		fakeReader{data: []byte("cpu  10 20 30 40 5 6 7 8 0 0\ncpu0 1 2 3 4 1 0 0 0 0 0\n")},
 		fakeReader{data: []byte("MemTotal: 1000 kB\nMemAvailable: 250 kB\n")},
+		"",
 		ticks,
 		output,
 	)
@@ -178,6 +179,7 @@ func newPollingWorkerWithOutput(
 	return NewPollingWorker(
 		cpuReader,
 		memReader,
+		"",
 		ticks,
 		output,
 	)

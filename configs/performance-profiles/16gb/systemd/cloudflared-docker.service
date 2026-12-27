@@ -1,0 +1,107 @@
+[Unit]
+Description=Cloudflare Tunnel Agent (Hardened Docker)
+Documentation=https://developers.cloudflare.com/cloudflare-one/
+
+Requires=docker.service
+Wants=lite-nas-before-startup.service
+Requires=apparmor.service
+Requires=cloudflared.slice
+Requires=cloudflared-network.service
+
+After=docker.service
+After=lite-nas-before-startup.service
+After=apparmor.service
+After=cloudflared.slice
+After=cloudflared-network.service
+After=nats-server.service
+After=network-online.target
+
+Wants=network-online.target
+
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Slice=system.slice
+Type=exec
+User=root
+Group=root
+EnvironmentFile=/etc/lite-nas/cloudflared-container.env
+
+RuntimeDirectory=cloudflared-docker
+RuntimeDirectoryMode=0700
+Environment=DOCKER_CONFIG=/run/cloudflared-docker
+
+ExecStartPre=/usr/bin/test -s /etc/cloudflared/token
+
+ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh cloudflared-docker /usr/bin/docker run \
+    --restart=no \
+    --init \
+    --name=cloudflared \
+    --hostname=%H \
+    --rm \
+    --pull=never \
+    --log-driver=none \
+    --label=org.lite-nas.origin=lite-nas \
+    --user=${SERVICE_UID}:${SERVICE_GID} \
+    --userns=host \
+    --read-only \
+    --cgroup-parent=cloudflared.slice \
+    --memory-reservation=32m \
+    --memory=384m \
+    --memory-swap=456m \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges=true \
+    --security-opt=apparmor=cloudflared-docker \
+    --network=name=cloudflared-docker,ip=172.30.78.2,mac-address=02:4c:4e:54:00:02 \
+    --dns=193.162.153.164 \
+    --dns=194.239.134.83 \
+    --dns-opt=ndots:0 \
+    --mount=type=bind,source=/etc/cloudflared/token,target=/etc/cloudflared/token,readonly \
+    --stop-signal=SIGTERM \
+    --stop-timeout=30 \
+    ${SERVICE_IMAGE} \
+    tunnel \
+    --no-autoupdate \
+    --edge-ip-version 4 \
+    --protocol http2 \
+    --metrics 127.0.0.1:20241 \
+    run \
+    --token-file /etc/cloudflared/token
+
+ExecStop=-/usr/bin/docker stop --timeout 30 cloudflared
+
+Restart=always
+RestartSec=5s
+
+TimeoutStartSec=90s
+TimeoutStopSec=45s
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/lite-nas/cloudflared-docker.log
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cloudflared-docker
+
+[Install]
+WantedBy=multi-user.target

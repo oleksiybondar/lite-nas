@@ -1,0 +1,76 @@
+[Unit]
+Description=LiteNAS log analysis service
+AssertSecurity=apparmor
+Requires=docker.service nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service lite-nas-log-analysis-network.service
+After=docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service lite-nas-log-analysis-network.service
+Wants=network-online.target
+Requires=system-lite_nas_log_analysis.slice
+After=system-lite_nas_log_analysis.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+CapabilityBoundingSet=
+EnvironmentFile=/etc/lite-nas/log-analysis.env
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-log-analysis \
+    --cgroup-parent=system-lite_nas_log_analysis.slice \
+    --memory=54m \
+    --memory-swap=81m \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network lite-nas-security \
+    --network=name=lite-nas-logs,ip=172.30.80.2 \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-log-analysis \
+    --user=${LOG_ANALYSIS_UID}:${LOG_ANALYSIS_GID} \
+    --group-add=${LOG_ANALYSIS_LITE_NAS_GID} \
+    --env LITE_NAS_LOG_ANALYSIS_LISTEN=172.30.80.2:1514 \
+    --env LITE_NAS_LOG_ANALYSIS_PEER=172.30.80.1 \
+    --volume /etc/lite-nas/log-analysis.conf:/etc/lite-nas/log-analysis.conf:ro \
+    --volume /etc/lite-nas/log-analysis/rules.d:/etc/lite-nas/log-analysis/rules.d:ro \
+    --volume /etc/lite-nas/certificates/transport/root-ca.crt:/etc/lite-nas/certificates/transport/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/transport/lite-nas-log-analysis:/etc/lite-nas/certificates/transport/lite-nas-log-analysis:ro \
+    --volume /etc/lite-nas/certificates/identities/root-ca.crt:/etc/lite-nas/certificates/identities/root-ca.crt:ro \
+    --volume /etc/lite-nas/certificates/identities/lite-nas-log-analysis:/etc/lite-nas/certificates/identities/lite-nas-log-analysis:ro \
+    --volume /var/log/lite-nas/log-analysis.log:/var/log/log-analysis.log:rw \
+    ${LOG_ANALYSIS_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-log-analysis
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-log-analysis
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+IPAddressAllow=::1
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

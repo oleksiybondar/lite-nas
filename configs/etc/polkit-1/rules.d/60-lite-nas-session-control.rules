@@ -1,0 +1,7 @@
+polkit.addRule(function(action, subject) {
+    if (subject.user === "lite-nas-session-manager" &&
+        (action.id === "org.freedesktop.login1.manage" ||
+         action.id === "org.freedesktop.login1.lock-sessions")) {
+        return polkit.Result.YES;
+    }
+});

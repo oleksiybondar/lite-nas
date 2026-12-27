@@ -1,0 +1,13 @@
+{
+  "sources": [
+    {
+      "id": "container_process_metrics",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-process-metrics"]
+    }
+  ],
+  "instances": [],
+  "rules": []
+}

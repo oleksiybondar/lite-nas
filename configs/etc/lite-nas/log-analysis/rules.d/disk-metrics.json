@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_disk_metrics",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-disk-metrics"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "disk_metrics_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "diskmet"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_disk_metrics_invalid_rpc_payload",
+      "enabled": true,
+      "source": "container_disk_metrics",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_rpc_payload(?: |$)",
+      "instance": "disk_metrics_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Disk metrics rejected an invalid RPC payload",
+      "explanation": "Records a malformed RPC request rejected at the disk metrics service boundary.",
+      "possible_reactions": ["Review the RPC caller and verify the request contract."]
+    }
+  ]
+}

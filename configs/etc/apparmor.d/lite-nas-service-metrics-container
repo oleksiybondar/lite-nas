@@ -1,0 +1,26 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-service-metrics-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+
+  /usr/libexec/lite-nas/service-metrics ix,
+  /etc/lite-nas/service-metrics.conf r,
+  /var/log/service-metrics.log rw,
+  /dev/ r,
+  /dev/null r,
+  /etc/systemd/system/ r,
+  /etc/systemd/system/** r,
+  /run/systemd/system/ r,
+  /run/systemd/system/** r,
+  /usr/lib/systemd/system/ r,
+  /usr/lib/systemd/system/** r,
+  /lib/systemd/system/ r,
+  /lib/systemd/system/** r,
+  /sys/fs/cgroup/system.slice/ r,
+  /sys/fs/cgroup/system.slice/** r,
+
+  include if exists <local/lite-nas-service-metrics-container>
+}

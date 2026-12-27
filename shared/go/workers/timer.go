@@ -15,12 +15,15 @@ var (
 type TimerConfig struct {
 	Interval    time.Duration
 	EmitOnStart bool
+	// SkipBusyTicks drops periodic signals while the consumer cannot receive.
+	SkipBusyTicks bool
 }
 
 // TimerWorker emits periodic tick signals into an output channel.
 //
 // The worker owns ticker lifecycle only; it does not own consumer logic.
 type TimerWorker struct {
+	BaseWorker
 	config TimerConfig
 	output chan<- struct{}
 }
@@ -34,15 +37,12 @@ func NewTimerWorker(config TimerConfig, output chan<- struct{}) (TimerWorker, er
 		return TimerWorker{}, errNilTimerOutput
 	}
 
-	return TimerWorker{
+	w := TimerWorker{
 		config: config,
 		output: output,
-	}, nil
-}
-
-// Start launches the timer worker in a separate goroutine.
-func (w TimerWorker) Start(ctx context.Context) {
-	go w.run(ctx)
+	}
+	w.BaseWorker = NewBaseWorker(w.run)
+	return w, nil
 }
 
 // run emits configured ticks until context cancellation.
@@ -64,6 +64,13 @@ func (w TimerWorker) runLoop(ctx context.Context, ticker *time.Ticker) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if w.config.SkipBusyTicks {
+				select {
+				case w.output <- struct{}{}:
+				default:
+				}
+				continue
+			}
 			if !w.emitTick(ctx) {
 				return
 			}

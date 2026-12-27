@@ -1,11 +1,14 @@
 package messaging
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"sync"
 	"time"
 
 	"lite-nas/shared/config"
@@ -21,7 +24,15 @@ const (
 	// defaultMaxReconnects defines the reconnect attempt limit.
 	// A negative value means reconnect indefinitely.
 	defaultMaxReconnects = -1
+
+	// lifecycleLogInterval bounds repeated lifecycle messages during broker outages.
+	lifecycleLogInterval = time.Minute
 )
+
+var lifecycleLogState = struct {
+	sync.Mutex
+	last map[string]time.Time
+}{last: make(map[string]time.Time)}
 
 // connection is a low-level wrapper around a NATS connection.
 //
@@ -111,12 +122,11 @@ func (c *connection) publish(subject string, payload []byte) error {
 	return nil
 }
 
-// request sends a request payload and waits for a reply within the provided
-// timeout.
+// request waits for a reply until the request context is canceled or expires.
 func (c *connection) request(
+	ctx context.Context,
 	subject string,
 	payload []byte,
-	timeout time.Duration,
 ) (*nats.Msg, error) {
 	if !c.isConnected() {
 		return nil, ErrNotConnected
@@ -126,8 +136,14 @@ func (c *connection) request(
 		return nil, ErrInvalidSubject
 	}
 
-	msg, err := c.conn.Request(subject, payload, timeout)
+	msg, err := c.conn.RequestWithContext(ctx, subject, payload)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: %w", ErrRequestTimeout, nats.ErrTimeout)
+		}
 		if errors.Is(err, nats.ErrTimeout) {
 			return nil, fmt.Errorf("%w: %w", ErrRequestTimeout, err)
 		}
@@ -232,6 +248,17 @@ func buildConnectionOptions(
 		nats.ErrorHandler(buildAsyncErrHandler(log, handleAsyncError)),
 	}
 
+	if cfg.UnixSocket != "" {
+		opts = append(opts, nats.SetCustomDialer(unixSocketDialer{
+			path:   cfg.UnixSocket,
+			dialer: net.Dialer{Timeout: cfg.Timeout},
+		}))
+	}
+
+	if cfg.InboxPrefix != "" {
+		opts = append(opts, nats.CustomInboxPrefix(cfg.InboxPrefix))
+	}
+
 	if hasTLSConfig(cfg) {
 		tlsConfig, err := buildTLSConfig(cfg)
 		if err != nil {
@@ -242,6 +269,17 @@ func buildConnectionOptions(
 	}
 
 	return opts, nil
+}
+
+// unixSocketDialer retains the NATS URL for TLS hostname validation while dialing the relay.
+type unixSocketDialer struct {
+	path   string
+	dialer net.Dialer
+}
+
+// Dial connects to the configured relay for every broker connection and reconnect.
+func (dialer unixSocketDialer) Dial(string, string) (net.Conn, error) {
+	return dialer.dialer.Dial("unix", dialer.path)
 }
 
 func logConnectionReady(
@@ -382,6 +420,9 @@ func handleDisconnectErr(
 	nc *nats.Conn,
 	err error,
 ) {
+	if !allowLifecycleLog("disconnected:" + nc.Opts.Name) {
+		return
+	}
 	if err != nil {
 		log.Warn(
 			"nats disconnected",
@@ -402,6 +443,9 @@ func handleReconnect(
 	log logger.Logger,
 	nc *nats.Conn,
 ) {
+	if !allowLifecycleLog("reconnected:" + nc.Opts.Name) {
+		return
+	}
 	log.Info(
 		"nats reconnected",
 		"url", nc.ConnectedUrl(),
@@ -413,10 +457,26 @@ func handleClosed(
 	log logger.Logger,
 	nc *nats.Conn,
 ) {
+	if !allowLifecycleLog("closed:" + nc.Opts.Name) {
+		return
+	}
 	log.Warn(
 		"nats connection closed",
 		"last_error", errorString(nc.LastError()),
 	)
+}
+
+// allowLifecycleLog limits repeated NATS lifecycle records while preserving
+// periodic visibility during a sustained outage.
+func allowLifecycleLog(event string) bool {
+	now := time.Now()
+	lifecycleLogState.Lock()
+	defer lifecycleLogState.Unlock()
+	if last, ok := lifecycleLogState.last[event]; ok && now.Sub(last) < lifecycleLogInterval {
+		return false
+	}
+	lifecycleLogState.last[event] = now
+	return true
 }
 
 // handleAsyncError logs asynchronous NATS callback and subscription errors.

@@ -1,0 +1,10 @@
+[Unit]
+Description=Vacuum the LiteNAS host journal daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=lite-nas-journal-vacuum.service
+
+[Install]
+WantedBy=timers.target

@@ -10,7 +10,7 @@ source "$SCRIPT_DIR/../helpers/tool-paths.sh"
 cd "$(git rev-parse --show-toplevel)"
 
 export GOLANGCI_LINT_CACHE="${GOLANGCI_LINT_CACHE:-$(pwd)/.cache/golangci-lint}"
-export GOCACHE="${GOCACHE:-$(pwd)/.cache/go-build}"
+export GOCACHE="${GOCACHE:-${XDG_CACHE_HOME:-$(pwd)/.cache}/lite-nas/go-build-$(id -u)}"
 mkdir -p "$GOLANGCI_LINT_CACHE"
 mkdir -p "$GOCACHE"
 

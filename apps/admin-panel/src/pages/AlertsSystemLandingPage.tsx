@@ -1,4 +1,6 @@
 import { CategoryLandingPage } from "@components/navigation/CategoryLandingPage";
+import { buildAlertsPageTitle, buildAlertsRoutePath } from "@helpers/alerts";
+import { useLanguage } from "@lite-nas/language";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
 import TableRowsIcon from "@mui/icons-material/TableRows";
@@ -8,32 +10,38 @@ import type { ReactElement } from "react";
  * Landing page for system alert dashboards.
  */
 export const AlertsSystemLandingPage = (): ReactElement => {
+  const { getLabel } = useLanguage();
   return (
     <CategoryLandingPage
       cards={[
         {
-          description: "System alerts that still need acknowledgement from an operator.",
+          description: getLabel("admin.landing.systemAlertsActiveUnacknowledged"),
           icon: <NotificationImportantIcon />,
-          path: "/alerts/system/unacknowledged",
-          title: "Unacknowledged alerts",
+          path: buildAlertsRoutePath("system", "active-unacknowledged"),
+          title: buildAlertsPageTitle("active-unacknowledged", getLabel),
         },
         {
-          description: "Currently active system alerts that still affect runtime operations.",
+          description: getLabel("admin.landing.systemAlertsActive"),
           icon: <PrivacyTipIcon />,
-          path: "/alerts/system/active",
-          title: "Active alerts",
+          path: buildAlertsRoutePath("system", "active"),
+          title: buildAlertsPageTitle("active", getLabel),
         },
         {
-          description:
-            "Full system alert history across acknowledged, cleared, and active entries.",
+          description: getLabel("admin.landing.systemAlertsUnacknowledged"),
+          icon: <NotificationImportantIcon />,
+          path: buildAlertsRoutePath("system", "unacknowledged"),
+          title: buildAlertsPageTitle("unacknowledged", getLabel),
+        },
+        {
+          description: getLabel("admin.landing.systemAlertsHistory"),
           icon: <TableRowsIcon />,
-          path: "/alerts/system/all",
-          title: "All alerts",
+          path: buildAlertsRoutePath("system", "all"),
+          title: buildAlertsPageTitle("all", getLabel),
         },
       ]}
-      overline="Alerts"
-      summary="Inspect system alert queues by lifecycle state, from immediate operator action to complete history."
-      title="System"
+      overline={getLabel("navigation.Alerts")}
+      summary={getLabel("admin.landing.systemAlertsSummary")}
+      title={getLabel("navigation.System")}
     />
   );
 };

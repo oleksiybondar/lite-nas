@@ -1,0 +1,6 @@
+[Unit]
+Description=LiteNAS user-facing services memory budget
+
+[Slice]
+MemoryMax=1024M
+MemorySwapMax=481M

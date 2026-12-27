@@ -1,0 +1,19 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-network-security flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+
+  /usr/libexec/lite-nas/network-security mr,
+  /etc/lite-nas/network-security.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-network-security/** r,
+  /etc/lite-nas/certificates/identities/root-ca.crt r,
+  /etc/lite-nas/certificates/identities/lite-nas-network-security/** r,
+  /var/log/network-security.log rw,
+
+  include if exists <local/lite-nas-network-security>
+}

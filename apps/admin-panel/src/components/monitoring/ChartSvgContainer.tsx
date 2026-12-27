@@ -12,10 +12,18 @@ type ChartSvgContainerProps = {
   capacity: number;
   children: ReactNode;
   frame: PercentChartFrame;
+  /** Fills the remaining space in a layout that provides a height. */
+  fillHeight?: boolean | undefined;
   heightPx?: number | undefined;
   length: number;
   testId: string;
   tooltip: (hoveredPoint: ChartHoverPoint | null) => ReactNode;
+};
+
+const fillHeightSx = {
+  flex: "1 0 0px",
+  minHeight: "var(--monitoring-chart-min-height, 0px)",
+  "& > svg": { position: "absolute", inset: 0 },
 };
 
 /**
@@ -26,12 +34,14 @@ export const ChartSvgContainer = ({
   capacity,
   children,
   frame,
+  fillHeight = false,
   heightPx,
   length,
   testId,
   tooltip,
 }: ChartSvgContainerProps): ReactElement => {
   const [hoveredPoint, setHoveredPoint] = useState<ChartHoverPoint | null>(null);
+  const chartHeight = heightPx ?? frame.chartHeight;
 
   const handleMouseLeave = (): void => {
     setHoveredPoint(null);
@@ -57,11 +67,16 @@ export const ChartSvgContainer = ({
       data-testid={testId}
       onMouseLeave={handleMouseLeave}
       onMouseMove={handleMouseMove}
-      sx={{ height: heightPx, overflow: "visible", position: "relative", width: "100%" }}
+      sx={{
+        ...(fillHeight ? fillHeightSx : { height: chartHeight }),
+        overflow: "visible",
+        position: "relative",
+        width: "100%",
+      }}
     >
       <svg
         aria-label={ariaLabel}
-        height={heightPx}
+        height={fillHeight ? "100%" : chartHeight}
         preserveAspectRatio="none"
         viewBox={`0 0 ${frame.chartWidth} ${frame.chartHeight}`}
         width="100%"

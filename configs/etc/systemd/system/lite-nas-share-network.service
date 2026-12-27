@@ -1,0 +1,17 @@
+[Unit]
+Description=LiteNAS Samba and NFS share bridge
+Requires=docker.service
+After=docker.service
+Before=lite-nas-samba.service lite-nas-nfs.service tailscaled.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/share-network.sh
+ExecReload=/usr/sbin/nft -f /etc/lite-nas/docker-networks/share.nft
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS backup and restore container resource controls
+
+[Slice]
+MemoryHigh=128M
+MemoryMax=145M
+MemorySwapMax=37M

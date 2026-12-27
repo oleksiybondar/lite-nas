@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS Moments media processor resource controls
+
+[Slice]
+MemoryHigh=48M
+MemoryMax=55M
+MemorySwapMax=28M

@@ -12,6 +12,7 @@ profile /usr/libexec/lite-nas/security-logging-manager-cli flags=(attach_disconn
 
   /usr/libexec/lite-nas/security-logging-manager-cli mr,
   /etc/lite-nas/security-logging-manager-cli.conf r,
+  /run/lite-nas-cli-nats/broker.sock rw,
   /apparmor/.null rw,
   /dev/tty rw,
   /dev/ptmx rw,

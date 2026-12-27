@@ -1,0 +1,23 @@
+[Unit]
+Description=LiteNAS SAMBA sharing manager
+BindsTo=lite-nas-samba.service
+PartOf=lite-nas-samba.service
+Wants=nats-server.service lite-nas-auth.service
+After=lite-nas-samba.service nats-server.service lite-nas-auth.service
+
+[Service]
+MemorySwapMax=0
+Type=exec
+Slice=system.slice
+EnvironmentFile=/etc/lite-nas/samba-manager.env
+ExecStart=/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-samba /usr/local/bin/share-container samba manager
+ExecStop=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-samba /usr/local/bin/share-container samba stop-manager
+ExecStopPost=-/usr/bin/docker exec --user=${SHARE_MANAGER_UID}:${SHARE_MANAGER_GID} lite-nas-samba /usr/local/bin/share-container samba stop-manager
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=20s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX

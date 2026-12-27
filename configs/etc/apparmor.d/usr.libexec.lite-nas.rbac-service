@@ -2,28 +2,55 @@ abi <abi/4.0>,
 
 include <tunables/global>
 
-profile /usr/libexec/lite-nas/rbac-service flags=(attach_disconnected,mediate_deleted) {
+profile lite-nas-rbac-service flags=(attach_disconnected,mediate_deleted) {
   include <abstractions/lite-nas-go-base>
   include <abstractions/lite-nas-nats-client>
 
   /usr/libexec/lite-nas/rbac-service mr,
   /etc/lite-nas/rbac-service.conf r,
-  /var/log/lite-nas/rbac-service.log rw,
-
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /var/log/rbac-service.log rw,
   /usr/bin/getent ix,
   /usr/bin/getfacl ix,
   /usr/bin/id ix,
-  /usr/bin/sudo ix,
-  /usr/lib/sudo/** mr,
-  /usr/libexec/sudo/** mr,
-  /etc/sudo.conf r,
-  /etc/sudoers r,
-  /etc/sudoers.d/ r,
-  /etc/sudoers.d/** r,
-  /run/sudo/** rwk,
-  /var/db/sudo/** rwk,
-  /var/lib/sudo/** rwk,
+  /usr/lib/cargo/bin/id ix,
+  /usr/lib/cargo/bin/coreutils/id ix,
+  /usr/bin/sudo Px -> lite-nas-rbac-sudo,
+  /usr/bin/sudo.ws Px -> lite-nas-rbac-sudo,
+  /mnt/host/ r,
+  /mnt/host/**/ r,
+  /mnt/host/** r,
 
   include if exists <local/usr.libexec.lite-nas.rbac-service>
 }
 
+# Keep the setuid policy lookup process from inheriting RBAC's host-path access.
+profile lite-nas-rbac-sudo flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  capability setuid,
+  capability setgid,
+  capability audit_write,
+  /usr/bin/sudo ix,
+  /usr/bin/sudo.ws ix,
+  /usr/lib/sudo/** mr,
+  /usr/libexec/sudo/** mr,
+  /lib/** mr,
+  /usr/lib/** mr,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /etc/shadow r,
+  /etc/sudo.conf r,
+  /etc/sudoers r,
+  /etc/sudoers.d/ r,
+  /etc/sudoers.d/** r,
+  /etc/login.defs r,
+  /dev/null rw,
+  /usr/bin/ r,
+  /usr/bin/** r,
+  /bin/ r,
+  /bin/** r,
+}

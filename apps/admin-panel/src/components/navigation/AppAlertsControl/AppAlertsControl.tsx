@@ -1,4 +1,6 @@
+import { alertsRefetchIntervalMilliseconds } from "@domain/alerts/constants";
 import { useAlertsCount } from "@domain/alerts/hooks/useAlertsCount";
+import { buildAlertsRoutePath } from "@helpers/alerts";
 import { useAuth } from "@hooks/useAuth";
 import { useRbac } from "@hooks/useRbac";
 import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
@@ -13,14 +15,6 @@ import type { MouseEvent, ReactElement } from "react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppAlertsIndicator } from "./AppAlertsIndicator";
-
-/**
- * Polling interval used by the header alerts control.
- *
- * This value is local to the current draft until application settings own the
- * user-configurable polling cadence for live dashboard counters.
- */
-const alertsRefetchIntervalMilliseconds = 30_000;
 
 /**
  * Header alerts control shown for authenticated sessions.
@@ -52,11 +46,11 @@ export const AppAlertsControl = (): ReactElement | null => {
     },
     onSelectSecurityAlerts: () => {
       closeMenu();
-      void navigate("/alerts/security/unacknowledged");
+      void navigate(buildAlertsRoutePath("security", "active-unacknowledged"));
     },
     onSelectSystemAlerts: () => {
       closeMenu();
-      void navigate("/alerts/system/unacknowledged");
+      void navigate(buildAlertsRoutePath("system", "active-unacknowledged"));
     },
   });
 };

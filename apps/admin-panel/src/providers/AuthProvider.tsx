@@ -1,16 +1,19 @@
 import { AuthContext } from "@contexts/auth-context";
 import type { ApiContextValue } from "@dto/api/api";
-import type {
-  AuthContextValue,
-  AuthMeDTO,
-  AuthMeResponseDTO,
-  AuthSessionResponseDTO,
-  LoginRequestDTO,
-} from "@dto/auth/auth";
+import type { AuthContextValue, AuthMeDTO, LoginRequestDTO } from "@dto/auth/auth";
+import { refreshAuth } from "@helpers/auth-refresh";
 import { createFetchRequestBuilder } from "@helpers/fetch-request-builder";
 import { useApi } from "@hooks/useApi";
+import {
+  type AuthFlow,
+  authFlowSchema,
+  type PasswordConversation,
+  passwordReplySchema,
+} from "@lite-nas/authentication";
+import { authDestination } from "@lite-nas/profile";
 import { loginRequestSchema } from "@schemas/auth/login";
-import type { PropsWithChildren, ReactElement } from "react";
+import { authMeResponseSchema } from "@schemas/auth/session";
+import type { Dispatch, PropsWithChildren, ReactElement, SetStateAction } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -27,6 +30,8 @@ const loginPath = "/api/auth/login";
  * Logout endpoint that expires auth cookies.
  */
 const logoutPath = "/api/auth/logout";
+const passwordStartPath = "/api/auth/password/start";
+const passwordReplyPath = "/api/auth/password/reply";
 
 /**
  * Provides browser auth state and auth commands to the admin panel.
@@ -43,17 +48,108 @@ export const AuthProvider = ({ children }: PropsWithChildren): ReactElement => {
 const useAuthProviderValue = (): AuthContextValue => {
   const { get } = useApi();
   const { applyMe, isAuthInited, isAuthenticated, me, resetAuthState } = useAuthState();
+  const [passwordConversation, setPasswordConversation] = useState<PasswordConversation | null>(
+    null,
+  );
   const loadMe = useLoadMe(get, applyMe, resetAuthState);
-  const login = useLogin(loadMe, resetAuthState);
+  const login = useLogin(loadMe, resetAuthState, setPasswordConversation);
   const logout = useLogout(resetAuthState);
+
+  const replyPasswordChange = useReplyPasswordChange(
+    passwordConversation,
+    setPasswordConversation,
+    loadMe,
+  );
+  const startPasswordChange = useStartPasswordChange();
 
   useEffect(() => {
     if (!isAuthInited) {
-      void loadMe();
+      void loadMe().catch(() => undefined);
     }
   }, [isAuthInited, loadMe]);
 
-  return { isAuthInited, isAuthenticated, login, logout, me };
+  useEffect(() => {
+    window.addEventListener("lite-nas-admin-session-expired", resetAuthState);
+    return () => window.removeEventListener("lite-nas-admin-session-expired", resetAuthState);
+  }, [resetAuthState]);
+
+  return {
+    isAuthInited,
+    isAuthenticated,
+    login,
+    logout,
+    me,
+    passwordConversation,
+    replyPasswordChange,
+    startPasswordChange,
+  };
+};
+
+/** Sends PAM answers and updates the pending login conversation. */
+const useReplyPasswordChange = (
+  passwordConversation: PasswordConversation | null,
+  setPasswordConversation: Dispatch<SetStateAction<PasswordConversation | null>>,
+  loadMe: () => Promise<Response>,
+): NonNullable<AuthContextValue["replyPasswordChange"]> => {
+  return useCallback(
+    async (conversation, answer): Promise<Response> => {
+      const payload = passwordReplySchema.parse({
+        conversation_id: conversation.id,
+        sequence: conversation.sequence,
+        answer,
+      });
+      const isLoginReply = passwordConversation?.id === conversation.id;
+      let nextConversation: PasswordConversation | null = null;
+      try {
+        const response = await fetch(passwordReplyPath, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) return response;
+
+        const { data } = authFlowSchema.parse(await response.clone().json());
+        nextConversation = data.conversation ?? null;
+        return await completePasswordReply(response, data, loadMe, isLoginReply);
+      } finally {
+        setPasswordConversation((current) =>
+          isLoginReply && current === passwordConversation ? nextConversation : current,
+        );
+      }
+    },
+    [passwordConversation, setPasswordConversation, loadMe],
+  );
+};
+
+/** Confirms the session after authentication and propagates session failures to the login form. */
+const completePasswordReply = async (
+  response: Response,
+  data: AuthFlow,
+  loadMe: () => Promise<Response>,
+  isLoginReply: boolean,
+): Promise<Response> => {
+  if (!data.authenticated || data.conversation) return response;
+  const current = await loadMe();
+  return isLoginReply && !current.ok ? current : response;
+};
+
+/** Starts an on-demand PAM change using the current browser session. */
+const useStartPasswordChange = (): NonNullable<AuthContextValue["startPasswordChange"]> => {
+  return useCallback(async (): Promise<Response> => {
+    const input: RequestInit = {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    };
+    let response = await fetch(passwordStartPath, input);
+    if (response.status === 401 && (await refreshAuth()).ok)
+      response = await fetch(passwordStartPath, input);
+    if (!response.ok) return response;
+    authFlowSchema.parse(await response.clone().json());
+    return response;
+  }, []);
 };
 
 /**
@@ -96,7 +192,7 @@ const useLoadMe = (
         return response;
       }
 
-      const { data } = (await response.json()) as AuthMeResponseDTO;
+      const { data } = authMeResponseSchema.parse(await response.json());
       applyMe(data);
       return response;
     } catch (error) {
@@ -112,23 +208,30 @@ const useLoadMe = (
 const useLogin = (
   loadMe: () => Promise<Response>,
   resetAuthState: () => void,
+  setPasswordConversation: (conversation: PasswordConversation | null) => void,
 ): AuthContextValue["login"] => {
   return useCallback(
-    (loginValue: string, password: string): Promise<Response> => {
+    (loginValue: string, password: string, redirectTo?: string): Promise<Response> => {
       const payload = loginRequestSchema.parse({
         login: loginValue,
         password,
       }) satisfies LoginRequestDTO;
 
-      return createFetchRequestBuilder(loginPath)
+      const path =
+        redirectTo === undefined
+          ? loginPath
+          : `${loginPath}?${new URLSearchParams({ redirect_to: authDestination(redirectTo) })}`;
+      return createFetchRequestBuilder(path)
         .method("POST")
         .credentials("include")
         .payload(payload)
-        .onSuccess((response) => handleLoginSuccess(response, loadMe, resetAuthState))
+        .onSuccess((response) =>
+          handleLoginSuccess(response, loadMe, resetAuthState, setPasswordConversation),
+        )
         .onError(({ response }) => handleAuthFailure(response, resetAuthState))
         .execute();
     },
-    [loadMe, resetAuthState],
+    [loadMe, resetAuthState, setPasswordConversation],
   );
 };
 
@@ -142,7 +245,6 @@ const useLogout = (resetAuthState: () => void): AuthContextValue["logout"] => {
       .credentials("include")
       .payload({})
       .onSuccess((response) => handleAuthFailure(response, resetAuthState))
-      .onError(({ response }) => handleAuthFailure(response, resetAuthState))
       .execute();
   }, [resetAuthState]);
 };
@@ -154,16 +256,24 @@ const handleLoginSuccess = async (
   response: Response,
   loadMe: () => Promise<Response>,
   resetAuthState: () => void,
+  setPasswordConversation: (conversation: PasswordConversation | null) => void,
 ): Promise<Response> => {
-  const { data } = (await response.clone().json()) as AuthSessionResponseDTO;
+  const { data } = authFlowSchema.parse(await response.clone().json());
+
+  if (data.conversation) {
+    setPasswordConversation(data.conversation);
+    return response;
+  }
+
+  setPasswordConversation(null);
 
   if (!data.authenticated) {
     resetAuthState();
     return response;
   }
 
-  await loadMe();
-  return response;
+  const current = await loadMe();
+  return current.ok ? response : current;
 };
 
 /**

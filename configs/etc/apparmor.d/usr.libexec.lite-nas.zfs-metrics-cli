@@ -8,6 +8,7 @@ profile /usr/libexec/lite-nas/zfs-metrics-cli flags=(attach_disconnected,mediate
 
   /usr/libexec/lite-nas/zfs-metrics-cli mr,
   /etc/lite-nas/zfs-metrics-cli.conf r,
+  /run/lite-nas-cli-nats/broker.sock rw,
   /apparmor/.null rw,
   /dev/tty rw,
   /dev/ptmx rw,

@@ -14,6 +14,7 @@ const systemMetricItems: SystemMetricSnapshotDTO[] = [
   {
     CPU: { PerCoreUsage: [30, 40], TotalUsagePct: 35 },
     Mem: { TotalBytes: 1000, UsedBytes: 500, UsedPct: 50 },
+    Swap: { TotalBytes: 400, UsedBytes: 100, UsedPct: 25 },
     Timestamp: "2026-06-07T12:00:01Z",
   },
 ] as const;
@@ -56,6 +57,8 @@ describe("system metric chart helpers", () => {
       ramUsageColor: "warning.main",
       ramUsageLabel: "50.0%",
       ramUsagePct: 50,
+      swapSeries: { stamps: ["2026-06-07T12:00:01Z"], values: [25] },
+      swap: { TotalBytes: 400, UsedBytes: 100, UsedPct: 25 },
       totalCores: 2,
       totalCpuSeries: {
         stamps: ["2026-06-07T12:00:00Z", "2026-06-07T12:00:01Z"],

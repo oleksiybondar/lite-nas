@@ -1,0 +1,5 @@
+--driver=bridge
+--internal
+--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated
+--opt=com.docker.network.bridge.gateway_mode_ipv6=isolated
+--label=org.lite-nas.origin=lite-nas

@@ -39,6 +39,42 @@ func TestListEventsReturnsCreatedEvent(t *testing.T) {
 	}
 }
 
+// TestCreateEventStoresMitigationGuidance verifies that alert guidance reaches the existing metadata read model.
+func TestCreateEventStoresMitigationGuidance(t *testing.T) {
+	t.Parallel()
+	rig := newRunningCoreRig(t)
+	eventID, err := rig.core.CreateEvent(dto.CreateEventInput{Category: "security", Mitigate: "Review the affected account."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.flush(t)
+	item, found, err := rig.core.GetEvent(dto.GetEventHistoryInput{EventID: eventID})
+	if err != nil || !found {
+		t.Fatalf("GetEvent() = %v, %v", found, err)
+	}
+	if len(item.Meta) != 1 || item.Meta[0].MetaKey != "mitigate" || item.Meta[0].MetaValue != "Review the affected account." {
+		t.Fatalf("event metadata = %+v", item.Meta)
+	}
+}
+
+// TestListEventsTreatsSQLSyntaxAsCategoryData verifies that a browser-reachable filter cannot alter the SQLite predicate.
+func TestListEventsTreatsSQLSyntaxAsCategoryData(t *testing.T) {
+	t.Parallel()
+
+	rig := newRunningCoreRig(t)
+	mustCreateEvent(t, rig, "system")
+
+	page, err := rig.core.ListEventsPage(dto.ListEventsInput{Page: 1, Filters: []dto.Filter{{
+		Key: dto.FilterKeyCategory, Condition: dto.FilterConditionEQ, Values: []string{"' OR 1=1 --"},
+	}}})
+	if err != nil {
+		t.Fatalf("ListEventsPage() error = %v", err)
+	}
+	if page.TotalCount != 0 {
+		t.Fatalf("SQL-shaped category matched %d seeded alerts, want 0", page.TotalCount)
+	}
+}
+
 func TestListEventsPageReturnsTotalCountIndependentOfPageSize(t *testing.T) {
 	t.Parallel()
 
@@ -61,6 +97,19 @@ func TestListEventsPageReturnsTotalCountIndependentOfPageSize(t *testing.T) {
 	}
 	if len(page.Items) != 1 {
 		t.Fatalf("items len = %d, want 1", len(page.Items))
+	}
+}
+
+// TestCountOnlyListSkipsItems verifies that the total is returned without the matching page.
+func TestCountOnlyListSkipsItems(t *testing.T) {
+	rig := newRunningCoreRig(t)
+	mustCreateEvent(t, rig, "system")
+	page, err := rig.core.ListEventsPage(dto.ListEventsInput{Page: 1, PageSize: 1, CountOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalCount != 1 || len(page.Items) != 0 {
+		t.Fatalf("count-only page = %+v, want total 1 with no items", page)
 	}
 }
 
@@ -114,7 +163,7 @@ func TestAcknowledgeRemovesEventFromUnacknowledgedList(t *testing.T) {
 	rig := newRunningCoreRig(t)
 	eventID := mustCreateEvent(t, rig, "system")
 
-	err := rig.core.AcknowledgeEvent(dto.AcknowledgeEventInput{
+	err := rig.core.AcknowledgeEvent(context.Background(), dto.AcknowledgeEventInput{
 		EventID:        eventID,
 		AcknowledgedBy: "ops",
 	})
@@ -238,27 +287,41 @@ func TestCleanupDeletesOldestEventsBeyondMaxEvents(t *testing.T) {
 	assertEventStillPresent(t, rig.core, thirdID)
 }
 
-func TestCleanupKeepsLatestOccurrencesPerEvent(t *testing.T) {
+// TestWriterKeepsLatestOccurrencesPerEvent verifies logging-managers/OR-001.
+func TestWriterKeepsLatestOccurrencesPerEvent(t *testing.T) {
 	t.Parallel()
 
 	rig := newRunningCoreRigWithLimits(t, 10, 2)
-	eventID := mustCreateEvent(t, rig, "system")
+	firstID := createEventAndWaitCount(t, rig, "system", 1)
+	secondID := createEventAndWaitCount(t, rig, "system", 2)
 
+	addOccurrenceWithValue(t, rig, firstID, 1)
+	addOccurrenceWithValue(t, rig, secondID, 2)
+	addOccurrenceWithValue(t, rig, firstID, 3)
+	addOccurrenceWithValue(t, rig, firstID, 4)
+	mustWaitForWrites(t, rig)
+
+	if got := occurrenceValues(t, rig.core.db); got != "2,3,4" {
+		t.Fatalf("retained occurrence values = %q, want %q", got, "2,3,4")
+	}
+}
+
+// TestStartupReconcilesReducedOccurrenceLimit verifies logging-managers/OR-001.
+func TestStartupReconcilesReducedOccurrenceLimit(t *testing.T) {
+	t.Parallel()
+
+	rig := newRunningCoreRigWithLimits(t, 10, 3)
+	eventID := mustCreateEvent(t, rig, "system")
 	addOccurrenceWithValue(t, rig, eventID, 1)
 	addOccurrenceWithValue(t, rig, eventID, 2)
 	addOccurrenceWithValue(t, rig, eventID, 3)
-	addOccurrenceWithValue(t, rig, eventID, 4)
+	mustWaitForWrites(t, rig)
 
-	if got := waitForOccurrenceCountByEventID(t, rig.core.db, eventID, 4); got != 4 {
-		t.Fatalf("occurrence count before cleanup = %d, want 4", got)
+	if _, err := newCoreForRigWithLimits(make(chan WriteRequest), rig.core.db, 10, 2); err != nil {
+		t.Fatalf("reopen logging core: %v", err)
 	}
-
-	if err := rig.core.Cleanup(context.Background()); err != nil {
-		t.Fatalf("Cleanup() error = %v", err)
-	}
-
-	if got := waitForOccurrenceCountByEventID(t, rig.core.db, eventID, 2); got != 2 {
-		t.Fatalf("occurrence count after cleanup = %d, want 2", got)
+	if got := occurrenceValues(t, rig.core.db); got != "2,3" {
+		t.Fatalf("retained occurrence values = %q, want %q", got, "2,3")
 	}
 }
 
@@ -275,7 +338,7 @@ func TestCoreMethodsReturnNotFoundForUnknownEvent(t *testing.T) {
 		t.Fatalf("SetState() err = %v, want %v", err, errEventNotFound)
 	}
 
-	err = core.AcknowledgeEvent(dto.AcknowledgeEventInput{
+	err = core.AcknowledgeEvent(context.Background(), dto.AcknowledgeEventInput{
 		EventID:        "event_1",
 		AcknowledgedBy: "ops",
 	})
@@ -337,7 +400,7 @@ func TestNewCoreReloadsRuntimeStateSeededByCreateEventTransaction(t *testing.T) 
 	db := openTestSQLiteDB(t)
 	defer func() { _ = db.Close() }()
 
-	writerInputCh, writerFlushCh, _, _ := startRunningWriter(t, db)
+	writerInputCh, writerFlushCh, _, _ := startRunningWriter(t, db, 1000)
 	core := mustNewCoreWithDeps(t, db, writerInputCh, "alert")
 	assertCreatedEventID(t, core, dto.CreateEventInput{
 		EventID:  "t1778675852000000000",
@@ -416,7 +479,7 @@ func newRunningCoreRigWithLimits(t *testing.T, maxEvents int, maxOccurrences int
 	db := openTestSQLiteDB(t)
 	t.Cleanup(func() { _ = db.Close() })
 
-	writerInputCh, writerFlushCh, cancel, done := startRunningWriter(t, db)
+	writerInputCh, writerFlushCh, cancel, done := startRunningWriter(t, db, maxOccurrences)
 	core, err := newCoreForRigWithLimits(writerInputCh, db, maxEvents, maxOccurrences)
 	if err != nil {
 		t.Fatalf("NewCore() error = %v", err)
@@ -430,7 +493,7 @@ func newRunningCoreRigWithLimits(t *testing.T, maxEvents int, maxOccurrences int
 	}
 }
 
-func startRunningWriter(t *testing.T, db *sql.DB) (chan WriteRequest, chan struct{}, context.CancelFunc, <-chan error) {
+func startRunningWriter(t *testing.T, db *sql.DB, maxOccurrences int) (chan WriteRequest, chan struct{}, context.CancelFunc, <-chan error) {
 	t.Helper()
 
 	writerInputCh := make(chan WriteRequest, 64)
@@ -439,7 +502,7 @@ func startRunningWriter(t *testing.T, db *sql.DB) (chan WriteRequest, chan struc
 	if err != nil {
 		t.Fatalf("NewSQLTransactionExecutor() error = %v", err)
 	}
-	writer, err := NewWriter(executor, DefaultTransactionBuilder{}, writerInputCh, writerFlushCh, 1, 1000)
+	writer, err := NewWriter(executor, DefaultTransactionBuilder{}, writerInputCh, writerFlushCh, 1, maxOccurrences)
 	if err != nil {
 		t.Fatalf("NewWriter() error = %v", err)
 	}
@@ -512,7 +575,6 @@ func addOccurrenceWithValue(t *testing.T, rig runningCoreRig, eventID string, va
 	}); err != nil {
 		t.Fatalf("AddOccurrence() error = %v", err)
 	}
-	rig.flush(t)
 }
 
 func assertEventStillPresent(t *testing.T, core *Core, eventID string) {
@@ -525,28 +587,31 @@ func assertEventStillPresent(t *testing.T, core *Core, eventID string) {
 	}
 }
 
-func countOccurrencesByEventID(t *testing.T, db *sql.DB, eventID string) int {
+// occurrenceValues reads fixture occurrences in insertion order.
+func occurrenceValues(t *testing.T, db *sql.DB) string {
 	t.Helper()
 
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM occurrences WHERE event_id = ?", eventID).Scan(&count); err != nil {
-		t.Fatalf("count occurrences query error = %v", err)
+	var values string
+	if err := db.QueryRow("SELECT group_concat(CAST(value_num AS INTEGER)) FROM (SELECT value_num FROM occurrences ORDER BY rec_id)").Scan(&values); err != nil {
+		t.Fatalf("read occurrence values: %v", err)
 	}
-	return count
+	return values
 }
 
-func waitForOccurrenceCountByEventID(t *testing.T, db *sql.DB, eventID string, want int) int {
+// mustWaitForWrites waits for a FIFO writer barrier to commit earlier requests.
+func mustWaitForWrites(t *testing.T, rig runningCoreRig) {
 	t.Helper()
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if got := countOccurrencesByEventID(t, db, eventID); got == want {
-			return got
+	completion := make(chan error, 1)
+	rig.core.writerInputCh <- WriteRequest{Query: query.Query{SQL: "SELECT 1"}, Completion: completion}
+	select {
+	case err := <-completion:
+		if err != nil {
+			t.Fatalf("writer barrier: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for queued writes")
 	}
-
-	return countOccurrencesByEventID(t, db, eventID)
 }
 
 func openTestSQLiteDB(t *testing.T) *sql.DB {
@@ -595,4 +660,14 @@ func mustGetSingleActiveEvent(t *testing.T, core *Core) model.Event {
 		t.Fatalf("ListActiveEvents len = %d, want 1", len(active))
 	}
 	return active[0]
+}
+
+// TestMFADisabledEventCannotBeNormalized preserves the one-shot security record.
+func TestMFADisabledEventCannotBeNormalized(t *testing.T) {
+	rig := newRunningCoreRig(t)
+	eventID := mustCreateEvent(t, rig, "mfa_disabled")
+	err := rig.core.SetState(dto.SetStateInput{EventID: eventID, Status: enum.StatusNormal})
+	if !errors.Is(err, errMFADisabledNormalization) {
+		t.Fatalf("normalizing MFA disabled alert returned %v", err)
+	}
 }

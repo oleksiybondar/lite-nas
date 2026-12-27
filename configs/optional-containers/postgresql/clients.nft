@@ -1,0 +1,40 @@
+destroy table bridge lite_nas_postgresql
+destroy table inet lite_nas_postgresql
+
+table bridge lite_nas_postgresql {
+    chain forward {
+        type filter hook forward priority filter;
+        policy accept;
+
+        meta ibrname "br-ln-pg" counter drop
+        meta obrname "br-ln-pg" counter drop
+    }
+}
+
+table inet lite_nas_postgresql {
+    chain input {
+        type filter hook input priority -10;
+        policy accept;
+
+        iifname "br-ln-pg" ip saddr 172.30.85.0/28 ip daddr 172.30.85.1 tcp dport 5432 ct direction original ct state { new, established } counter accept
+        iifname "br-ln-pg" counter drop
+        iifname "br-cloudflared" tcp dport 5432 counter drop
+        iifname != "lo" ip daddr 172.30.85.1 tcp dport 5432 counter drop
+    }
+
+    chain output {
+        type filter hook output priority -10;
+        policy accept;
+
+        oifname "br-ln-pg" ip saddr 172.30.85.1 ip daddr 172.30.85.0/28 tcp sport 5432 ct direction reply ct state established counter accept
+        oifname "br-ln-pg" counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority -10;
+        policy accept;
+
+        iifname "br-ln-pg" counter drop
+        oifname "br-ln-pg" counter drop
+    }
+}

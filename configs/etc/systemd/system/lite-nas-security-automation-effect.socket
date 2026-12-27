@@ -1,0 +1,13 @@
+[Unit]
+Description=LiteNAS security-automation host effect socket
+AssertSecurity=apparmor
+
+[Socket]
+ListenStream=/run/lite-nas-security-automation-effect/host.sock
+Accept=yes
+SocketUser=root
+SocketGroup=lite-nas-security-automation
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+MaxConnections=8

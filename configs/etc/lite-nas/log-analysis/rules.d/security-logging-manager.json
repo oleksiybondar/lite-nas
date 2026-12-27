@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_security_logging_manager",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-security-logging-manager"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "security_logging_manager_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "seclogm"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_security_logging_manager_security_audit",
+      "enabled": true,
+      "source": "container_security_logging_manager",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=[a-z0-9_]+(?: |$)",
+      "instance": "security_logging_manager_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Security logging manager security audit event",
+      "explanation": "Records an explicitly tagged security audit event emitted by the security logging manager.",
+      "possible_reactions": [
+        "Review the manager log and related security alerts to verify the event."
+      ]
+    }
+  ]
+}

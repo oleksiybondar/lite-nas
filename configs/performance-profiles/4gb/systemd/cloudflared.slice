@@ -1,0 +1,9 @@
+[Unit]
+Description=Cloudflared Docker Resource Isolation
+
+[Slice]
+MemoryAccounting=yes
+MemoryLow=32M
+MemoryHigh=88M
+MemoryMax=97M
+MemorySwapMax=73M

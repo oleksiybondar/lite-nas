@@ -1,0 +1,16 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-backup-nats flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+
+  network unix stream,
+  signal (receive) set=(term,kill) peer=runc,
+
+  /usr/libexec/lite-nas/backup-restore mr,
+  /run/lite-nas-backup-nats/ rw,
+  /run/lite-nas-backup-nats/broker.sock rw,
+
+  include if exists <local/lite-nas-backup-nats>
+}

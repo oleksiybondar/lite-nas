@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS process-metrics container resource controls
+
+[Slice]
+CPUWeight=25
+CPUQuota=50%
+MemoryHigh=20M
+MemoryMax=23M
+MemorySwapMax=12M

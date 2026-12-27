@@ -18,6 +18,7 @@ export const PercentGradientMultiChart = ({
   capacity,
   stamps,
   valuesByKey,
+  fillHeight,
 }: PercentGradientMultiChartProps): ReactElement => {
   if (!hasPercentGradientMultiChartData(valuesByKey, stamps)) {
     return (
@@ -39,6 +40,7 @@ export const PercentGradientMultiChart = ({
       <PercentGradientMultiChartSvg
         axisLabels={buildPercentGradientMultiChartAxisLabels(stamps, capacity)}
         capacity={capacity}
+        fillHeight={fillHeight}
         lines={buildPercentGradientMultiChartLines(valuesByKey, capacity)}
         stamps={stamps}
         valuesByKey={valuesByKey}

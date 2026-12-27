@@ -23,6 +23,19 @@ func TestServicePipelinePublishesSnapshotEvent(t *testing.T) {
 	}
 }
 
+// Requirements: system-metrics-svc/FR-001, system-metrics-svc/FR-005
+func TestServicePipelinePublishesSwapUsage(t *testing.T) {
+	t.Parallel()
+
+	result := runServiceCycleFixture(t)
+	snapshot := extractPublishedSnapshot(t, result.client)
+
+	want := &metrics.MemSample{TotalBytes: 400 * 1024, UsedBytes: 100 * 1024, UsedPct: 25}
+	if !reflect.DeepEqual(snapshot.Swap, want) {
+		t.Fatalf("swap = %+v, want %+v", snapshot.Swap, want)
+	}
+}
+
 // Requirements: system-metrics-svc/FR-003, system-metrics-svc/IR-001
 func TestServicePipelineStatsRPCReturnsLatestSnapshot(t *testing.T) {
 	t.Parallel()

@@ -198,6 +198,28 @@ func TestClientRequestReturnsDecodeError(t *testing.T) {
 	}
 }
 
+// TestDecodeRPCReplyPreservesJSONErrorEnvelopes verifies success and error compatibility.
+func TestDecodeRPCReplyPreservesJSONErrorEnvelopes(t *testing.T) {
+	for _, test := range []struct {
+		name, payload string
+		want          error
+	}{
+		{"success", `{"items":[1,2]}`, nil},
+		{"success error field", `{"items":[1,2],"error":"application value"}`, nil},
+		{"differently cased error field", `{"Error":"application value"}`, nil},
+		{"marked error", `{"_rpc_error":true,"error":"failure"}`, ErrHandlerFailed},
+		{"legacy error", `{"error":"failure"}`, ErrHandlerFailed},
+		{"escaped legacy error key", `{"\u0065rror":"failure"}`, ErrHandlerFailed},
+		{"malformed JSON", `{"items":[1,`, ErrDecodeFailed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var response struct{ Items []int }
+			err := (&client{codec: NewJSONCodec()}).decodeRPCReply([]byte(test.payload), &response)
+			assertErrorIs(t, err, test.want)
+		})
+	}
+}
+
 func requestAndDecodeWithCodec(codec Codec, reply *nats.Msg, response any) error {
 	if err := codec.Unmarshal(reply.Data, response); err != nil {
 		return wrapDecodeError(err)

@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_sensor_monitor",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-sensor-monitor"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "sensor_monitor_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "sensmon"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_sensor_monitor_invalid_rpc_payload",
+      "enabled": true,
+      "source": "container_sensor_monitor",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_rpc_payload(?: |$)",
+      "instance": "sensor_monitor_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Sensor monitor rejected an invalid RPC payload",
+      "explanation": "Records a malformed RPC request rejected at the sensor monitor service boundary.",
+      "possible_reactions": ["Review the RPC caller and verify the request contract."]
+    }
+  ]
+}

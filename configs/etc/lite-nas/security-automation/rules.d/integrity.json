@@ -1,0 +1,37 @@
+{
+  "rules": [
+    {
+      "id": "integrity_service_disruption",
+      "name": "Integrity change and service disruption",
+      "description": "Integrity alert followed by a related service failure.",
+      "explanation": "Disabled: the current AIDE alert does not identify a service unit, so the proposed sequence cannot be correlated reliably. No host action is taken.",
+      "enabled": false,
+      "fsm": {
+        "type": "sequence",
+        "window": "10m",
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "unit_name",
+      "steps": [
+        {
+          "type": "system",
+          "id_prefix": "integrity_",
+          "message": {
+            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+          }
+        },
+        {
+          "type": "system",
+          "id_prefix": "syssvc",
+          "message": {
+            "regex": "unit (?P<unit_name>[A-Za-z0-9_.-]+)"
+          }
+        }
+      ],
+      "action": {
+        "kind": "alert_only"
+      }
+    }
+  ]
+}

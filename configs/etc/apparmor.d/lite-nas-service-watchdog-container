@@ -1,0 +1,36 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-service-watchdog-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  include <abstractions/lite-nas-nats-client>
+  include <abstractions/lite-nas-auth-client>
+
+  capability setuid,
+  capability setgid,
+
+  /usr/libexec/lite-nas/service-watchdog ix,
+  /usr/bin/setpriv ix,
+  /usr/bin/systemctl ix,
+  /etc/lite-nas/service-watchdog.conf r,
+  /etc/lite-nas/service-watchdog-policy/ r,
+  /etc/lite-nas/service-watchdog-policy/targets.conf r,
+  /var/log/service-watchdog.log rw,
+  /etc/passwd r,
+  /etc/group r,
+  /proc/*/stat r,
+  /run/systemd/system/ r,
+  /run/dbus/system_bus_socket rw,
+  dbus (send, receive) bus=system peer=(name="org.freedesktop.systemd1"),
+  dbus receive bus=system
+    path=/org/freedesktop/systemd1
+    interface=org.freedesktop.systemd1.Manager
+    member=JobRemoved
+    peer=(label=unconfined),
+
+  /tmp/ rw,
+  /tmp/** rwk,
+
+  include if exists <local/lite-nas-service-watchdog-container>
+}

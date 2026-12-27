@@ -1,0 +1,51 @@
+[Unit]
+Description=LiteNAS firewall-manager
+AssertSecurity=apparmor
+After=docker.service nats-server.service lite-nas-before-startup.service lite-nas-firewall-manager-command.socket
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-firewall-manager-command.socket
+Requires=system-lite_nas_firewall_manager.slice
+After=system-lite_nas_firewall_manager.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+EnvironmentFile=/etc/lite-nas/firewall-manager.env
+ExecStartPre=/usr/bin/docker image inspect ${FIREWALL_MANAGER_IMAGE}
+# The Unix socket is the sole host command channel. Its directory
+# is root-owned and the socket grants access only to the mapped service group.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-firewall-manager \
+    --cgroup-parent=system-lite_nas_firewall_manager.slice \
+    --memory=18m \
+    --memory-swap=36m \
+    --label org.lite-nas.origin=lite-nas \
+    --network lite-nas-operational \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-firewall-manager \
+    --pids-limit=32 \
+    --user=${FIREWALL_MANAGER_UID}:${FIREWALL_MANAGER_GID} \
+    --group-add=${FIREWALL_MANAGER_LITE_NAS_GID} \
+    --mount type=bind,src=/run/lite-nas/firewall-manager,dst=/run/lite-nas/firewall-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/firewall-manager.conf,dst=/etc/lite-nas/firewall-manager.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-firewall-manager,dst=/etc/lite-nas/certificates/transport/lite-nas-firewall-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/var/log/lite-nas/firewall-manager.log,dst=/var/log/lite-nas/firewall-manager.log \
+    ${FIREWALL_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-firewall-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-firewall-manager
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

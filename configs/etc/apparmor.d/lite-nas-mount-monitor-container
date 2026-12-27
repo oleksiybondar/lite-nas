@@ -1,0 +1,22 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-mount-monitor-container flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+
+  network inet stream,
+  network inet6 stream,
+
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-mount-monitor/client.{crt,key} r,
+  /etc/lite-nas/certificates/identities/root-ca.crt r,
+  /etc/lite-nas/certificates/identities/lite-nas-mount-monitor/client.{crt,key} r,
+
+  /usr/libexec/lite-nas/mount-monitor ix,
+  /etc/lite-nas/mount-monitor.conf r,
+  /var/log/mount-monitor.log rw,
+  /mnt/host/mountinfo r,
+
+  include if exists <local/lite-nas-mount-monitor-container>
+}

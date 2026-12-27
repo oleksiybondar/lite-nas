@@ -1,0 +1,70 @@
+[Unit]
+Description=LiteNAS mount monitor service
+After=apparmor.service docker.service network-online.target nats-server.service lite-nas-system-logging-manager.service lite-nas-before-startup.service
+Wants=network-online.target
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+AssertSecurity=apparmor
+Requires=system-lite_nas_mount_monitor.slice
+After=system-lite_nas_mount_monitor.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+EnvironmentFile=/etc/lite-nas/mount-monitor.env
+# The writable application log feeds host logrotate and Log Analysis.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-mount-monitor \
+    --cgroup-parent=system-lite_nas_mount_monitor.slice \
+    --memory=18m \
+    --memory-swap=36m \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network lite-nas-security \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --pids-limit=64 \
+    --security-opt=apparmor=lite-nas-mount-monitor-container \
+    --security-opt=no-new-privileges \
+    --user=${MOUNT_MONITOR_UID}:${MOUNT_MONITOR_GID} \
+    --group-add=${MOUNT_MONITOR_LITE_NAS_GID} \
+    --mount type=bind,src=/etc/lite-nas/mount-monitor.conf,dst=/etc/lite-nas/mount-monitor.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-mount-monitor,dst=/etc/lite-nas/certificates/transport/lite-nas-mount-monitor,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/root-ca.crt,dst=/etc/lite-nas/certificates/identities/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/identities/lite-nas-mount-monitor,dst=/etc/lite-nas/certificates/identities/lite-nas-mount-monitor,readonly \
+    --mount type=bind,src=/proc/1/mountinfo,dst=/mnt/host/mountinfo,readonly \
+    --mount type=bind,src=/var/log/lite-nas/mount-monitor.log,dst=/var/log/mount-monitor.log \
+    ${MOUNT_MONITOR_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-mount-monitor
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-mount-monitor
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,36 @@
+{
+  "instances": [
+    {
+      "id": "usb_device_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1s",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secusb"
+    }
+  ],
+  "rules": [
+    {
+      "id": "usb_device_connected",
+      "enabled": true,
+      "source": "kernel",
+      "category": "usb_device",
+      "pattern": "^usb [0-9]+-[0-9.]+: New USB device found, idVendor=[0-9a-f]{4}, idProduct=[0-9a-f]{4}",
+      "exclude": ["idVendor=1d6b,"],
+      "instance": "usb_device_event",
+      "severity": "critical",
+      "email": true,
+      "lockdown": false,
+      "name": "USB device connected",
+      "explanation": "Records a new physical USB device reported by the kernel, excluding root hubs.",
+      "possible_reactions": [
+        "Identify the device and confirm that its connection was authorized.",
+        "Disconnect or block an unapproved device."
+      ]
+    }
+  ]
+}

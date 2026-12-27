@@ -28,18 +28,18 @@ func TestHandleEnvelopeRunsAlertLifecycle(t *testing.T) {
 	highPayload := buildEnvelopePayload(t, 93.0)
 	lowPayload := buildEnvelopePayload(t, 80.0)
 
-	assertHandleEnvelopeNoError(t, processor, ctx, highPayload, "first")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, highPayload, "first")
 	assertPublishedSubjects(t, client.publishSubjects, []string{systemloggingmanagercontract.AlertSubject})
 	assertPublishedAlertCreatePayload(t, client, "RAM usage is above threshold", "93")
 	assertActiveEventExists(t, manager, rule)
 
-	assertHandleEnvelopeNoError(t, processor, ctx, highPayload, "second")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, highPayload, "second")
 	assertPublishedSubjects(t, client.publishSubjects, []string{
 		systemloggingmanagercontract.AlertSubject,
 		systemloggingmanagercontract.AlertOccurrenceSubject,
 	})
 
-	assertHandleEnvelopeNoError(t, processor, ctx, lowPayload, "third")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, lowPayload, "third")
 	assertNormalizeRequestSubject(t, client.requestSubject)
 	assertActiveEventMissing(t, manager, rule)
 }
@@ -49,7 +49,7 @@ func TestHandleEnvelopeRejectsInvalidJSON(t *testing.T) {
 
 	processor := New(nil, eventmanager.NewManager(0), &recordingClient{}, sharedlogger.NewNop())
 	err := processor.HandleEnvelope(context.Background(), messaging.Envelope{
-		Subject: "system.metrics.events.stats",
+		Subject: "system.metrics.events.snapshot",
 		Payload: []byte("{"),
 	})
 	if err == nil {
@@ -66,7 +66,7 @@ func TestHandleNewToActiveSkipsCacheWhenPublishFails(t *testing.T) {
 	processor := New([]servicerules.Rule{rule}, manager, client, sharedlogger.NewNop())
 
 	err := processor.HandleEnvelope(context.Background(), messaging.Envelope{
-		Subject: "system.metrics.events.stats",
+		Subject: "system.metrics.events.snapshot",
 		Payload: buildEnvelopePayload(t, 95.0),
 	})
 	if err != nil {
@@ -90,20 +90,41 @@ func TestHandleEnvelopeTracksArrayRulePerPoolIndex(t *testing.T) {
 	degradedPayload := buildPoolEnvelopePayload(t, "ONLINE", "DEGRADED")
 	healthyPayload := buildPoolEnvelopePayload(t, "ONLINE", "ONLINE")
 
-	assertHandleEnvelopeNoError(t, processor, ctx, degradedPayload, "activate indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, degradedPayload, "activate indexed pool")
 	assertPublishedSubjects(t, client.publishSubjects, []string{systemloggingmanagercontract.AlertSubject})
 	assertActiveEventExistsForQualifiers(t, manager, rule, "1")
 	assertActiveEventMissingForQualifiers(t, manager, rule, "0")
 
-	assertHandleEnvelopeNoError(t, processor, ctx, degradedPayload, "repeat indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, degradedPayload, "repeat indexed pool")
 	assertPublishedSubjects(t, client.publishSubjects, []string{
 		systemloggingmanagercontract.AlertSubject,
 		systemloggingmanagercontract.AlertOccurrenceSubject,
 	})
 
-	assertHandleEnvelopeNoError(t, processor, ctx, healthyPayload, "normalize indexed pool")
+	assertHandleEnvelopeNoError(t, processor, ctx, rule.Event, healthyPayload, "normalize indexed pool")
 	assertNormalizeRequestSubject(t, client.requestSubject)
 	assertActiveEventMissingForQualifiers(t, manager, rule, "1")
+}
+
+func TestHandleEnvelopeProcessesNetworkRuleWithSharedHandler(t *testing.T) {
+	t.Parallel()
+
+	client := &recordingClient{requestResponse: loggingmanagercontract.OKResponse{OK: true}}
+	rule := buildNetworkSocketRule()
+	manager := eventmanager.NewManager(0)
+	processor := New([]servicerules.Rule{rule}, manager, client, sharedlogger.NewNop())
+
+	err := processor.HandleEnvelope(context.Background(), messaging.Envelope{
+		Subject: rule.Event,
+		Payload: buildNetworkEnvelopePayload(t, 150),
+	})
+	if err != nil {
+		t.Fatalf("HandleEnvelope() error = %v", err)
+	}
+
+	assertPublishedSubjects(t, client.publishSubjects, []string{systemloggingmanagercontract.AlertSubject})
+	assertPublishedAlertCreatePayload(t, client, "TCP socket count is above threshold", "150")
+	assertActiveEventExists(t, manager, rule)
 }
 
 func TestHandleActiveToNormalKeepsCacheWhenNormalizationFails(t *testing.T) {
@@ -134,8 +155,8 @@ func TestHandleActiveToNormalKeepsCacheWhenNormalizationFails(t *testing.T) {
 			manager := eventmanager.NewManager(0)
 			processor := New([]servicerules.Rule{rule}, manager, testCase.client, sharedlogger.NewNop())
 
-			assertHandleEnvelopeNoError(t, processor, context.Background(), buildEnvelopePayload(t, 95.0), "activate")
-			assertHandleEnvelopeNoError(t, processor, context.Background(), buildEnvelopePayload(t, 50.0), "normalize")
+			assertHandleEnvelopeNoError(t, processor, context.Background(), rule.Event, buildEnvelopePayload(t, 95.0), "activate")
+			assertHandleEnvelopeNoError(t, processor, context.Background(), rule.Event, buildEnvelopePayload(t, 50.0), "normalize")
 
 			assertActiveEventExists(t, manager, rule)
 		})
@@ -233,7 +254,7 @@ func mustMarshalEnvelopePayload(t *testing.T, payload map[string]any) []byte {
 
 func buildMemoryThresholdRule() servicerules.Rule {
 	return servicerules.Rule{
-		Event:       "system.metrics.events.stats",
+		Event:       "system.metrics.events.snapshot",
 		EventPrefix: "sysram",
 		Field:       "snapshot.mem.usedPct",
 		Condition:   ">=",
@@ -262,12 +283,41 @@ func buildPoolHealthRule() servicerules.Rule {
 	}
 }
 
+func buildNetworkSocketRule() servicerules.Rule {
+	return servicerules.Rule{
+		Event:       "network.metrics.events.snapshot",
+		EventPrefix: "netsock",
+		Field:       "snapshot.sockets.total.tcp",
+		Condition:   ">=",
+		Values:      100.0,
+		Message:     "TCP socket count is above threshold",
+		Category:    "network.metrics.sockets.total.tcp",
+		Severity:    sharedloggingenum.SeverityWarning,
+		Priority:    2,
+		Source:      "network-metrics",
+	}
+}
+
 func buildEnvelopePayload(t *testing.T, usedPct float64) []byte {
 	t.Helper()
 
 	return mustMarshalEnvelopePayload(t, map[string]any{
 		"snapshot": map[string]any{
 			"mem": map[string]any{"usedPct": usedPct},
+		},
+	})
+}
+
+func buildNetworkEnvelopePayload(t *testing.T, tcpCount float64) []byte {
+	t.Helper()
+
+	return mustMarshalEnvelopePayload(t, map[string]any{
+		"snapshot": map[string]any{
+			"sockets": map[string]any{
+				"total": map[string]any{
+					"tcp": tcpCount,
+				},
+			},
 		},
 	})
 }
@@ -295,13 +345,14 @@ func assertHandleEnvelopeNoError(
 	t *testing.T,
 	processor *Processor,
 	ctx context.Context,
+	subject string,
 	payload []byte,
 	stage string,
 ) {
 	t.Helper()
 
 	if err := processor.HandleEnvelope(ctx, messaging.Envelope{
-		Subject: processor.rules[0].Event,
+		Subject: subject,
 		Payload: payload,
 	}); err != nil {
 		t.Fatalf("HandleEnvelope() %s error = %v", stage, err)

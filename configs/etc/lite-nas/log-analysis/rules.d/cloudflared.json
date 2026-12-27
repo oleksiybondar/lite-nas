@@ -1,0 +1,69 @@
+{
+  "sources": [
+    {
+      "id": "cloudflared",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["cloudflared"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "cloudflared_rejection",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "5m",
+      "idle": "10m",
+      "key_by": "global",
+      "max_keys": 1,
+      "event_id_prefix": "seccf"
+    },
+    {
+      "id": "cloudflared_ssh_denied",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "5m",
+      "idle": "10m",
+      "key_by": "global",
+      "max_keys": 1,
+      "event_id_prefix": "seccfssh"
+    }
+  ],
+  "rules": [
+    {
+      "id": "cloudflared_rejection",
+      "enabled": true,
+      "source": "cloudflared",
+      "category": "container_security_rejection",
+      "pattern": "Unauthorized: (?:Invalid tunnel secret|Tunnel not found)",
+      "instance": "cloudflared_rejection",
+      "severity": "warning",
+      "email": false,
+      "lockdown": false,
+      "name": "Cloudflare Tunnel registration rejected",
+      "explanation": "Cloudflare rejected the tunnel identity during registration.",
+      "possible_reactions": ["Review the service log and access policy."]
+    },
+    {
+      "id": "cloudflared_ssh_denied",
+      "enabled": true,
+      "source": "kernel",
+      "category": "container_security_rejection",
+      "pattern": "LiteNAS Cloudflare SSH denied:",
+      "instance": "cloudflared_ssh_denied",
+      "severity": "warning",
+      "email": false,
+      "lockdown": false,
+      "name": "Cloudflare bridge SSH denied",
+      "explanation": "The host firewall dropped a connection from the Cloudflare bridge to SSH.",
+      "possible_reactions": [
+        "Review the Cloudflare tunnel origins and Cloudflare Access configuration."
+      ]
+    }
+  ]
+}

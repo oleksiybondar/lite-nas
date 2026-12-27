@@ -22,7 +22,7 @@ if [ ! -f "${module_dir}/go.mod" ]; then
 	exit 1
 fi
 
-export GOCACHE="${GOCACHE:-$(pwd)/.cache/go-build}"
+export GOCACHE="${GOCACHE:-${XDG_CACHE_HOME:-$(pwd)/.cache}/lite-nas/go-build-$(id -u)}"
 mkdir -p "$GOCACHE"
 
 log.requireCommand "go" "Install Go and retry."

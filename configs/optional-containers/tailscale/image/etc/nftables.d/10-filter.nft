@@ -1,0 +1,97 @@
+table inet ts_container_filter {
+
+    chain input {
+        type filter hook input priority 10;
+        policy drop;
+
+        # Drop invalid packets
+        ct state invalid counter drop
+
+        # Allow local communication
+        iifname "lo" accept
+
+        # Prevent source-address spoofing
+        iifname != $VPN_IF ip saddr 100.64.0.0/10 counter drop
+        iifname != $VPN_IF ip6 saddr fd7a:115c:a1e0::/48 counter drop
+
+        # Allow replies to established connections
+        ct state established,related accept
+
+        # Tailscale encrypted transport
+        iifname $WAN_IF udp dport $VPN_PORT counter accept
+
+        # Essential network control traffic
+        ip protocol icmp icmp type {
+            destination-unreachable,
+            time-exceeded,
+            parameter-problem
+        } accept
+
+        meta l4proto ipv6-icmp icmpv6 type {
+            destination-unreachable,
+            packet-too-big,
+            time-exceeded,
+            parameter-problem,
+            nd-neighbor-solicit,
+            nd-neighbor-advert,
+            nd-router-advert
+        } accept
+
+        # Deny all other incoming traffic
+        counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority 10;
+        policy drop;
+
+        ct state invalid counter drop
+
+        # Allowed incoming Tailscale application traffic
+        iifname $VPN_IF oifname $WAN_IF \
+            ip saddr 100.64.0.0/10 \
+            ip daddr . tcp dport { $HOST_IP . 22, $NGINX_IP . 443 } \
+            ct status dnat \
+            ct state new,established \
+            counter accept
+
+        iifname $VPN_IF oifname $SHARE_IF ip saddr 100.64.0.0/10 \
+            ct status dnat \
+            ip daddr . tcp dport { 172.30.81.2 . 445, 172.30.81.3 . 2049 } \
+            ct state new,established counter accept
+
+        iifname $SHARE_IF oifname $VPN_IF \
+            ct state established,related counter accept
+
+        # Return traffic from host services
+        iifname $WAN_IF oifname $VPN_IF \
+            ct state established,related \
+            counter accept
+
+        # Deny all other forwarding
+        counter drop
+    }
+
+    chain output {
+        type filter hook output priority 10;
+        policy drop;
+
+        ct state invalid counter drop
+        oifname "lo" accept
+
+        # Permit replies and related network errors on the Docker interface.
+        oifname $WAN_IF ct state established,related accept
+        oifname $WAN_IF ip saddr $CONTAINER_IP icmp type {
+            destination-unreachable,
+            time-exceeded,
+            parameter-problem
+        } accept
+
+        # Control, relay, DNS, STUN, and direct encrypted peer transport.
+        oifname $WAN_IF ip saddr $CONTAINER_IP tcp dport { 53, 80, 443 } counter accept
+        oifname $WAN_IF ip saddr $CONTAINER_IP udp dport { 53, 3478 } counter accept
+        oifname $WAN_IF ip saddr $CONTAINER_IP udp sport $VPN_PORT counter accept
+
+        counter drop
+    }
+}

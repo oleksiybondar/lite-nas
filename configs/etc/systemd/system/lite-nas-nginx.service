@@ -1,0 +1,75 @@
+[Unit]
+Description=LiteNAS Nginx container
+Requires=docker.service lite-nas-http-network.service
+After=docker.service network-online.target lite-nas-http-network.service
+Wants=network-online.target lite-nas-http-ingress.service
+Requires=system-lite_nas_nginx.slice
+After=system-lite_nas_nginx.slice
+
+[Service]
+MemorySwapMax=0
+EnvironmentFile=/etc/lite-nas/nginx.env
+# The HTTP bridge carries upstream traffic. Static assets and configuration are read-only;
+# the two dedicated host log files are the only persistent writable mounts.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-nginx \
+    --cgroup-parent=system-lite_nas_nginx.slice \
+    --memory=71m \
+    --memory-swap=142m \
+    --label org.lite-nas.origin=lite-nas \
+    --log-driver=none \
+    --network=name=lite-nas-host,ip=172.30.82.2,gw-priority=1 \
+    --network=name=lite-nas-http,ip=172.30.83.2 \
+    --network=name=cloudflared-docker,ip=172.30.78.3,mac-address=02:4c:4e:54:00:04 \
+    --network=name=tailscale-docker,ip=172.30.77.3,driver-opt=com.docker.network.endpoint.ifname=tail0 \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=NET_BIND_SERVICE \
+    --cap-add=SETUID \
+    --cap-add=SETGID \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-nginx \
+    --pids-limit=128 \
+    --cpus=2 \
+    --user=0:0 \
+    --entrypoint=/usr/bin/setpriv \
+    --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+    --volume /etc/nginx:/etc/nginx:ro \
+    --volume /etc/lite-nas/certificates/nginx:/etc/lite-nas/certificates/nginx:ro \
+    --volume /usr/share/lite-nas:/usr/share/lite-nas:ro \
+    --volume /var/log/lite-nas/nginx-access.log:/var/log/lite-nas/nginx-access.log:rw \
+    --volume /var/log/lite-nas/nginx-error.log:/var/log/lite-nas/nginx-error.log:rw \
+    ${NGINX_IMAGE} \
+    --ambient-caps=+net_bind_service \
+    --inh-caps=+net_bind_service \
+    --reuid=${NGINX_UID} \
+    --regid=${NGINX_GID} \
+    --clear-groups \
+    -- \
+    /usr/sbin/nginx -g "daemon off;"
+ExecStartPost=+/usr/bin/bash /usr/libexec/lite-nas/scripts/deploy/http-networks.sh --nginx-tailnet-route
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-nginx
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-nginx
+ExecReload=/usr/bin/docker kill --signal=HUP lite-nas-nginx
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/busctl --system --no-pager call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss lite-nas-antivirus-updater.service replace
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/busctl --system --no-pager get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/lite_2dnas_2dantivirus_2dupdater_2eservice org.freedesktop.systemd1.Unit ActiveState
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/busctl --system --no-pager get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/lite_2dnas_2dantivirus_2dupdater_2eservice org.freedesktop.systemd1.Service Result
+lite-nas-antivirus ALL=(root) NOPASSWD: /usr/bin/clamscan --recursive=yes --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0 --suppress-ok-results -- *

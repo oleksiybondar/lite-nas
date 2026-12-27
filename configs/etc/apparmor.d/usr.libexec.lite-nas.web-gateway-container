@@ -1,0 +1,24 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-web-gateway flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+
+  network inet stream,
+  network inet6 stream,
+  /usr/libexec/lite-nas/web-gateway ix,
+  /lib/** mr,
+  /usr/lib/** mr,
+  /etc/lite-nas/web-gateway.conf r,
+  /etc/lite-nas/certificates/transport/root-ca.crt r,
+  /etc/lite-nas/certificates/transport/lite-nas-web-gateway/{client.crt,client.key} r,
+  /etc/lite-nas/certificates/auth/token-signing.crt r,
+  /usr/share/lite-nas/web-gateway/assets/ r,
+  /usr/share/lite-nas/web-gateway/assets/** r,
+  /proc/sys/net/core/somaxconn r,
+  /var/log/ r,
+  /var/log/web-gateway.log rw,
+
+  include if exists <local/usr.libexec.lite-nas.web-gateway-container>
+}

@@ -17,6 +17,8 @@ type MetricProviderProps<TItem> = PropsWithChildren<{
    * Stable source identifier reused by monitoring polling settings.
    */
   storageKey: string;
+  /** Whether this source should fetch history and poll. */
+  enabled?: boolean;
   /**
    * History endpoint used for initial bootstrap and history polling mode.
    */
@@ -44,6 +46,7 @@ type MetricProviderProps<TItem> = PropsWithChildren<{
  */
 export const MetricProvider = <TItem,>({
   children,
+  enabled = true,
   getTimestamp,
   historyPath,
   parseHistoryResponse,
@@ -54,23 +57,25 @@ export const MetricProvider = <TItem,>({
   const { historyIntervalMs, historyResetGapMs, maxRecords, mode, snapshotIntervalMs } =
     useMonitoringPollingSettings();
   const sessionId = useMetricSessionId(mode);
-  const bootstrapQuery = useMetricQuery<TItem[]>({
+  const historyQuery = useMetricQuery<TItem[]>({
+    enabled,
     errorMessage: `Failed to load ${storageKey} history metrics.`,
     parser: parseHistoryResponse,
     path: historyPath,
-    queryKey: ["metric", storageKey, "bootstrap", sessionId],
+    queryKey: ["metric", storageKey, "history", sessionId],
+    refetchIntervalMs: mode === "history" ? historyIntervalMs : false,
   });
-  const activeQuery = useMetricQuery<TItem[] | TItem>({
-    enabled: bootstrapQuery.isSuccess,
-    errorMessage: `Failed to load ${storageKey} ${mode} metrics.`,
-    parser: mode === "history" ? parseHistoryResponse : parseSnapshotResponse,
-    path: mode === "history" ? historyPath : snapshotPath,
-    queryKey: ["metric", storageKey, mode, sessionId],
-    refetchIntervalMs: mode === "history" ? historyIntervalMs : snapshotIntervalMs,
+  const snapshotQuery = useMetricQuery<TItem>({
+    enabled: enabled && mode === "snapshot" && historyQuery.isSuccess,
+    errorMessage: `Failed to load ${storageKey} snapshot metrics.`,
+    parser: parseSnapshotResponse,
+    path: snapshotPath,
+    queryKey: ["metric", storageKey, "snapshot", sessionId],
+    refetchIntervalMs: snapshotIntervalMs,
   });
   const items = useMetricItems({
-    activeQuery,
-    bootstrapQuery,
+    snapshotQuery,
+    historyQuery,
     getTimestamp,
     historyResetGapMs,
     maxRecords,
@@ -79,15 +84,15 @@ export const MetricProvider = <TItem,>({
   });
 
   const value = useMemo<MetricContextValue<TItem>>(() => {
-    return buildMetricContextValue({ activeQuery, bootstrapQuery, items, mode });
-  }, [activeQuery, bootstrapQuery, items, mode]);
+    return buildMetricContextValue({ snapshotQuery, historyQuery, items, mode });
+  }, [snapshotQuery, historyQuery, items, mode]);
 
   return <MetricContext.Provider value={value}>{children}</MetricContext.Provider>;
 };
 
 type UseMetricItemsOptions<TItem> = {
-  activeQuery: UseQueryResult<TItem[] | TItem, Error>;
-  bootstrapQuery: UseQueryResult<TItem[], Error>;
+  snapshotQuery: UseQueryResult<TItem, Error>;
+  historyQuery: UseQueryResult<TItem[], Error>;
   getTimestamp: (item: TItem) => string;
   historyResetGapMs: number;
   maxRecords: number;
@@ -96,8 +101,8 @@ type UseMetricItemsOptions<TItem> = {
 };
 
 const useMetricItems = <TItem,>({
-  activeQuery,
-  bootstrapQuery,
+  snapshotQuery,
+  historyQuery,
   getTimestamp,
   historyResetGapMs,
   maxRecords,
@@ -115,39 +120,41 @@ const useMetricItems = <TItem,>({
   }, [sessionId]);
 
   useEffect(() => {
-    if (!bootstrapQuery.data) {
+    if (mode !== "snapshot" || !historyQuery.data) {
       return;
     }
 
     setItems(
-      trimMetricSeries(normalizeMetricSeriesItems(bootstrapQuery.data, getTimestamp), maxRecords),
+      trimMetricSeries(normalizeMetricSeriesItems(historyQuery.data, getTimestamp), maxRecords),
     );
-  }, [bootstrapQuery.data, getTimestamp, maxRecords]);
+  }, [historyQuery.data, getTimestamp, maxRecords, mode]);
 
   useEffect(() => {
-    if (activeQuery.data === undefined) {
-      return;
-    }
+    const history = historyQuery.data;
+    if (mode !== "history" || history === undefined) return;
+    setItems((currentItems) =>
+      mergeHistoryIntoMetricSeries({
+        currentItems,
+        getTimestamp,
+        historyResetGapMs,
+        incomingItems: history,
+        maxRecords,
+      }),
+    );
+  }, [historyQuery.data, getTimestamp, historyResetGapMs, maxRecords, mode]);
 
-    setItems((currentItems) => {
-      if (mode === "history") {
-        return mergeHistoryIntoMetricSeries({
-          currentItems,
-          getTimestamp,
-          historyResetGapMs,
-          incomingItems: activeQuery.data as TItem[],
-          maxRecords,
-        });
-      }
-
-      return appendSnapshotToMetricSeries({
+  useEffect(() => {
+    const snapshot = snapshotQuery.data;
+    if (mode !== "snapshot" || snapshot === undefined) return;
+    setItems((currentItems) =>
+      appendSnapshotToMetricSeries({
         currentItems,
         getTimestamp,
         maxRecords,
-        snapshotItem: activeQuery.data as TItem,
-      });
-    });
-  }, [activeQuery.data, getTimestamp, historyResetGapMs, maxRecords, mode]);
+        snapshotItem: snapshot,
+      }),
+    );
+  }, [snapshotQuery.data, getTimestamp, maxRecords, mode]);
 
   return items;
 };
@@ -169,32 +176,32 @@ const useMetricSessionId = (mode: MetricContextValue<unknown>["mode"]): number =
 };
 
 type BuildMetricContextValueOptions<TItem> = {
-  activeQuery: UseQueryResult<TItem[] | TItem, Error>;
-  bootstrapQuery: UseQueryResult<TItem[], Error>;
+  snapshotQuery: UseQueryResult<TItem, Error>;
+  historyQuery: UseQueryResult<TItem[], Error>;
   items: TItem[];
   mode: MetricContextValue<TItem>["mode"];
 };
 
 const buildMetricContextValue = <TItem,>({
-  activeQuery,
-  bootstrapQuery,
+  snapshotQuery,
+  historyQuery,
   items,
   mode,
 }: BuildMetricContextValueOptions<TItem>): MetricContextValue<TItem> => {
   return {
-    error: activeQuery.error ?? bootstrapQuery.error ?? null,
-    isError: activeQuery.isError || bootstrapQuery.isError,
-    isFetching: activeQuery.isFetching || bootstrapQuery.isFetching,
-    isLoading: bootstrapQuery.isLoading,
+    error: snapshotQuery.error ?? historyQuery.error ?? null,
+    isError: snapshotQuery.isError || historyQuery.isError,
+    isFetching: snapshotQuery.isFetching || historyQuery.isFetching,
+    isLoading: historyQuery.isLoading,
     items,
     latestItem: items.at(-1) ?? null,
     mode,
     refetch: async (): Promise<unknown> => {
-      if (!bootstrapQuery.isSuccess) {
-        return bootstrapQuery.refetch();
+      if (mode === "history" || !historyQuery.isSuccess) {
+        return historyQuery.refetch();
       }
 
-      return activeQuery.refetch();
+      return snapshotQuery.refetch();
     },
   };
 };

@@ -27,14 +27,14 @@ func NewWorkersModule(
 	channels Channels,
 	io IO,
 ) (Workers, error) {
-	timerWorker, pollTicks, err := sharedworkers.NewPollingTimerWorker(cfg.PollInterval, 1)
+	timerWorker, pollTicks, err := sharedworkers.NewNonBlockingPollingTimerWorker(cfg.PollInterval)
 	if err != nil {
 		return Workers{}, err
 	}
 
 	return Workers{
 		Timer:   timerWorker,
-		Polling: workers.NewPollingWorker(io.CPUReader, io.MemReader, pollTicks, channels.RawSnapshots),
+		Polling: workers.NewPollingWorker(io.CPUReader, io.MemReader, cfg.HostPrefix, pollTicks, channels.RawSnapshots),
 		Processing: workers.NewProcessingWorker(
 			channels.RawSnapshots,
 			channels.SystemSnapshots,

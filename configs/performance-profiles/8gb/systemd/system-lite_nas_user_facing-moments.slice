@@ -1,0 +1,9 @@
+[Unit]
+Description=LiteNAS moments container resource controls
+
+[Slice]
+CPUWeight=100
+CPUQuota=100%
+MemoryHigh=448M
+MemoryMax=495M
+MemorySwapMax=248M

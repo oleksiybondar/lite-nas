@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "container_nginx",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-nginx"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "nginx_denial",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secnginx"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_nginx_access_denied",
+      "enabled": false,
+      "source": "container_nginx",
+      "category": "container_security_rejection",
+      "pattern": "^\\S+ \\[[^]]+\\] [^ ]+ [^ ]+ 403 ",
+      "instance": "nginx_denial",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Nginx HTTP 403 (routine authorization)",
+      "explanation": "Disabled because this matches every Nginx HTTP 403, including routine authorization denials. Nginx access logs remain available; use a narrower route-specific rule if alerting on a particular denied action is needed.",
+      "possible_reactions": [
+        "Review the Nginx access log and the corresponding service request.",
+        "Investigate repeated denials from an unexpected address."
+      ]
+    }
+  ]
+}

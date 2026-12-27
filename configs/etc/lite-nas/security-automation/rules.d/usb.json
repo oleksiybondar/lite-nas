@@ -1,0 +1,35 @@
+{
+  "rules": [
+    {
+      "id": "usb_suspicious_activity",
+      "name": "Repeated USB connection",
+      "description": "Two connection alerts for the same USB port and vendor/product within ten minutes.",
+      "explanation": "Resolves the repeated connection to one currently allowed USBGuard device, records its hash, and applies a permanent block. Restoration is manual and verifies the recorded identity before allowing it again.",
+      "enabled": true,
+      "fsm": {
+        "type": "count_within_window",
+        "window": "10m",
+        "threshold": 2,
+        "max_keys": 4096,
+        "max_idle": "1h"
+      },
+      "correlate_by": "device_identity",
+      "steps": [
+        {
+          "type": "security",
+          "id_prefix": "secusb",
+          "category": "usb_device",
+          "source": "log-analysis",
+          "message": {
+            "regex": "^Security rule triggered: usb_device_connected device (?P<device_port>[0-9]{1,3}-[0-9.]{1,32}) (?P<device_product>[0-9a-f]{4}:[0-9a-f]{4})$"
+          }
+        }
+      ],
+      "action": {
+        "kind": "command_profile",
+        "name": "usb_block_device",
+        "required_operands": ["device_id"]
+      }
+    }
+  ]
+}

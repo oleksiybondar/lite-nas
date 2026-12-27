@@ -72,8 +72,7 @@ func TestRunFlushesOnFlushSignal(t *testing.T) {
 
 	done := runWriterAsync(rig.writer, ctx)
 	rig.queryInCh <- WriteRequest{
-		Query:              query.Query{SQL: "INSERT INTO occurrences VALUES(?)", Args: []any{"x"}},
-		TouchesOccurrences: true,
+		Query: query.Query{SQL: "INSERT INTO occurrences VALUES(?)", Args: []any{"x"}},
 	}
 	rig.flushInCh <- struct{}{}
 	time.Sleep(10 * time.Millisecond)
@@ -82,6 +81,25 @@ func TestRunFlushesOnFlushSignal(t *testing.T) {
 	waitForCondition(t, time.Second, func() bool { return rig.executor.executeCalls >= 1 })
 	cancel()
 	waitDone(t, done)
+}
+
+// TestWriterPrunesOncePerEventInBatch verifies logging-managers/OR-003.
+func TestWriterPrunesOncePerEventInBatch(t *testing.T) {
+	t.Parallel()
+
+	rig := newWriterTestRig(t, 3, 0, 10, 100)
+	for _, eventID := range []string{"a", "a", "b"} {
+		rig.queryInCh <- WriteRequest{
+			Query:             query.Query{SQL: "INSERT INTO occurrences VALUES (?)", Args: []any{eventID}},
+			OccurrenceEventID: &eventID,
+		}
+	}
+	close(rig.queryInCh)
+	waitDone(t, runWriterAsync(rig.writer, context.Background()))
+
+	if got := len(rig.executor.lastTxSQL.Queries); got != 5 {
+		t.Fatalf("batch has %d statements, want 3 inserts and 2 targeted deletes", got)
+	}
 }
 
 func TestRunFlushesPendingBatchOnContextCancel(t *testing.T) {

@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_system_email_notifier",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-system-email-notifier"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "system_email_notifier_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "sysnot"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_system_email_notifier_security_audit",
+      "enabled": true,
+      "source": "container_system_email_notifier",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=[a-z0-9_]+(?: |$)",
+      "instance": "system_email_notifier_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "System email notifier security audit event",
+      "explanation": "Records an explicitly tagged security audit event emitted by the system email notifier.",
+      "possible_reactions": [
+        "Review the notifier log and determine whether the event indicates an unauthorized action."
+      ]
+    }
+  ]
+}

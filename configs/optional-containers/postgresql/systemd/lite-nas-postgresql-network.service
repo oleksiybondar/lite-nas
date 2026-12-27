@@ -1,0 +1,19 @@
+[Unit]
+Description=LiteNAS private PostgreSQL client bridge
+Requires=docker.service ufw.service
+After=docker.service ufw.service
+Before=postgresql-docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /usr/libexec/lite-nas/configs/optional-containers/postgresql/network.sh
+ExecReload=/usr/bin/bash /usr/libexec/lite-nas/configs/optional-containers/postgresql/network.sh
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=postgresql-docker.service

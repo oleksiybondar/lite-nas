@@ -11,6 +11,7 @@ import (
 
 	"lite-nas/shared/authtoken"
 	"lite-nas/shared/httpcookie"
+	"lite-nas/shared/logger"
 )
 
 type (
@@ -30,7 +31,9 @@ type AccessTokenVerifier interface {
 type AuthenticationOptions struct {
 	AccessCookieName  string
 	RefreshCookieName string
+	CookieDomain      string
 	Verifier          AccessTokenVerifier
+	Logger            logger.Logger
 }
 
 type authenticationFailure string
@@ -61,6 +64,9 @@ func ExtractAuthentication(options AuthenticationOptions) func(huma.Context, fun
 
 		claims, err := options.Verifier.Verify(token)
 		if err != nil {
+			if options.Logger != nil && !authtoken.IsExpiredError(err) {
+				options.Logger.Warn("security_audit event=invalid_access_token")
+			}
 			next(withAuthenticationFailure(ctx, err))
 			return
 		}
@@ -79,7 +85,7 @@ func RequireAuthentication(api huma.API, options AuthenticationOptions) func(hum
 	return func(ctx huma.Context, next func(huma.Context)) {
 		if !hasAccessToken(ctx.Context()) {
 			if hasExpiredAuthentication(ctx.Context()) {
-				clearAuthCookies(ctx, options, time.Now())
+				clearExpiredAccessCookie(ctx, options, time.Now())
 			}
 
 			_ = huma.WriteErr(api, ctx, 401, "missing or invalid access token")
@@ -251,9 +257,10 @@ func hasExpiredAuthentication(ctx context.Context) bool {
 	return failure == authenticationFailureExpired
 }
 
-func clearAuthCookies(ctx huma.Context, options AuthenticationOptions, now time.Time) {
+// clearExpiredAccessCookie removes only the expired access credential so the
+// browser can still use its valid refresh cookie to renew the session.
+func clearExpiredAccessCookie(ctx huma.Context, options AuthenticationOptions, now time.Time) {
 	accessCookie := httpcookie.Expired(options.AccessCookieName, now)
-	refreshCookie := httpcookie.Expired(options.RefreshCookieName, now)
+	accessCookie.Domain = options.CookieDomain
 	ctx.AppendHeader("Set-Cookie", accessCookie.String())
-	ctx.AppendHeader("Set-Cookie", refreshCookie.String())
 }

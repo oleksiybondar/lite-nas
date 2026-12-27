@@ -1,0 +1,127 @@
+[Unit]
+Description=Tailscale Node Agent (Hardened Docker)
+Documentation=https://tailscale.com/docs/
+
+Requires=docker.service apparmor.service lite-nas-share-network.service
+Wants=lite-nas-before-startup.service
+Requires=tailscaled.slice
+Requires=tailscale-network.service
+
+After=docker.service apparmor.service
+After=lite-nas-before-startup.service
+After=tailscaled.slice
+After=tailscale-network.service lite-nas-share-network.service
+After=network-online.target
+
+Wants=network-online.target
+
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=root
+Group=root
+
+EnvironmentFile=-/etc/lite-nas/tailscale-standalone.env
+EnvironmentFile=/etc/lite-nas/tailscale-container.env
+
+RuntimeDirectory=tailscale-docker
+RuntimeDirectoryMode=0700
+Environment=DOCKER_CONFIG=/run/tailscale-docker
+
+ExecStart=/usr/libexec/lite-nas/configs/optional-containers/run-logged.sh tailscaled /usr/bin/docker run \
+    --restart=no \
+    --init \
+    --name=tailscaled \
+    --hostname=%H \
+    --rm \
+    --pull=never \
+    --log-driver=none \
+    --label=org.lite-nas.origin=lite-nas \
+    --read-only \
+    \
+    --cgroup-parent=tailscaled.slice \
+    --memory-reservation=32m \
+    --memory=512m \
+    --memory-swap=640m \
+    \
+    --cap-drop=ALL \
+    --cap-add=NET_ADMIN \
+    --cap-add=NET_RAW \
+    --device=/dev/net/tun:/dev/net/tun:rw \
+    --security-opt=no-new-privileges:true \
+    --security-opt=apparmor=tailscale-docker \
+    \
+    --network=name=tailscale-docker,ip=172.30.77.2,mac-address=02:4c:4e:54:00:03,gw-priority=1 \
+    --network=name=lite-nas-share,ip=172.30.81.4,mac-address=02:4c:4e:53:00:04,driver-opt=com.docker.network.endpoint.ifname=share0 \
+    --sysctl=net.ipv4.ip_forward=1 \
+    --publish=41641:41641/udp \
+    \
+    --mount=type=bind,source=/var/lib/tailscale,target=/var/lib/tailscale \
+    --mount=type=bind,source=/var/cache/lite-nas/tailscale,target=/var/cache/tailscale \
+    --mount=type=bind,source=/usr/libexec/lite-nas/configs/optional-containers/tailscale/image/etc/nftables.d,target=/etc/nftables.d,readonly \
+    --tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
+    --tmpfs=/var/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
+    --user=${SERVICE_UID}:${SERVICE_GID} \
+    --userns=host \
+    --tmpfs=/run/tailscale:rw,nosuid,nodev,noexec,size=4m,mode=0755 \
+    \
+    --env=HOST_IPV4=${HOST_IPV4} \
+    --env=XTABLES_LOCKFILE=/run/tailscale/xtables.lock \
+    --stop-signal=SIGTERM \
+    --stop-timeout=30 \
+    \
+    ${SERVICE_IMAGE} $FLAGS
+
+ExecStartPost=/usr/libexec/lite-nas/configs/optional-containers/tailscale/wait-daemon.sh
+
+ExecStop=-/usr/bin/docker stop --timeout 30 tailscaled
+ExecStopPost=-/usr/bin/docker stop --timeout 30 tailscaled
+
+Restart=always
+RestartSec=5s
+
+TimeoutStartSec=90s
+TimeoutStopSec=45s
+
+# ============================================================
+# 03. Host-side Docker CLI hardening
+# ============================================================
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+
+ProtectSystem=strict
+ReadWritePaths=/var/log/lite-nas/tailscaled.log
+ProtectHome=yes
+PrivateTmp=no
+PrivateDevices=yes
+
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+# ============================================================
+# 04. Logging
+# ============================================================
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tailscaled
+
+[Install]
+WantedBy=multi-user.target

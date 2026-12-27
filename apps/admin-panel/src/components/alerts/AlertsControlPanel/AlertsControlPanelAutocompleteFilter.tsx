@@ -33,7 +33,8 @@ export const AlertsControlPanelAutocompleteFilter = ({
         onChange(nextValue);
       }}
       options={options.map((option) => option.value)}
-      sx={{ width: 220, maxWidth: "100%" }}
+      size="small"
+      sx={{ width: { xs: "100%", sm: 220 } }}
       renderInput={(params) => {
         return <TextField {...params} label={label} name={name} />;
       }}

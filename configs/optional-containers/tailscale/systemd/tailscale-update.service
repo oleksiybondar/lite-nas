@@ -1,0 +1,11 @@
+[Unit]
+Description=Install and deploy a fresh tailscale Docker image
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lite-nas/configs/optional-containers/update.sh tailscale
+TimeoutStartSec=20min
+UMask=0077

@@ -1,0 +1,10 @@
+[Unit]
+Description=Tailscale Docker Resource Isolation
+
+[Slice]
+MemoryAccounting=yes
+
+MemoryLow=32M
+MemoryHigh=96M
+MemoryMax=129M
+MemorySwapMax=129M

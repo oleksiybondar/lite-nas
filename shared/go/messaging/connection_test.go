@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func TestConnectionPublishRequiresConnection(t *testing.T) {
 func TestConnectionRequestRequiresConnection(t *testing.T) {
 	t.Parallel()
 
-	_, err := (&connection{}).request("subject", []byte("payload"), time.Second)
+	_, err := (&connection{}).request(context.Background(), "subject", []byte("payload"))
 	assertErrorIs(t, err, ErrNotConnected)
 }
 

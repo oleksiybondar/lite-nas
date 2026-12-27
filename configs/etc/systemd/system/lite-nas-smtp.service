@@ -1,0 +1,15 @@
+[Unit]
+Description=LiteNAS email notifier SMTP relay
+Requires=postfix.service lite-nas-smtp.socket
+After=postfix.service lite-nas-smtp.socket
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=16 --exit-idle-time=60s 127.0.0.1:25
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET

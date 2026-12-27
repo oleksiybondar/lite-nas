@@ -1,0 +1,52 @@
+[Unit]
+Description=LiteNAS auth service
+Requires=docker.service nats-server.service lite-nas-before-startup.service
+After=docker.service network-online.target nats-server.service lite-nas-rbac.service lite-nas-before-startup.service
+Wants=network-online.target
+Requires=system-lite_nas_user_facing-auth.slice
+After=system-lite_nas_user_facing-auth.slice
+
+[Service]
+MemorySwapMax=0
+Slice=system.slice
+Type=simple
+User=root
+Environment=AUTH_SERVICE_IMAGE=lite-nas/auth-service:@LITE_NAS_IMAGE_TAG@
+# PAM password changes atomically replace host shadow files, so /etc is writable.
+# The named image account is overridden by host root only for host PAM access.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-auth \
+    --cgroup-parent=system-lite_nas_user_facing-auth.slice \
+    --memory=212m \
+    --memory-swap=265m \
+    --label org.lite-nas.origin=lite-nas \
+    --init \
+    --network lite-nas-auth \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --cap-add=CHOWN \
+    --cap-add=DAC_OVERRIDE \
+    --security-opt=apparmor=lite-nas-auth-container \
+    --user=0:0 \
+    --volume /etc:/etc:rw \
+    --mount type=bind,source=/dev/log,target=/dev/log,readonly \
+    --volume /var/cache/cracklib:/var/cache/cracklib:ro \
+    --volume /var/lib/faillock:/var/lib/faillock:rw \
+    --volume /var/lib/lite-nas-auth:/var/lib/lite-nas-auth:rw \
+    --volume /var/log/lite-nas/auth-service.log:/var/log/lite-nas/auth-service.log:rw \
+    ${AUTH_SERVICE_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-auth
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-auth
+Restart=on-failure
+RestartSec=5s
+# PAM's unix_chkpwd helper requires its AppArmor profile transition.
+NoNewPrivileges=no
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

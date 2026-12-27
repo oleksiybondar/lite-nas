@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteNAS network-manager container swap policy
+
+[Slice]
+MemoryMax=37M
+MemoryHigh=32M
+MemorySwapMax=19M

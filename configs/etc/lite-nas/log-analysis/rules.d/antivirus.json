@@ -1,0 +1,43 @@
+{
+  "sources": [
+    {
+      "id": "container_antivirus",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-antivirus"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "antivirus_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "secav"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_antivirus_security_audit",
+      "enabled": true,
+      "source": "container_antivirus",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=authorization_denied(?: |$)",
+      "instance": "antivirus_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Antivirus authorization denied",
+      "explanation": "Records a task request rejected because the caller lacks an authenticated security role.",
+      "possible_reactions": [
+        "Review the antivirus access log and verify that the request came from an authorized operator."
+      ]
+    }
+  ]
+}

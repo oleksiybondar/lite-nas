@@ -1,0 +1,2 @@
+# Live container mounts can expose nested kernel filesystems.
+-/var/lib/docker/overlay2/[^/]+/(merged|work)(/|$)

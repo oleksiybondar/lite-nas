@@ -1,0 +1,70 @@
+#include <tunables/global>
+
+profile cloudflared-docker flags=(attach_disconnected,mediate_deleted) {
+
+    # Standard runtime permissions
+    #include <abstractions/base>
+
+    # Network access
+    # Destination restrictions enforced by host nftables
+    network inet stream,
+    network inet dgram,
+    network inet6 stream,
+    network inet6 dgram,
+    network unix stream,
+    network unix dgram,
+    network netlink raw,
+
+    deny network inet raw,
+    deny network inet6 raw,
+    deny network packet,
+
+    # Read-only filesystem access
+    /** r,
+
+    # Shared libraries
+    /lib/** mr,
+    /lib64/** mr,
+    /usr/lib/** mr,
+
+    # Approved executables
+    # The legacy image resolves its PATH entrypoint to /usr/bin.
+    /usr/bin/cloudflared rixm,
+    /usr/local/bin/cloudflared rixm,
+    /dev/init rixm,
+
+    # Standard devices
+    /dev/null rw,
+    /dev/zero r,
+    /dev/random r,
+    /dev/urandom r,
+    /dev/tty rw,
+
+    # Read-only tunnel credentials
+    /etc/cloudflared/token r,
+
+    # Process and kernel protection
+    deny capability,
+    deny mount,
+    deny umount,
+    deny pivot_root,
+    deny ptrace,
+
+    deny /proc/sys/** w,
+    deny /sys/** w,
+
+    # Prevent access to privileged devices
+    deny /dev/net/tun rw,
+    deny /dev/mem rw,
+    deny /dev/kmem rw,
+    deny /dev/kmsg rw,
+
+    # Prevent Docker socket access
+    deny /run/docker.sock rw,
+    deny /var/run/docker.sock rw,
+
+    # Process lifecycle management
+    signal (send, receive) peer=cloudflared-docker,
+    signal (receive) peer=unconfined,
+    signal (receive) set=(term, kill) peer=runc,
+}

@@ -9,6 +9,21 @@ import type {
 const defaultPage = 1;
 const defaultPageSize = 20;
 
+/** Translatable navigation titles shared by route headings and sidebar links. */
+export const alertCategoryTitles: Record<AlertCategory, string> = {
+  "active-unacknowledged": "Active and unacknowledged alerts",
+  active: "Active alerts",
+  unacknowledged: "Unacknowledged alerts",
+  all: "All alerts",
+};
+
+const alertSummarySuffix: Record<AlertCategory, string> = {
+  "active-unacknowledged": "ActiveUnacknowledged",
+  active: "Active",
+  unacknowledged: "Unacknowledged",
+  all: "History",
+};
+
 /**
  * Browser-facing query state that uniquely identifies one alerts list slice.
  */
@@ -58,16 +73,28 @@ export const buildAlertsListPath = ({
     size: String(pageSize),
   });
 
-  for (const filter of buildAlertsFilters({
+  const filters = buildAlertsFilters({
     categoryFilter,
     priorityFilter,
     severityFilter,
     sourceFilter,
-  })) {
+  });
+  if (category === "unacknowledged") {
+    filters.push({ key: "acknowledged", condition: "eq", values: ["false"] });
+  }
+
+  for (const filter of filters) {
     searchParams.append("filters", JSON.stringify(filter));
   }
 
   return `${buildAlertsCategoryBasePath(domain, category)}?${searchParams.toString()}`;
+};
+
+/**
+ * Builds the gateway occurrences path for one alert event identifier.
+ */
+export const buildAlertOccurrencesPath = (domain: AlertDomain, eventId: string): string => {
+  return `/api/alerts/${domain}/${encodeURIComponent(eventId)}/occurrences`;
 };
 
 /**
@@ -96,6 +123,16 @@ export const buildAlertsQueryKey = ({
       sourceFilter: sortStrings(sourceFilter),
     },
   ] as const;
+};
+
+/**
+ * Builds one stable TanStack query key for an alert occurrences dataset.
+ */
+export const buildAlertOccurrencesQueryKey = (
+  domain: AlertDomain,
+  eventId: string,
+): readonly unknown[] => {
+  return ["alerts", domain, "occurrences", eventId] as const;
 };
 
 /**
@@ -147,16 +184,19 @@ export const buildAlertsFilters = ({
 /**
  * Builds the browser-facing title for one alerts route slice.
  */
-export const buildAlertsPageTitle = (category: AlertCategory): string => {
-  return `${formatAlertsLabel(category)} alerts`;
-};
+export const buildAlertsPageTitle = (
+  category: AlertCategory,
+  getLabel: (key: string) => string,
+): string => getLabel(`navigation.${alertCategoryTitles[category]}`);
 
 /**
  * Builds the browser-facing summary for one alerts route slice.
  */
-export const buildAlertsPageSummary = (domain: AlertDomain, category: AlertCategory): string => {
-  return `${formatAlertsLabel(domain)} ${category} alert panels for this route will be wired to gateway-backed alert queries.`;
-};
+export const buildAlertsPageSummary = (
+  domain: AlertDomain,
+  category: AlertCategory,
+  getLabel: (key: string) => string,
+): string => getLabel(`admin.landing.${domain}Alerts${alertSummarySuffix[category]}`);
 
 /**
  * Formats one route-safe alerts segment for display.
@@ -178,11 +218,12 @@ export const createEmptyAlertsFilterState = (): AlertsFilterState => {
 };
 
 const buildAlertsCategoryBasePath = (domain: AlertDomain, category: AlertCategory): string => {
-  if (category === "all") {
+  if (category === "all" || category === "unacknowledged") {
     return `/api/alerts/${domain}`;
   }
 
-  return `/api/alerts/${domain}/${category}`;
+  const endpoint = category === "active-unacknowledged" ? "unacknowledged" : category;
+  return `/api/alerts/${domain}/${endpoint}`;
 };
 
 const sortStrings = (values: string[]): string[] => {

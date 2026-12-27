@@ -1,0 +1,59 @@
+destroy table bridge lite_nas_monitoring
+destroy table bridge lite_nas_nats_restricted
+
+table bridge lite_nas_nats_restricted {
+    define bridges = { "br-ln-monitor", "br-ln-auth", "br-ln-moments", "br-ln-cli", $operational_bridge, $security_bridge, $ai_bridge }
+    define same_bridge = {
+        "br-ln-monitor" . "br-ln-monitor",
+        "br-ln-auth" . "br-ln-auth",
+        "br-ln-moments" . "br-ln-moments",
+        "br-ln-cli" . "br-ln-cli",
+        $operational_bridge . $operational_bridge,
+        $security_bridge . $security_bridge,
+        $ai_bridge . $ai_bridge
+    }
+    # These addresses belong to the respective endpoints in nats-server.service.
+    define brokers = {
+        "br-ln-monitor" . 02:4c:4e:4d:00:01,
+        "br-ln-auth" . 02:4c:4e:4d:00:02,
+        "br-ln-moments" . 02:4c:4e:4d:00:03,
+        "br-ln-cli" . 02:4c:4e:4d:00:04,
+        $operational_bridge . 02:4c:4e:4d:00:05,
+        $security_bridge . 02:4c:4e:4d:00:06,
+        $ai_bridge . 02:4c:4e:4d:00:07
+    }
+
+    chain input {
+        type filter hook input priority filter;
+        policy accept;
+
+        meta ibrname $bridges counter drop
+    }
+
+    chain output {
+        type filter hook output priority filter;
+        policy accept;
+
+        meta obrname $bridges counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter;
+        policy accept;
+
+        meta ibrname . meta obrname $same_bridge jump broker_only
+        meta ibrname $bridges counter drop
+        meta obrname $bridges counter drop
+    }
+
+    chain broker_only {
+        # Allow IPv4 neighbour discovery with the broker.
+        ether type arp arp operation request ether daddr ff:ff:ff:ff:ff:ff accept
+        ether type arp meta ibrname . ether saddr $brokers accept
+        ether type arp meta ibrname . ether daddr $brokers accept
+
+        ether type ip meta ibrname . ether daddr $brokers tcp dport 4222 ct direction original ct state { new, established } counter accept
+        ether type ip meta ibrname . ether saddr $brokers tcp sport 4222 ct direction reply ct state established counter accept
+        counter drop
+    }
+}

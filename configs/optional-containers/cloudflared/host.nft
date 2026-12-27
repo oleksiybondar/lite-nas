@@ -1,0 +1,98 @@
+destroy table inet cloudflared_docker_host
+
+table inet cloudflared_docker_host {
+
+    set cloudflare_endpoints_v4 {
+        type ipv4_addr
+        elements = {
+            198.41.192.167,
+            198.41.192.67,
+            198.41.192.57,
+            198.41.192.107,
+            198.41.192.27,
+            198.41.192.7,
+            198.41.192.227,
+            198.41.192.47,
+            198.41.192.37,
+            198.41.192.77,
+            198.41.200.13,
+            198.41.200.193,
+            198.41.200.33,
+            198.41.200.233,
+            198.41.200.53,
+            198.41.200.63,
+            198.41.200.113,
+            198.41.200.73,
+            198.41.200.43,
+            198.41.200.23
+        }
+    }
+
+    set dns_servers_v4 {
+        type ipv4_addr
+        elements = {
+            193.162.153.164,
+            194.239.134.83
+        }
+    }
+
+    chain input {
+        type filter hook input priority -10;
+        policy accept;
+
+        iifname "br-cloudflared" ct state invalid counter drop
+
+        iifname "br-cloudflared" ip saddr != 172.30.78.2 counter drop
+
+        # Deny management and database traffic before accepting established flows.
+        iifname "br-cloudflared" tcp dport 22 limit rate 5/minute log prefix "LiteNAS Cloudflare SSH denied: "
+        iifname "br-cloudflared" tcp dport { 22, 5432 } counter drop
+
+        iifname "br-cloudflared" counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority -10;
+        policy accept;
+
+        iifname "br-cloudflared" ct state invalid counter drop
+        oifname "br-cloudflared" ct state invalid counter drop
+
+        # The required HTTP network unit filters same-bridge traffic independently.
+        iifname "br-cloudflared" oifname "br-cloudflared" return
+
+        iifname "br-cloudflared" ip saddr != 172.30.78.2 counter drop
+
+        iifname "br-cloudflared" \
+            oifname $UPLINK \
+            ip saddr 172.30.78.2 \
+            ip daddr @cloudflare_endpoints_v4 \
+            udp dport 7844 counter accept
+
+        iifname "br-cloudflared" \
+            oifname $UPLINK \
+            ip saddr 172.30.78.2 \
+            ip daddr @cloudflare_endpoints_v4 \
+            tcp dport 7844 counter accept
+
+        iifname "br-cloudflared" \
+            oifname $UPLINK \
+            ip saddr 172.30.78.2 \
+            ip daddr @dns_servers_v4 \
+            udp dport 53 counter accept
+
+        iifname "br-cloudflared" \
+            oifname $UPLINK \
+            ip saddr 172.30.78.2 \
+            ip daddr @dns_servers_v4 \
+            tcp dport 53 counter accept
+
+        iifname "br-cloudflared" counter drop
+
+        oifname "br-cloudflared" \
+            ip daddr 172.30.78.2 \
+            ct state established,related counter accept
+
+        oifname "br-cloudflared" counter drop
+    }
+}

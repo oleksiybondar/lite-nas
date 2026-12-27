@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_web_gateway",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-web-gateway"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "web_gateway_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "webgw"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_web_gateway_invalid_access_token",
+      "enabled": true,
+      "source": "container_web_gateway",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=invalid_access_token(?: |$)",
+      "instance": "web_gateway_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Web Gateway rejected an invalid access token",
+      "explanation": "The gateway could not verify a supplied access token that had not expired.",
+      "possible_reactions": ["Review the service log and investigate repeated rejections."]
+    }
+  ]
+}

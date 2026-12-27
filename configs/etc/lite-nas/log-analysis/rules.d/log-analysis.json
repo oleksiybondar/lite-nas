@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "container_log_analysis",
+      "format": "access",
+      "facilities": ["local0"],
+      "inputs": ["imfile"],
+      "programs": ["lite-nas-log-analysis"]
+    }
+  ],
+  "instances": [
+    {
+      "id": "log_analysis_security_event",
+      "enabled": true,
+      "type": "immediate",
+      "threshold": 1,
+      "window": "1m",
+      "cooldown": "1m",
+      "idle": "2m",
+      "key_by": "global",
+      "max_keys": 2048,
+      "event_id_prefix": "logana"
+    }
+  ],
+  "rules": [
+    {
+      "id": "container_log_analysis_security_audit",
+      "enabled": true,
+      "source": "container_log_analysis",
+      "category": "container_security_rejection",
+      "pattern": "^<[0-9]{1,3}>1 (?:[^ ]+ ){5}- security_audit event=[a-z0-9_]+(?: |$)",
+      "instance": "log_analysis_security_event",
+      "severity": "warning",
+      "email": true,
+      "lockdown": false,
+      "name": "Log Analysis security audit event",
+      "explanation": "Records an explicitly tagged security audit event emitted by Log Analysis itself.",
+      "possible_reactions": ["Review the Log Analysis log and its sender-validation results."]
+    }
+  ]
+}

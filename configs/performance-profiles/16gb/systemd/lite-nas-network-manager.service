@@ -1,0 +1,51 @@
+[Unit]
+Description=LiteNAS network-manager
+AssertSecurity=apparmor
+After=docker.service nats-server.service lite-nas-before-startup.service lite-nas-network-manager-command.socket
+Requires=docker.service nats-server.service lite-nas-before-startup.service lite-nas-network-manager-command.socket
+Requires=system-lite_nas_network_manager.slice
+After=system-lite_nas_network_manager.slice
+
+[Service]
+MemorySwapMax=0
+Type=simple
+EnvironmentFile=/etc/lite-nas/network-manager.env
+ExecStartPre=/usr/bin/docker image inspect ${NETWORK_MANAGER_IMAGE}
+# The Unix socket is the sole host command channel. Its directory
+# is root-owned and the socket grants access only to the mapped service group.
+ExecStart=/usr/bin/docker run \
+    --rm \
+    --name lite-nas-network-manager \
+    --cgroup-parent=system-lite_nas_network_manager.slice \
+    --memory=72m \
+    --memory-swap=90m \
+    --label org.lite-nas.origin=lite-nas \
+    --network lite-nas-operational \
+    --userns host \
+    --read-only \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --security-opt=apparmor=lite-nas-network-manager \
+    --pids-limit=32 \
+    --user=${NETWORK_MANAGER_UID}:${NETWORK_MANAGER_GID} \
+    --group-add=${NETWORK_MANAGER_LITE_NAS_GID} \
+    --mount type=bind,src=/run/lite-nas/network-manager,dst=/run/lite-nas/network-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/network-manager.conf,dst=/etc/lite-nas/network-manager.conf,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/root-ca.crt,dst=/etc/lite-nas/certificates/transport/root-ca.crt,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/transport/lite-nas-network-manager,dst=/etc/lite-nas/certificates/transport/lite-nas-network-manager,readonly \
+    --mount type=bind,src=/etc/lite-nas/certificates/auth/token-signing.crt,dst=/etc/lite-nas/certificates/auth/token-signing.crt,readonly \
+    --mount type=bind,src=/var/log/lite-nas/network-manager.log,dst=/var/log/lite-nas/network-manager.log \
+    ${NETWORK_MANAGER_IMAGE}
+ExecStop=/usr/bin/docker stop --time 20 lite-nas-network-manager
+ExecStopPost=-/usr/bin/docker rm -f lite-nas-network-manager
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

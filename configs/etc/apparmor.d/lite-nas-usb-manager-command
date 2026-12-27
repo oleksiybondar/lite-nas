@@ -1,0 +1,16 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile lite-nas-usb-manager-command flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  network unix stream,
+  /usr/libexec/lite-nas/usb-manager-host mr,
+  /usr/bin/usbguard ix,
+  /dev/shm/qb-*/ rw,
+  /dev/shm/qb-*/** rw,
+  /run/lite-nas-usb-manager/command.sock rw,
+
+  include if exists <local/lite-nas-usb-manager-command>
+}

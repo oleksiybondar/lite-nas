@@ -1,0 +1,17 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile lite-nas-network-manager-command flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/lite-nas-go-base>
+  /usr/libexec/lite-nas/network-managers mr,
+  /usr/{bin,sbin}/ip rix,
+  /etc/iproute2/** r,
+  /usr/share/iproute2/** r,
+  /usr/lib/udev/** r,
+  /sys/class/net/ r,
+  /sys/devices/** r,
+  capability net_admin,
+  network unix stream,
+  network netlink raw,
+  include if exists <local/lite-nas-network-manager-command>
+}
