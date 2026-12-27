@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -18,17 +19,25 @@ import (
 	"lite-nas/shared/messaging"
 )
 
-// cityPlace is one GeoNames populated place and its searchable alternate names.
+// cityPlace is the display label and search key for a resolved location.
 type cityPlace struct {
-	name, search        string
+	name, search string
+}
+
+// cityRecord keeps the coordinates and raw label fields for one offline candidate.
+type cityRecord struct {
+	labels              string
 	latitude, longitude float64
 }
 
-// cityIndex groups city coordinates into degree cells for bounded offline lookup.
+// cityGrid groups offline candidates by degree cell.
+type cityGrid map[[2]int][]cityRecord
+
+// cityIndex owns the offline lookup and the runtime services used by Moments scans.
 type cityIndex struct {
 	settings *applicationSettings
 
-	cells           map[[2]int][]cityPlace
+	loadCells       func() cityGrid
 	online          *reverseGeocoder
 	captionScript   string
 	captionMu       sync.Mutex
@@ -44,8 +53,19 @@ type cityIndex struct {
 	messaging       messaging.Client
 }
 
-// loadCityIndex reads the packaged GeoNames extract once at service startup.
-func loadCityIndex(path string) (*cityIndex, error) {
+// newCityIndex defers the immutable archive read until the first offline lookup.
+func newCityIndex(path string) *cityIndex {
+	return &cityIndex{loadCells: sync.OnceValue(func() cityGrid {
+		cells, err := loadCityGrid(path)
+		if err != nil {
+			slog.Error("Moments offline city lookup unavailable", "error", err)
+		}
+		return cells
+	})}
+}
+
+// loadCityGrid reads and validates the packaged GeoNames extract.
+func loadCityGrid(path string) (cityGrid, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
 		return nil, err
@@ -63,14 +83,14 @@ func loadCityIndex(path string) (*cityIndex, error) {
 }
 
 // parseCities validates GeoNames fields before adding places to the lookup grid.
-func parseCities(reader io.Reader) (*cityIndex, error) {
-	index := &cityIndex{cells: make(map[[2]int][]cityPlace)}
+func parseCities(reader io.Reader) (cityGrid, error) {
+	cells := make(cityGrid)
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), 2*1024*1024)
 	count := 0
 	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) < 15 {
+		fields := strings.SplitN(scanner.Text(), "\t", 10)
+		if len(fields) < 10 || strings.Count(fields[9], "\t") < 5 {
 			return nil, fmt.Errorf("invalid GeoNames city record at line %d", count+1)
 		}
 		latitude, latErr := strconv.ParseFloat(fields[4], 64)
@@ -79,15 +99,10 @@ func parseCities(reader io.Reader) (*cityIndex, error) {
 			latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 || fields[1] == "" {
 			return nil, fmt.Errorf("invalid GeoNames city coordinates at line %d", count+1)
 		}
-		country := fields[8]
-		if region, err := language.ParseRegion(country); err == nil {
-			country = display.English.Regions().Name(region)
-		}
-		name := fields[1] + ", " + country
-		search := searchKey(name + " " + fields[2] + " " + fields[3] + " " + fields[8])
-		place := cityPlace{name: name, search: search, latitude: latitude, longitude: longitude}
+		labels := fields[1] + "\t" + fields[2] + "\t" + fields[3] + "\t" + fields[8]
+		city := cityRecord{labels: labels, latitude: latitude, longitude: longitude}
 		cell := [2]int{int(math.Floor(latitude)), int(math.Floor(longitude))}
-		index.cells[cell] = append(index.cells[cell], place)
+		cells[cell] = append(cells[cell], city)
 		count++
 	}
 	if err := scanner.Err(); err != nil {
@@ -96,18 +111,22 @@ func parseCities(reader io.Reader) (*cityIndex, error) {
 	if count == 0 {
 		return nil, errors.New("GeoNames city extract is empty")
 	}
-	return index, nil
+	return cells, nil
 }
 
 // nearestCity returns a named place within 50 km, avoiding labels far from GPS.
 func (index *cityIndex) nearestCity(latitude, longitude float64) (cityPlace, bool) {
-	if index == nil || math.IsNaN(latitude) || math.IsNaN(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 {
+	if index == nil || index.loadCells == nil || math.IsNaN(latitude) || math.IsNaN(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 {
+		return cityPlace{}, false
+	}
+	cells := index.loadCells()
+	if len(cells) == 0 {
 		return cityPlace{}, false
 	}
 	latRadius := 1
 	lonRadius := int(math.Ceil(50/(111.2*math.Max(0.01, math.Cos(latitude*math.Pi/180))))) + 1
 	bestDistance := 50.0
-	var best cityPlace
+	var best cityRecord
 	found := false
 	for lat := int(math.Floor(latitude)) - latRadius; lat <= int(math.Floor(latitude))+latRadius; lat++ {
 		for lon := int(math.Floor(longitude)) - lonRadius; lon <= int(math.Floor(longitude))+lonRadius; lon++ {
@@ -117,7 +136,7 @@ func (index *cityIndex) nearestCity(latitude, longitude float64) (cityPlace, boo
 			} else if wrapped > 180 {
 				wrapped -= 360
 			}
-			for _, city := range index.cells[[2]int{lat, wrapped}] {
+			for _, city := range cells[[2]int{lat, wrapped}] {
 				distance := cityDistance(latitude, longitude, city.latitude, city.longitude)
 				if distance < bestDistance {
 					best, bestDistance, found = city, distance, true
@@ -125,7 +144,21 @@ func (index *cityIndex) nearestCity(latitude, longitude float64) (cityPlace, boo
 			}
 		}
 	}
-	return best, found
+	if !found {
+		return cityPlace{}, false
+	}
+	return best.place(), true
+}
+
+// place builds display and search labels only for the selected city.
+func (city cityRecord) place() cityPlace {
+	fields := strings.SplitN(city.labels, "\t", 4)
+	country := fields[3]
+	if region, err := language.ParseRegion(country); err == nil {
+		country = display.English.Regions().Name(region)
+	}
+	name := fields[0] + ", " + country
+	return cityPlace{name: name, search: searchKey(name + " " + fields[1] + " " + fields[2] + " " + fields[3])}
 }
 
 // cityDistance computes great-circle distance in kilometres for WGS84 points.

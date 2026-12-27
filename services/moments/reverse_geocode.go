@@ -37,7 +37,7 @@ func newReverseGeocoder(store *galleryStore, endpoint string) *reverseGeocoder {
 }
 
 // onlinePlace returns a cached place or makes at most one public reverse lookup per 15 seconds.
-// A rate-limited, failed, or missing lookup leaves the offline city label in place.
+// A rate-limited, failed, or missing lookup lets the caller fall back to offline data.
 func (g *reverseGeocoder) onlinePlace(ctx context.Context, location sourceLocation) (cityPlace, bool) {
 	if g == nil || g.endpoint == "" {
 		return cityPlace{}, false
@@ -115,18 +115,22 @@ func firstPlace(address map[string]string, keys ...string) string {
 	return ""
 }
 
-// enrichLocation replaces a city-only tag when an online lookup is available.
+// enrichLocation prefers the online place and loads offline data only on a miss.
 func enrichLocation(ctx context.Context, item *scanMedia, info sourceMetadata, places *cityIndex) {
 	if info.Location == nil || places == nil {
 		return
 	}
 	place, ok := places.online.onlinePlace(ctx, *info.Location)
-	if !ok {
-		return
-	}
-	for index := range item.Tags {
-		if item.Tags[index].Category == "LOCATION" {
-			item.Tags[index] = scanTag{Category: "LOCATION", Value: place.name, Search: place.search}
+	if ok {
+		for index := range item.Tags {
+			if item.Tags[index].Category == "LOCATION" {
+				item.Tags[index] = scanTag{Category: "LOCATION", Value: place.name, Search: place.search}
+				return
+			}
+		}
+	} else {
+		place, ok = places.nearestCity(info.Location.Latitude, info.Location.Longitude)
+		if !ok {
 			return
 		}
 	}

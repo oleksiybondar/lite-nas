@@ -237,10 +237,7 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	defer store.close()
-	places, err := loadCityIndex(cfg.PlaceDataPath)
-	if err != nil {
-		return fmt.Errorf("load offline city data: %w", err)
-	}
+	places := newCityIndex(cfg.PlaceDataPath)
 	places.online = newReverseGeocoder(store, cfg.GeocoderURL)
 	places.modelContext = ctx
 	settings, err := newApplicationSettings(ctx, store.db, infra.Client, verifier, infra.Logger)

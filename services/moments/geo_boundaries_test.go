@@ -14,9 +14,9 @@ func TestFirstPlaceSkipsInvalidAddressFields(t *testing.T) {
 	}
 }
 
-// TestCityIndexRejectsMissingArchive checks startup asset handling.
+// TestCityIndexRejectsMissingArchive checks offline archive validation.
 func TestCityIndexRejectsMissingArchive(t *testing.T) {
-	_, err := loadCityIndex(filepath.Join(t.TempDir(), "missing.zip"))
+	_, err := loadCityGrid(filepath.Join(t.TempDir(), "missing.zip"))
 	if err == nil {
 		t.Fatal("missing city archive was accepted")
 	}

@@ -548,7 +548,7 @@ type scanTag struct {
 }
 
 // scanMediaFromSource converts one authorized File Service result into source tags.
-func scanMediaFromSource(info sourceMetadata, places *cityIndex) scanMedia {
+func scanMediaFromSource(ctx context.Context, info sourceMetadata, places *cityIndex) scanMedia {
 	item := scanMedia{Path: info.Path, Type: info.MediaType, Width: info.Width, Height: info.Height}
 	item.Tags = append(item.Tags, scanTag{Category: "MEDIA_TYPE", Value: info.MediaType})
 	if extension := strings.TrimPrefix(filepath.Ext(info.Path), "."); extension != "" {
@@ -559,11 +559,7 @@ func scanMediaFromSource(info sourceMetadata, places *cityIndex) scanMedia {
 			item.Tags = append(item.Tags, scanTag{Category: tag.Category, Value: tag.Value})
 		}
 	}
-	if info.Location != nil {
-		if city, found := places.nearestCity(info.Location.Latitude, info.Location.Longitude); found {
-			item.Tags = append(item.Tags, scanTag{Category: "LOCATION", Value: city.name, Search: city.search})
-		}
-	}
+	enrichLocation(ctx, &item, info, places)
 	return item
 }
 
@@ -617,8 +613,7 @@ func (m *scanManager) run(ctx context.Context, job scanJob, user string) {
 		if fetchErr != nil {
 			failed++
 		} else {
-			item := scanMediaFromSource(info, m.places)
-			enrichLocation(ctx, &item, info, m.places)
+			item := scanMediaFromSource(ctx, info, m.places)
 			media = append(media, item)
 		}
 		if index%10 == 9 || index == len(paths)-1 {

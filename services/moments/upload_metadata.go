@@ -58,8 +58,7 @@ func (c galleryController) scanUploadedMedia(ctx context.Context, input *uploade
 	if err != nil {
 		return nil, err
 	}
-	item := scanMediaFromSource(info, c.scans.places)
-	enrichLocation(ctx, &item, info, c.scans.places)
+	item := scanMediaFromSource(ctx, info, c.scans.places)
 	if err := c.publishUploadedMedia(ctx, gallery, &item); err != nil {
 		return nil, huma.Error500InternalServerError("uploaded metadata publication failed")
 	}
